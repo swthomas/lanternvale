@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f4efe4" />
+    <title>Lanternvale</title>
+  </head>
+  <body>
+    <canvas id="view" aria-hidden="true"></canvas>
+
+    <section id="start" class="screen">
+      <div class="card">
+        <p class="eyebrow">Lanternvale</p>
+        <h1>A quiet walk</h1>
+        <p class="lead">A grown-up sits beside you. Tap the button, then tap the ground to walk.</p>
+        <button id="here" type="button">I'm here</button>
+      </div>
+    </section>
+
+    <section id="unsupported" class="screen" hidden>
+      <div class="card">
+        <p class="eyebrow">Lanternvale</p>
+        <h1>This tablet can't show the village</h1>
+        <p class="lead">
+          Lanternvale is a 3D game and needs WebGL 2. That is on iPadOS 15 and newer for most
+          iPads from 2017 on, and on Android 10 and newer in Chrome.
+        </p>
+        <p class="lead">
+          An iPad mini 4 may not be able to open the village, even on iPadOS 15. A grown-up can try
+          another tablet.
+        </p>
+      </div>
+    </section>
+
+    <section id="stopped" class="screen" hidden>
+      <div class="card">
+        <p class="eyebrow">Lanternvale</p>
+        <h1>All done for today.</h1>
+        <p class="lead">See you tomorrow.</p>
+      </div>
+    </section>
+
+    <div id="hud" hidden>
+      <button id="grownups" type="button">Grown-ups</button>
+      <div id="hold" aria-hidden="true"><span id="holdbar"></span></div>
+      <button id="stop-walk" type="button">Stop</button>
+      <button id="back-to-walk" type="button" hidden>Walk</button>
+      <button id="replay" type="button">Hear again</button>
+    </div>
+
+    <section id="parent" class="screen" hidden>
+      <div class="card parent-card">
+        <p class="eyebrow">Grown-ups</p>
+        <h1>Session</h1>
+        <p class="lead">How long may they play? There is no timer on their screen.</p>
+        <div class="choices" id="minutes">
+          <button type="button" data-minutes="5">5 minutes</button>
+          <button type="button" data-minutes="10">10 minutes</button>
+          <button type="button" data-minutes="15">15 minutes</button>
+        </div>
+        <p id="parent-status" class="lead"></p>
+        <div class="parent-actions">
+          <button id="reset-progress" type="button">Reset progress</button>
+          <button id="play-again" type="button">Let them play again today</button>
+          <button id="parent-close" type="button">Close</button>
+        </div>
+        <p class="fine">
+          On an iPad, Guided Access keeps a tap from leaving the game. Settings, Accessibility,
+          Guided Access. On Android, pin the app. This is a short daily practice. It does not
+          replace reading aloud, play, or sleep.
+        </p>
+      </div>
+    </section>
+
+    <div id="live" class="sr-only" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

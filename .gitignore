@@ -1,0 +1,9 @@
+node_modules
+dist
+public/vendor
+.playwright
+test-results
+playwright-report
+scripts/.cache
+*.onnx
+.DS_Store

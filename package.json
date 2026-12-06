@@ -1,0 +1,23 @@
+{
+  "name": "lanternvale",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && node scripts/build-app.mjs",
+    "preview": "node scripts/preview.mjs",
+    "test": "node --experimental-strip-types --test tests/mastery.test.ts tests/content.test.ts",
+    "test:e2e": "playwright test",
+    "voice": "python3 scripts/generate-voice.py"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "esbuild": "^0.28.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
+  }
+}

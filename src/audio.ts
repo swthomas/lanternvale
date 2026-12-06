@@ -1,0 +1,78 @@
+export const CLIPS = {
+  hello: 'say-hello.m4a',
+  yes: 'say-yes.m4a',
+  done: 'say-done.m4a',
+  findSound: 'say-find-sound.m4a',
+  thisSound: 'say-this-sound.m4a',
+  howMany: 'say-how-many.m4a',
+  findMany: 'say-find-many.m4a',
+  thisMany: 'say-this-many.m4a',
+} as const
+
+const SOUNDS = ['s', 'a', 't', 'p', 'i', 'n'] as const
+export type SoundId = (typeof SOUNDS)[number]
+
+export function clipUrl(file: string): string {
+  return `${import.meta.env.BASE_URL}audio/${file}`
+}
+
+export function phonemeFile(sound: SoundId): string {
+  return `ph-${sound}.m4a`
+}
+
+export function findNameFile(letter: string): string {
+  return `say-find-${letter.toUpperCase()}.m4a`
+}
+
+export function thisIsFile(letter: string): string {
+  return `say-this-is-${letter.toUpperCase()}.m4a`
+}
+
+export class Voice {
+  private readonly el: HTMLAudioElement
+  private queue: string[] = []
+  private token = 0
+  unlocked = false
+  onIdle: (() => void) | null = null
+
+  constructor() {
+    this.el = document.createElement('audio')
+    this.el.preload = 'auto'
+    this.el.setAttribute('playsinline', '')
+  }
+
+  play(files: string[]): void {
+    this.unlocked = true
+    this.token += 1
+    this.queue = files.slice()
+    this.playHead(this.token)
+  }
+
+  private playHead(token: number): void {
+    if (token !== this.token) return
+    const file = this.queue.shift()
+    if (!file) {
+      this.onIdle?.()
+      return
+    }
+    let settled = false
+    const finish = () => {
+      if (settled || token !== this.token) return
+      settled = true
+      window.clearTimeout(safety)
+      if (this.queue.length === 0) {
+        this.onIdle?.()
+        return
+      }
+      window.setTimeout(() => {
+        if (token === this.token) this.playHead(token)
+      }, 90)
+    }
+    const safety = window.setTimeout(finish, 8000)
+    this.el.onended = () => finish()
+    this.el.onerror = () => finish()
+    this.el.src = clipUrl(file)
+    const pending = this.el.play()
+    if (pending) pending.catch(() => finish())
+  }
+}
