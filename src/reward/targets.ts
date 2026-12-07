@@ -25,6 +25,9 @@ export function createTargets(): RewardRound {
       if (Math.abs(aim) < 0.45) points += 1
       lane += 1
     },
+    stop() {
+      over = true
+    },
     draw(g, w, h) {
       g.fillStyle = 'rgba(255, 244, 220, 0.92)'
       g.fillRect(0, 0, w, h)

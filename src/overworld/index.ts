@@ -1,4 +1,6 @@
-import { buildMap, HUNT_CELLS, HUNT_STAND, TILE, type OverMap, type SpotId } from './map'
+import { drawGlyph } from '../glyphs'
+import { buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, type OverMap, type SpotId } from './map'
+import { heroSource, rewardStandOff } from './heroSheet'
 import { followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, rewardUnlocked, spotNear, spotUnderfoot, STARS_FOR_REWARD, takeCoins, DWELL_SECONDS, type Progress } from './rules'
 import { Sfx } from './sfx'
@@ -23,7 +25,6 @@ const KEY_MAP: Record<string, 'left' | 'right' | 'up' | 'down' | 'act'> = {
 }
 
 // Ninja Adventure walk sheets: 4 frames across, rows down, left, right, up. Each frame is 16×16.
-const ROW: Record<Body['facing'], number> = { down: 0, left: 1, right: 2, up: 3 }
 const STICKERS = ['lantern', 'spark', 'meadow']
 
 function loadImage(src: string): Promise<HTMLCanvasElement> {
@@ -84,7 +85,13 @@ export class Overworld {
   private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   private readonly ro = () => this.resize()
   private mode: 'roam' | 'hunt' | 'throws' = 'roam'
-  private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean } | null = null
+  private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean; pending: number | null; cell: string } | null = null
+  private rewardBlock = 0
+  private lumi = { x: 20, y: 22 }
+  private critters = [
+    { x: 16.2, y: 15.4, vx: 0.35, vy: 0.2 },
+    { x: 26.4, y: 18.2, vx: -0.28, vy: 0.22 },
+  ]
   private round: RewardRound | null = null
 
   private constructor(canvas: HTMLCanvasElement) {
@@ -253,6 +260,8 @@ export class Overworld {
       answer,
       correct: carried,
       armed: true,
+      pending: null,
+      cell: '',
       stones: HUNT_CELLS.map((cell, index) => ({
         x: cell.x,
         y: cell.y,
@@ -298,13 +307,30 @@ export class Overworld {
     const cx = Math.floor(this.body.x)
     const cy = Math.floor(this.body.y)
     const stone = hunt.stones.find((item) => item.x === cx && item.y === cy)
+    const key = stone ? String(stone.index) : ''
+    if (key === hunt.cell) return
+    hunt.cell = key
     if (!stone) {
       hunt.armed = true
       return
     }
-    if (!hunt.armed) return
     hunt.armed = false
+    hunt.pending = null
     this.onHuntChoice?.(stone.index)
+  }
+
+  /** A step taken while the voice was still talking. */
+  keepHunt(index: number): void {
+    if (this.hunt) this.hunt.pending = index
+  }
+
+  flushHunt(): number | null {
+    const hunt = this.hunt
+    if (!hunt || hunt.pending == null) return null
+    const index = hunt.pending
+    hunt.pending = null
+    hunt.armed = false
+    return index
   }
 
   /** Meadow round. `throws` is free throws. `targets` and `fishing` use the same plug. */
@@ -330,12 +356,32 @@ export class Overworld {
   private stepThrows(dt: number): void {
     if (!this.round) return
     this.round.update(dt)
-    if (this.round.finished()) {
-      this.mode = 'roam'
-      this.round = null
-      this.toast('Nice playing!')
-      this.onThrowsDone?.()
+    if (this.round.finished()) this.finishReward()
+  }
+
+  finishReward(): void {
+    if (this.mode !== 'throws') return
+    const id = this.round?.id
+    if (id && !this.stickers.includes(id)) this.stickers.push(id)
+    this.round?.stop()
+    this.mode = 'roam'
+    this.round = null
+    this.rewardBlock = 1.6
+    const spot = this.map.spots.find((item) => item.id === 'reward')
+    if (spot) {
+      const stand = rewardStandOff(spot)
+      this.body.x = stand.x
+      this.body.y = stand.y
+      this.body.vx = 0
+      this.body.vy = 0
+      this.body.facing = 'down'
+      this.cool = 'reward'
     }
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    this.toast('Nice playing!')
+    this.burst(this.body.x, this.body.y - 0.4, 20, ['#ffd84a', '#fff'])
+    this.onThrowsDone?.()
   }
 
   teleport(x: number, y: number): void {
@@ -366,6 +412,10 @@ export class Overworld {
           if (this.mode === 'throws') this.pressThrow()
           else this.interactNow()
         }
+        return
+      }
+      if (e.code === 'Escape' && this.mode === 'throws') {
+        this.finishReward()
         return
       }
       if (this.mode === 'throws') return
@@ -404,6 +454,7 @@ export class Overworld {
   }
 
   private open(id: SpotId): void {
+    if (id === 'reward' && this.rewardBlock > 0) return
     if (id === 'reward' && !rewardUnlocked(this.progress)) {
       this.toast(`Find ${STARS_FOR_REWARD - this.progress.stars} more ★ to open the meadow`)
       return
@@ -479,6 +530,9 @@ export class Overworld {
     if (this.mode === 'hunt') this.stepHunt(dt)
 
     // Stops: standing on one for a moment opens it. Not during a mini-game.
+    if (this.rewardBlock > 0) this.rewardBlock = Math.max(0, this.rewardBlock - dt)
+    this.stepCritters(dt)
+    this.stepLumi(dt)
     if (this.mode === 'roam') {
       const under = spotUnderfoot(this.map, this.body)
       if (this.cool && under?.id !== this.cool) this.cool = null
@@ -598,7 +652,8 @@ export class Overworld {
       g.fillStyle = '#3f93c8'
       g.fillRect(Math.round(this.screenX(cell.x)), Math.round(this.screenY(cell.y)), tp, tp)
       g.fillStyle = 'rgba(255,255,255,0.35)'
-      g.fillRect(Math.round(this.screenX(cell.x) + tp * 0.2), Math.round(this.screenY(cell.y) + tp * 0.28), tp * 0.45, Math.max(2, tp * 0.12))
+      const drift = Math.sin(this.t * 2 + cell.x) * tp * 0.08
+      g.fillRect(Math.round(this.screenX(cell.x) + tp * 0.15 + drift), Math.round(this.screenY(cell.y) + tp * 0.28), tp * 0.45, Math.max(2, tp * 0.12))
     }
     this.drawPads()
 
@@ -667,23 +722,28 @@ export class Overworld {
     if (hunt) {
       for (const stone of hunt.stones) {
         items.push({
-          y: stone.y + 1,
+          y: stone.y + 0.15,
           draw: () => {
             const wob = stone.wobble > 0 ? Math.sin(this.t * 28) * tp * 0.06 : 0
             const cx = this.screenX(stone.x + 0.5) + wob
             const cy = this.screenY(stone.y + 0.45)
-            g.fillStyle = '#d9d2c5'
+            g.fillStyle = 'rgba(255, 214, 90, 0.45)'
+            g.beginPath()
+            g.arc(cx, cy, tp * 0.46, 0, 7)
+            g.fill()
+            g.fillStyle = '#f6e7b2'
             g.beginPath()
             g.arc(cx, cy, tp * 0.3, 0, 7)
             g.fill()
             g.fillStyle = '#24312b'
-            g.font = `bold ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
-            g.textAlign = 'center'
-            g.textBaseline = 'middle'
-            g.fillText(stone.glyph, cx, cy)
+            drawGlyph(g, stone.glyph, cx, cy, tp * 0.42)
           },
         })
       }
+    }
+    items.push({ y: this.lumi.y, draw: () => this.drawLumi() })
+    for (const critter of this.critters) {
+      items.push({ y: critter.y, draw: () => this.drawCritter(critter.x, critter.y) })
     }
     items.push({ y: this.body.y, draw: () => this.drawHero() })
     items.sort((a, b) => a.y - b.y)
@@ -751,12 +811,72 @@ export class Overworld {
     }
   }
 
+  private stepCritters(dt: number): void {
+    if (this.mode !== 'roam') return
+    for (const critter of this.critters) {
+      const nx = critter.x + critter.vx * dt
+      const ny = critter.y + critter.vy * dt
+      if (isSolidCell(this.map, Math.floor(nx), Math.floor(critter.y))) critter.vx *= -1
+      else critter.x = nx
+      if (isSolidCell(this.map, Math.floor(critter.x), Math.floor(ny))) critter.vy *= -1
+      else critter.y = ny
+    }
+  }
+
+  private stepLumi(dt: number): void {
+    const goal = this.errandPoint()
+    const k = 1 - Math.exp(-3.5 * dt)
+    this.lumi.x += (goal.x - this.lumi.x) * k
+    this.lumi.y += (goal.y - this.lumi.y) * k
+  }
+
+  private errandPoint(): { x: number; y: number } {
+    const order: SpotId[] = ['letters', 'numbers', 'hunt', 'reward']
+    for (const id of order) {
+      if (id === 'reward' && rewardUnlocked(this.progress)) continue
+      if (id !== 'reward' && this.progress.lit[id] > 0) continue
+      const spot = this.map.spots.find((item) => item.id === id)
+      if (spot) return { x: spot.x + 0.2, y: spot.y - 0.4 }
+    }
+    return { x: this.body.x - 0.6, y: this.body.y - 0.8 }
+  }
+
+  private drawLumi(): void {
+    const g = this.g
+    const x = this.screenX(this.lumi.x)
+    const y = this.screenY(this.lumi.y + Math.sin(this.t * 4) * 0.08)
+    g.fillStyle = 'rgba(255, 214, 90, 0.35)'
+    g.beginPath()
+    g.arc(x, y, this.tilePx * 0.28, 0, 7)
+    g.fill()
+    g.fillStyle = '#fff6c2'
+    g.beginPath()
+    g.arc(x, y, this.tilePx * 0.1, 0, 7)
+    g.fill()
+  }
+
+  private drawCritter(x: number, y: number): void {
+    const g = this.g
+    const sx = this.screenX(x)
+    const sy = this.screenY(y)
+    g.fillStyle = '#f4efe4'
+    g.beginPath()
+    g.arc(sx, sy, this.tilePx * 0.12, 0, 7)
+    g.fill()
+    g.fillStyle = '#e7c56a'
+    g.beginPath()
+    g.arc(sx - 4, sy - 6, 3, 0, 7)
+    g.arc(sx + 4, sy - 6, 3, 0, 7)
+    g.fill()
+  }
+
   private drawHero(): void {
     const g = this.g
     const s = this.tilePx / TILE
     const frame = this.body.walkClock > 0 ? Math.floor(this.body.walkClock) % 4 : 0
-    const sx = frame * 16
-    const sy = ROW[this.body.facing] * 16
+    const src = heroSource(this.body.facing, frame)
+    const sx = src.sx
+    const sy = src.sy
     const fx = this.screenX(this.body.x)
     const fy = this.screenY(this.body.y)
     g.fillStyle = 'rgba(0,0,0,0.2)'

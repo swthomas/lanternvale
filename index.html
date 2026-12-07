@@ -12,6 +12,18 @@
   <body>
     <canvas id="view" aria-hidden="true"></canvas>
     <canvas id="over" aria-hidden="true" hidden></canvas>
+    <button id="round-exit" type="button" hidden>Done</button>
+    <section id="reward-pick" class="screen" hidden>
+      <div class="card">
+        <p class="eyebrow">Star meadow</p>
+        <h1>Pick a game</h1>
+        <div class="choices">
+          <button id="play-throws" type="button">Ball</button>
+          <button id="play-targets" type="button">Targets</button>
+          <button id="play-fishing" type="button">Fishing</button>
+        </div>
+      </div>
+    </section>
     <div id="dpad" hidden>
       <button type="button" data-dir="up" aria-label="Up">▲</button>
       <button type="button" data-dir="left" aria-label="Left">◀</button>
@@ -29,8 +41,8 @@
         <div id="heroes" hidden>
           <p class="lead">Pick your hero</p>
           <div class="choices">
-            <button id="hero-boy" type="button" aria-label="Boy"><canvas id="portrait-boy" width="64" height="64"></canvas></button>
-            <button id="hero-girl" type="button" aria-label="Girl"><canvas id="portrait-girl" width="64" height="64"></canvas></button>
+            <button id="hero-boy" type="button" aria-label="Boy"><canvas id="portrait-boy" width="64" height="64"></canvas><span>Boy</span></button>
+            <button id="hero-girl" type="button" aria-label="Girl"><canvas id="portrait-girl" width="64" height="64"></canvas><span>Girl</span></button>
           </div>
         </div>
       </div>

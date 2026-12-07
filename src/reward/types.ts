@@ -12,6 +12,7 @@ export interface RewardRound {
   readonly id: RewardId
   update(dt: number): void
   press(): void
+  stop(): void
   draw(g: CanvasRenderingContext2D, w: number, h: number): void
   finished(): boolean
   score(): number

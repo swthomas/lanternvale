@@ -1,5 +1,5 @@
 import './style.css'
-import { World } from './scene'
+import { LessonBoard, type PickResult } from './lessons/board'
 import {
   CLIPS,
   findNameFile,
@@ -29,9 +29,9 @@ import {
   type SaveData,
   type SessionMinutes,
 } from './mastery'
-import type { PickResult, Place } from './scene'
 import { Overworld, type Hero } from './overworld'
 import type { SpotId } from './overworld/map'
+import type { RewardId } from './reward/registry'
 import { nextHuntItem } from './overworld/hunt'
 
 type Phase = 'boot' | 'walk' | 'explore' | 'hunt' | 'letters' | 'numbers' | 'stopped'
@@ -76,7 +76,7 @@ const rng = mulberry32(testMode ? 1 : Date.now() & 0x7fffffff)
 let save = testMode ? emptySave() : loadSave(safeGet(STORAGE_KEY))
 if (testMode) persist()
 
-let world: World | null = null
+let world: LessonBoard | null = null
 let overworld: Overworld | null = null
 let roundCorrect = 0
 let huntItem: LetterItem | null = null
@@ -161,6 +161,10 @@ function say(files: string[], after: () => void): void {
       return
     }
     after()
+    if (!busy && phase === 'hunt') {
+      const queued = overworld?.flushHunt()
+      if (queued != null) answerHunt(queued)
+    }
   }
   voices().play(files)
 }
@@ -190,7 +194,7 @@ function showHud(on: boolean): void {
   hud.hidden = !on
   stopButton.hidden = phase !== 'walk'
   walkButton.hidden = phase !== 'letters' && phase !== 'numbers'
-  replayButton.hidden = phase !== 'letters' && phase !== 'numbers'
+  replayButton.hidden = phase !== 'letters' && phase !== 'numbers' && phase !== 'hunt'
 }
 
 function startLetters(): void {
@@ -298,6 +302,11 @@ function answerNumber(index: number): void {
 
 function replay(): void {
   if (busy) return
+  if (phase === 'hunt' && huntItem) {
+    spoken(letterLine(huntItem))
+    say(letterPrompt(huntItem), () => undefined)
+    return
+  }
   if (phase === 'letters' && letterItem) {
     spoken(letterLine(letterItem))
     say(letterPrompt(letterItem), () => armPrompt())
@@ -394,13 +403,8 @@ function syncWorld(): void {
 function openSpot(id: SpotId): void {
   if (phase !== 'explore' || !overworld) return
   if (id === 'reward') {
-    busy = true
-    overworld.startReward('throws')
-    overworld.onThrowsDone = () => {
-      busy = false
-      syncWorld()
-      if (stopPending) finishStop()
-    }
+    const picker = document.getElementById('reward-pick')
+    if (picker) picker.hidden = false
     return
   }
   if (id === 'hunt') {
@@ -425,6 +429,22 @@ async function openLesson(id: 'letters' | 'numbers'): Promise<void> {
   else startNumbers()
 }
 
+function beginNamedReward(id: RewardId): void {
+  if (!overworld) return
+  const picker = document.getElementById('reward-pick')
+  const exit = document.getElementById('round-exit')
+  if (picker) picker.hidden = true
+  if (exit) exit.hidden = false
+  busy = true
+  overworld.startReward(id)
+  overworld.onThrowsDone = () => {
+    busy = false
+    if (exit) exit.hidden = true
+    syncWorld()
+    if (stopPending) finishStop()
+  }
+}
+
 function beginHunt(): void {
   if (!overworld) return
   phase = 'hunt'
@@ -438,7 +458,11 @@ function beginHunt(): void {
 }
 
 function answerHunt(index: number): void {
-  if (!huntItem || !overworld || phase !== 'hunt' || busy) return
+  if (!huntItem || !overworld || phase !== 'hunt') return
+  if (busy) {
+    overworld.keepHunt(index)
+    return
+  }
   const choice = huntItem.choices[index]
   if (!choice) return
   const ok = choice.letter === huntItem.answer
@@ -522,7 +546,18 @@ function bindPointer(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || phase === 'stopped' || phase === 'boot') return
     window.clearTimeout(promptTimer)
-    down = { x: event.clientX, y: event.clientY, pick: world?.pick(event.clientX, event.clientY) ?? { type: 'none' } }
+    const pick = world?.pick(event.clientX, event.clientY) ?? { type: 'none' }
+    if (pick.type === 'choice' && phase === 'letters') {
+      answerLetter(pick.index)
+      down = null
+      return
+    }
+    if (pick.type === 'choice' && phase === 'numbers') {
+      answerNumber(pick.index)
+      down = null
+      return
+    }
+    down = { x: event.clientX, y: event.clientY, pick }
   })
   canvas.addEventListener('pointerup', (event) => {
     if (!down || !event.isPrimary || !world) return
@@ -630,6 +665,14 @@ function bindChrome(): void {
     mark('')
   })
   closeParentButton.addEventListener('click', () => closeParent())
+  document.getElementById('round-exit')?.addEventListener('click', () => overworld?.finishReward())
+  for (const [id, reward] of [
+    ['play-throws', 'throws'],
+    ['play-targets', 'targets'],
+    ['play-fishing', 'fishing'],
+  ] as const) {
+    document.getElementById(id)?.addEventListener('click', () => beginNamedReward(reward))
+  }
   const mute = document.querySelector<HTMLInputElement>('#mute')
   mute?.addEventListener('change', () => {
     save.world.muted = mute.checked
@@ -654,16 +697,11 @@ async function ensureWorld(): Promise<boolean> {
   if (world) return true
   if (!view) return false
   try {
-    world = await World.create(view)
+    world = await LessonBoard.create(view)
   } catch {
     startScreen.hidden = true
     unsupportedScreen.hidden = false
     return false
-  }
-  world.onArrive = (place: Place) => {
-    if (phase !== 'walk') return
-    if (place === 'letters') startLetters()
-    else startNumbers()
   }
   return true
 }

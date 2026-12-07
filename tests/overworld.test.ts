@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
 import { buildMap, isSolidCell, MAP_H, MAP_W } from '../src/overworld/map.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
@@ -174,6 +175,22 @@ test('reward targets are boards, balloons, or pumpkins, never animals', () => {
   assert.equal(isAllowedTarget('board'), true)
   assert.equal(isAllowedTarget('deer'), false)
   assert.equal(isAllowedTarget('bird'), false)
+})
+
+test('hero frames stay in one direction column', () => {
+  const right0 = heroSource('right', 0)
+  const right1 = heroSource('right', 1)
+  assert.equal(right0.sx, 32)
+  assert.equal(right0.sy, 0)
+  assert.equal(right1.sx, right0.sx)
+  assert.equal(right1.sy, 16)
+  assert.notEqual(heroSource('down', 1).sx, heroSource('left', 1).sx)
+})
+
+test('a finished reward stands the hero south of the meadow spot', () => {
+  const stand = rewardStandOff({ x: 20, y: 5 })
+  assert.ok(stand.y > 5)
+  assert.notEqual(Math.floor(stand.y), 5)
 })
 
 test('the star meadow unlocks at three stars', () => {

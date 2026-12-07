@@ -28,6 +28,9 @@ export function createFishing(): RewardRound {
         if (phase === 'done') over = true
       }
     },
+    stop() {
+      over = true
+    },
     draw(g, w, h) {
       g.fillStyle = '#8fd0ea'
       g.fillRect(0, 0, w, h)

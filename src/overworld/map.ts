@@ -25,11 +25,11 @@ export type OverMap = {
 }
 
 export const HUNT_CELLS = [
-  { x: 15, y: 20 },
-  { x: 18, y: 20 },
-  { x: 20, y: 20 },
+  { x: 14, y: 21 },
+  { x: 18, y: 19 },
+  { x: 22, y: 22 },
 ]
-export const HUNT_STAND = { x: 18.5, y: 22.3 }
+export const HUNT_STAND = { x: 18.5, y: 23.2 }
 
 function hash(x: number, y: number, salt = 0): number {
   let h = (x * 374761393 + y * 668265263 + salt * 2147483647) | 0
