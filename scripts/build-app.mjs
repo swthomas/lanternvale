@@ -30,7 +30,8 @@ await build({
   loader: { '.ttf': 'file' },
   assetNames: '[name]-[hash]',
   define: {
-    'import.meta.env.BASE_URL': '"./"',
+    // Must match Vite `base` so audio and other root files resolve on GitHub Pages.
+    'import.meta.env.BASE_URL': '"/lanternvale/"',
   },
   plugins: [
     {
@@ -50,7 +51,7 @@ cpSync('public', 'dist', { recursive: true })
 const html = readFileSync('index.html', 'utf8')
   .replace(
     '<script type="module" src="/src/main.ts"></script>',
-    '<link rel="stylesheet" href="./assets/app.css" />\n    <script type="module" src="./assets/app.js"></script>',
+    '<link rel="stylesheet" href="/lanternvale/assets/app.css" />\n    <script type="module" src="/lanternvale/assets/app.js"></script>',
   )
 writeFileSync('dist/index.html', html)
 console.log('built dist/')

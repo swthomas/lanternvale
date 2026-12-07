@@ -25,7 +25,9 @@ npm run build
 npm run preview -- --host 0.0.0.0 --port 4173
 ```
 
-On the iPad, same Wi-Fi, open `http://<that-computer-ip>:4173`. The first tap has to be **I’m here**. That tap is what unlocks sound on iPadOS. Guided Access (Settings → Accessibility → Guided Access) keeps an accidental swipe from leaving the page.
+On the iPad, same Wi-Fi, open `http://<that-computer-ip>:4173/lanternvale/`. The `/lanternvale/` path is the same shape as the GitHub Pages project site. The first tap has to be **I’m here**. That tap is what unlocks sound on iPadOS. Guided Access (Settings → Accessibility → Guided Access) keeps an accidental swipe from leaving the page.
+
+Pushing `prototype-v0` runs `.github/workflows/pages.yml`, which publishes the build. After Pages is set to GitHub Actions, the site is `https://swthomas.github.io/lanternvale/`.
 
 `npm run dev` is only a desktop convenience. The build Seth should open is `npm run build`.
 
@@ -83,5 +85,5 @@ Playwright’s WebKit on this Linux machine crashes if a real audio file starts 
 - No still-camera mode, third person, or field-of-view control.
 - Geometry is procedural, not a Kenney or Quaternius pack. That stays inside the art rule and keeps the download small.
 - Frame rate on the iPad mini 4 was not measured. Draw calls and triangles are under the budget; time per frame is still an open question, especially on the A8.
-- No hosted preview. Publishing needs a place to put the branch (GitHub Pages or similar) after the repo exists on GitHub.
-- This machine has no GitHub or Origin write login, and `cursor-cloud-create-repo` is not installed, so the pull request was not opened. `prototype-v0` is ready to push. `main` is only the short readme.
+- GitHub Pages publishes from `prototype-v0` once the repo exists and Pages is set to GitHub Actions. The address is `https://swthomas.github.io/lanternvale/`.
+- This machine has no GitHub write login, so the branch was not pushed from here. `main` is only the short readme.

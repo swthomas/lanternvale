@@ -11,6 +11,7 @@ function flag(name, fallback) {
 const host = flag('--host', '127.0.0.1')
 const port = Number(flag('--port', '4173'))
 const root = join(process.cwd(), 'dist')
+const siteBase = '/lanternvale'
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -21,7 +22,8 @@ const types = {
 }
 
 createServer((request, response) => {
-  const raw = decodeURIComponent((request.url || '/').split('?')[0])
+  let raw = decodeURIComponent((request.url || '/').split('?')[0])
+  if (raw === siteBase || raw.startsWith(`${siteBase}/`)) raw = raw.slice(siteBase.length) || '/'
   let path = normalize(join(root, raw))
   if (!path.startsWith(root)) {
     response.writeHead(403)
@@ -40,5 +42,5 @@ createServer((request, response) => {
   })
   createReadStream(path).pipe(response)
 }).listen(port, host, () => {
-  console.log(`Lanternvale preview at http://${host}:${port}`)
+  console.log(`Lanternvale preview at http://${host}:${port}/lanternvale/`)
 })

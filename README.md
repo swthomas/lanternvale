@@ -12,7 +12,9 @@ npm run build
 npm run preview -- --host 0.0.0.0 --port 4173
 ```
 
-Open the printed address on a computer. On an iPad, use the computer's address on the same Wi-Fi, for example `http://192.168.1.20:4173`. The first tap is the grown-up's **I'm here** button. That tap is what unlocks sound on iPadOS.
+Open `http://<that-computer>:4173/lanternvale/` (the `/lanternvale/` path matches the GitHub Pages project site). On an iPad, same Wi-Fi, for example `http://192.168.1.20:4173/lanternvale/`. The first tap is the grown-up's **I'm here** button. That tap is what unlocks sound on iPadOS.
+
+After this branch is on GitHub and Pages is set to deploy from GitHub Actions, the same build is at `https://swthomas.github.io/lanternvale/`.
 
 Add `?test=1` for a fixed first letter item and two fixed number items.
 
