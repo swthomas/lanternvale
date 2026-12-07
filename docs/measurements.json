@@ -1,6 +1,6 @@
 {
-  "distBytes": 1047190,
-  "gzipJsBytes": 8377,
+  "distBytes": 1382098,
+  "gzipJsBytes": 18547,
   "chromium": {
     "calls": 33,
     "triangles": 1824,
@@ -8,6 +8,12 @@
     "height": 720
   },
   "webkit-ipad": {
+    "calls": 33,
+    "triangles": 1824,
+    "pixelRatio": 1,
+    "height": 720
+  },
+  "chromium-ipad": {
     "calls": 33,
     "triangles": 1824,
     "pixelRatio": 1,

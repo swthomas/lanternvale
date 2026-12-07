@@ -1,0 +1,834 @@
+import { buildMap, HUNT_CELLS, HUNT_STAND, TILE, type OverMap, type SpotId } from './map'
+import { followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
+import { dwell, newProgress, rewardUnlocked, spotNear, spotUnderfoot, STARS_FOR_REWARD, takeCoins, DWELL_SECONDS, type Progress } from './rules'
+import { Sfx } from './sfx'
+import { createReward, type RewardId, type RewardRound } from '../reward/registry'
+
+export type Hero = 'boy' | 'girl'
+
+type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number }
+
+const KEY_MAP: Record<string, 'left' | 'right' | 'up' | 'down' | 'act'> = {
+  ArrowLeft: 'left',
+  KeyA: 'left',
+  ArrowRight: 'right',
+  KeyD: 'right',
+  ArrowUp: 'up',
+  KeyW: 'up',
+  ArrowDown: 'down',
+  KeyS: 'down',
+  Space: 'act',
+  Enter: 'act',
+  KeyE: 'act',
+}
+
+// Ninja Adventure walk sheets: 4 frames across, rows down, left, right, up. Each frame is 16×16.
+const ROW: Record<Body['facing'], number> = { down: 0, left: 1, right: 2, up: 3 }
+const STICKERS = ['lantern', 'spark', 'meadow']
+
+function loadImage(src: string): Promise<HTMLCanvasElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => {
+      const copy = document.createElement('canvas')
+      copy.width = img.width
+      copy.height = img.height
+      const g = copy.getContext('2d')
+      if (!g) {
+        reject(new Error(`Could not copy ${src}`))
+        return
+      }
+      g.drawImage(img, 0, 0)
+      resolve(copy)
+    }
+    img.onerror = () => reject(new Error(`Could not load ${src}`))
+    img.src = src
+  })
+}
+
+type HuntStone = { x: number; y: number; index: number; glyph: string; wobble: number }
+
+export class Overworld {
+  readonly map: OverMap = buildMap()
+  readonly progress: Progress = newProgress()
+  readonly sfx = new Sfx()
+  body: Body
+  onOpen: ((id: SpotId) => void) | null = null
+  onHuntChoice: ((index: number) => void) | null = null
+  onThrowsDone: (() => void) | null = null
+  foundCoins: string[] = []
+  stickers: string[] = []
+
+  private readonly canvas: HTMLCanvasElement
+  private readonly g: CanvasRenderingContext2D
+  private tiles!: CanvasImageSource
+  private heroSheets!: { boy: CanvasImageSource; girl: CanvasImageSource }
+  private hero: Hero = 'boy'
+  private cam = { x: 0, y: 0 }
+  private keys = { left: false, right: false, up: false, down: false }
+  private pad = { x: 0, y: 0 }
+  private path: { x: number; y: number }[] = []
+  private particles: Particle[] = []
+  private running = false
+  private last = 0
+  private t = 0
+  private devW = 0
+  private devH = 0
+  private tilePx = 64
+  private dw: { id: SpotId | null; t: number } = { id: null, t: 0 }
+  private cool: SpotId | null = null
+  private toastText = ''
+  private toastUntil = 0
+  private stepClock = 0
+  private bumped = false
+  private readonly reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  private readonly ro = () => this.resize()
+  private mode: 'roam' | 'hunt' | 'throws' = 'roam'
+  private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean } | null = null
+  private round: RewardRound | null = null
+
+  private constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
+    this.g = canvas.getContext('2d') as CanvasRenderingContext2D
+    this.body = newBody(this.map.spawn.x, this.map.spawn.y)
+  }
+
+  static async create(canvas: HTMLCanvasElement, base: string): Promise<Overworld> {
+    const o = new Overworld(canvas)
+    o.tiles = await loadImage(`${base}art/tiny-town.png`)
+    const [boy, girl] = await Promise.all([
+      loadImage(`${base}art/hero-boy.png`),
+      loadImage(`${base}art/hero-girl.png`),
+    ])
+    o.heroSheets = { boy, girl }
+    void o.sfx.load()
+    o.bind()
+    o.paintPicker()
+    return o
+  }
+
+  paintPicker(): void {
+    for (const [id, hero] of [
+      ['portrait-boy', 'boy'],
+      ['portrait-girl', 'girl'],
+    ] as const) {
+      const canvas = document.getElementById(id) as HTMLCanvasElement | null
+      if (!canvas) continue
+      const g = canvas.getContext('2d')
+      if (!g) continue
+      g.imageSmoothingEnabled = false
+      g.clearRect(0, 0, canvas.width, canvas.height)
+      g.drawImage(this.heroSheets[hero], 0, 0, 16, 16, 8, 4, 48, 48)
+    }
+  }
+
+  setHero(h: Hero): void {
+    this.hero = h
+  }
+
+  heroName(): Hero {
+    return this.hero
+  }
+
+  applySave(world: { hero: Hero | null; stars: number; lit: Progress['lit']; coins: string[]; stickers: string[]; muted: boolean }): void {
+    this.progress.stars = world.stars
+    this.progress.lit = { ...world.lit }
+    this.foundCoins = world.coins.slice()
+    this.stickers = world.stickers.slice()
+    this.progress.coins = world.coins.length
+    const fresh = buildMap()
+    this.map.coins = fresh.coins.filter((coin) => !this.foundCoins.includes(`${coin.x},${coin.y}`))
+    this.sfx.setMuted(world.muted)
+    if (world.hero) this.hero = world.hero
+  }
+
+  show(returnTo: SpotId | null = null): void {
+    this.canvas.hidden = false
+    this.canvas.style.display = 'block'
+    if (returnTo) {
+      const s = this.map.spots.find((x) => x.id === returnTo)
+      if (s) {
+        this.body.x = s.x + 0.5
+        this.body.y = s.y + 1.5
+        this.body.vx = 0
+        this.body.vy = 0
+        this.body.facing = 'down'
+        this.cool = returnTo
+      }
+    }
+    this.path = []
+    this.dw = { id: null, t: 0 }
+    this.resize()
+    this.cam.x = this.body.x
+    this.cam.y = this.body.y
+    this.clamp()
+    if (!this.running) {
+      this.running = true
+      this.last = performance.now()
+      requestAnimationFrame((n) => this.frame(n))
+    }
+    window.addEventListener('resize', this.ro)
+  }
+
+  hide(): void {
+    this.running = false
+    this.canvas.hidden = true
+    this.canvas.style.display = 'none'
+    window.removeEventListener('resize', this.ro)
+    this.keys = { left: false, right: false, up: false, down: false }
+  }
+
+  /** A stop was finished: light its lantern, add a star, celebrate. */
+  award(id: SpotId): void {
+    this.progress.lit[id] += 1
+    this.progress.stars += 1
+    const sticker = STICKERS[this.progress.stars - 1]
+    if (sticker && !this.stickers.includes(sticker)) this.stickers.push(sticker)
+    this.burst(this.body.x, this.body.y - 0.8, this.reduced ? 8 : 36, ['#ffd84a', '#ff9bb4', '#8fe3ff', '#b6f08a'])
+    this.sfx.chime()
+    this.toast(this.progress.stars >= STARS_FOR_REWARD ? 'The star meadow is open!' : 'A lantern lit up!')
+  }
+
+  resetProgress(): void {
+    this.progress.coins = 0
+    this.progress.stars = 0
+    this.progress.lit = { letters: 0, numbers: 0, reward: 0, hunt: 0 }
+    this.foundCoins = []
+    this.stickers = []
+    this.map.coins = buildMap().coins
+  }
+
+  toast(text: string, ms = 2200): void {
+    this.toastText = text
+    this.toastUntil = performance.now() + ms
+  }
+
+  setPad(x: number, y: number): void {
+    this.pad = { x, y }
+    this.path = []
+  }
+
+  debug() {
+    return {
+      x: this.body.x,
+      y: this.body.y,
+      vx: this.body.vx,
+      vy: this.body.vy,
+      facing: this.body.facing,
+      coins: this.progress.coins,
+      stars: this.progress.stars,
+      lit: { ...this.progress.lit },
+      camX: this.cam.x,
+      camY: this.cam.y,
+      running: this.running,
+      pathLen: this.path.length,
+      coinSounds: this.sfx.coinPlays,
+      stickers: this.stickers.slice(),
+      mode: this.mode,
+      hunt: this.hunt
+        ? {
+            answer: this.hunt.answer,
+            correct: this.hunt.correct,
+            stones: this.hunt.stones.map((stone) => ({ x: stone.x, y: stone.y, index: stone.index, glyph: stone.glyph })),
+          }
+        : null,
+      throws: this.round ? { score: this.round.score(), id: this.round.id } : null,
+      particles: this.particles.length,
+    }
+  }
+
+  screenOf(x: number, y: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect()
+    return {
+      x: rect.left + (this.screenX(x) / this.devW) * rect.width,
+      y: rect.top + (this.screenY(y) / this.devH) * rect.height,
+    }
+  }
+
+  startHunt(glyphs: string[], answer: number): void {
+    const carried = this.hunt?.correct ?? 0
+    this.mode = 'hunt'
+    this.path = []
+    this.hunt = {
+      answer,
+      correct: carried,
+      armed: true,
+      stones: HUNT_CELLS.map((cell, index) => ({
+        x: cell.x,
+        y: cell.y,
+        index,
+        glyph: glyphs[index] ?? '?',
+        wobble: 0,
+      })),
+    }
+    this.body.x = HUNT_STAND.x
+    this.body.y = HUNT_STAND.y
+    this.body.vx = 0
+    this.body.vy = 0
+    this.body.facing = 'up'
+  }
+
+  endHunt(): void {
+    this.mode = 'roam'
+    this.hunt = null
+    const spot = this.map.spots.find((item) => item.id === 'hunt')
+    if (spot) {
+      this.body.x = spot.x + 0.5
+      this.body.y = spot.y + 1.6
+      this.body.facing = 'down'
+      this.cool = 'hunt'
+    }
+  }
+
+  noteHunt(index: number, ok: boolean): void {
+    if (!this.hunt) return
+    const stone = this.hunt.stones.find((item) => item.index === index)
+    if (stone) stone.wobble = ok ? 0 : 0.45
+    if (ok) {
+      this.hunt.correct += 1
+      this.burst(stone ? stone.x + 0.5 : this.body.x, stone ? stone.y + 0.2 : this.body.y, 16, ['#ffe27a', '#fff'])
+      this.sfx.chime()
+    } else this.sfx.bump()
+  }
+
+  private stepHunt(dt: number): void {
+    const hunt = this.hunt
+    if (!hunt) return
+    for (const stone of hunt.stones) if (stone.wobble > 0) stone.wobble = Math.max(0, stone.wobble - dt)
+    const cx = Math.floor(this.body.x)
+    const cy = Math.floor(this.body.y)
+    const stone = hunt.stones.find((item) => item.x === cx && item.y === cy)
+    if (!stone) {
+      hunt.armed = true
+      return
+    }
+    if (!hunt.armed) return
+    hunt.armed = false
+    this.onHuntChoice?.(stone.index)
+  }
+
+  /** Meadow round. `throws` is free throws. `targets` and `fishing` use the same plug. */
+  startReward(id: RewardId = 'throws'): void {
+    this.mode = 'throws'
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    this.round = createReward(id)
+  }
+
+  startThrows(): void {
+    this.startReward('throws')
+  }
+
+  private pressThrow(): void {
+    if (!this.round) return
+    const before = this.round.score()
+    this.round.press()
+    if (this.round.score() > before) this.sfx.cheer()
+    else this.sfx.swish()
+  }
+
+  private stepThrows(dt: number): void {
+    if (!this.round) return
+    this.round.update(dt)
+    if (this.round.finished()) {
+      this.mode = 'roam'
+      this.round = null
+      this.toast('Nice playing!')
+      this.onThrowsDone?.()
+    }
+  }
+
+  teleport(x: number, y: number): void {
+    this.body.x = x
+    this.body.y = y
+    this.body.vx = 0
+    this.body.vy = 0
+    this.path = []
+  }
+
+  interactNow(): boolean {
+    const s = spotNear(this.map, this.body, 1.6)
+    if (!s) return false
+    this.open(s.id)
+    return true
+  }
+
+  // ---------------------------------------------------------------- input
+  private bind(): void {
+    window.addEventListener('keydown', (e) => {
+      if (!this.running || e.metaKey || e.ctrlKey || e.altKey) return
+      const k = KEY_MAP[e.code]
+      if (!k) return
+      e.preventDefault()
+      this.sfx.unlock()
+      if (k === 'act') {
+        if (!e.repeat) {
+          if (this.mode === 'throws') this.pressThrow()
+          else this.interactNow()
+        }
+        return
+      }
+      if (this.mode === 'throws') return
+      this.keys[k] = true
+      this.path = []
+    })
+    window.addEventListener('keyup', (e) => {
+      const k = KEY_MAP[e.code]
+      if (k && k !== 'act') this.keys[k] = false
+    })
+    window.addEventListener('blur', () => {
+      this.keys = { left: false, right: false, up: false, down: false }
+    })
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.running || !e.isPrimary) return
+      this.sfx.unlock()
+      if (this.mode === 'throws') {
+        this.pressThrow()
+        return
+      }
+      const rect = this.canvas.getBoundingClientRect()
+      const sx = ((e.clientX - rect.left) / rect.width) * this.devW
+      const sy = ((e.clientY - rect.top) / rect.height) * this.devH
+      const wx = this.cam.x + (sx - this.devW / 2) / this.tilePx
+      const wy = this.cam.y + (sy - this.devH / 2) / this.tilePx
+      // Tapping a stop (or its bubble) that is close enough opens it.
+      const near = spotNear(this.map, this.body, 1.8)
+      if (near && Math.hypot(near.x + 0.5 - wx, near.y - 0.5 - wy) < 1.3) {
+        this.open(near.id)
+        return
+      }
+      const p = findPath(this.map, this.body, { x: wx, y: wy })
+      this.path = p
+      this.burst(wx, wy, 6, ['#ffffff'], 0.4)
+    })
+  }
+
+  private open(id: SpotId): void {
+    if (id === 'reward' && !rewardUnlocked(this.progress)) {
+      this.toast(`Find ${STARS_FOR_REWARD - this.progress.stars} more ★ to open the meadow`)
+      return
+    }
+    this.sfx.door()
+    this.onOpen?.(id)
+  }
+
+  // ---------------------------------------------------------------- loop
+  private frame(now: number): void {
+    if (!this.running) return
+    const dt = Math.min(0.05, (now - this.last) / 1000)
+    this.last = now
+    this.t += dt
+    this.update(dt)
+    this.draw()
+    requestAnimationFrame((n) => this.frame(n))
+  }
+
+  /** Public so tests can step the simulation without waiting on animation frames. */
+  update(dt: number): void {
+    if (this.mode === 'throws' && this.round) {
+      this.stepThrows(dt)
+      return
+    }
+    // Input vector: keys, d-pad, or the next waypoint of a tap.
+    let ix = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0)
+    let iy = (this.keys.down ? 1 : 0) - (this.keys.up ? 1 : 0)
+    if (ix === 0 && iy === 0) {
+      ix = this.pad.x
+      iy = this.pad.y
+    }
+    if (ix === 0 && iy === 0 && this.path.length) {
+      const wp = this.path[0]
+      const dx = wp.x - this.body.x
+      const dy = wp.y - this.body.y
+      const d = Math.hypot(dx, dy)
+      const last = this.path.length === 1
+      if (d < (last ? 0.12 : 0.22)) this.path.shift()
+      else {
+        // Ease in to the final point so the hero does not overshoot.
+        const k = last ? Math.min(1, d * 2.5) : 1
+        ix = (dx / d) * k
+        iy = (dy / d) * k
+      }
+    }
+    const before = { x: this.body.x, y: this.body.y }
+    step(this.body, this.map, { x: ix, y: iy }, dt)
+    const wanted = Math.hypot(ix, iy) > 0.5
+    const moved = Math.hypot(this.body.x - before.x, this.body.y - before.y)
+    if (wanted && moved < 0.002 && !this.bumped) {
+      this.bumped = true
+      this.sfx.bump()
+    }
+    if (!wanted || moved > 0.01) this.bumped = false
+    if (this.body.walkClock > 0) {
+      this.stepClock += dt
+      if (this.stepClock > 0.28) {
+        this.stepClock = 0
+        this.sfx.step()
+      }
+    }
+
+    // Coins.
+    for (const c of takeCoins(this.map.coins, this.body)) {
+      const id = `${c.x},${c.y}`
+      if (!this.foundCoins.includes(id)) this.foundCoins.push(id)
+      this.progress.coins += 1
+      this.burst(c.x + 0.5, c.y + 0.5, this.reduced ? 4 : 12, ['#ffe066', '#fff3b0', '#ffffff'])
+      this.sfx.coin()
+    }
+
+    if (this.mode === 'hunt') this.stepHunt(dt)
+
+    // Stops: standing on one for a moment opens it. Not during a mini-game.
+    if (this.mode === 'roam') {
+      const under = spotUnderfoot(this.map, this.body)
+      if (this.cool && under?.id !== this.cool) this.cool = null
+      const locked = under?.id === 'reward' && !rewardUnlocked(this.progress)
+      const res = dwell(this.dw, under && under.id !== this.cool ? under : null, locked, dt)
+      this.dw = { id: res.id, t: res.t }
+      if (res.fire) {
+        this.dw = { id: null, t: 0 }
+        this.open(res.id as SpotId)
+      }
+    }
+
+    // Particles.
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i]
+      p.life -= dt
+      if (p.life <= 0) {
+        this.particles.splice(i, 1)
+        continue
+      }
+      p.x += p.vx * dt
+      p.y += p.vy * dt
+      p.vy += 5 * dt
+    }
+
+    // Camera. Reduced motion snaps instead of swaying.
+    const vw = this.devW / this.tilePx
+    const vh = this.devH / this.tilePx
+    const focus = { x: this.body.x, y: this.body.y - 0.3 }
+    if (this.reduced) {
+      this.cam.x = focus.x
+      this.cam.y = focus.y
+      clampCamera(this.cam, vw, vh, this.map)
+    } else followCamera(this.cam, focus, vw, vh, this.map, dt, 7)
+  }
+
+  private burst(x: number, y: number, n: number, colors: string[], speed = 1): void {
+    if (this.reduced) n = Math.min(4, n)
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2
+      const s = (1.5 + Math.random() * 3) * speed
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 2 * speed,
+        life: 0.5 + Math.random() * 0.5,
+        max: 1,
+        color: colors[i % colors.length],
+        size: 1 + Math.random() * 1.5,
+      })
+    }
+  }
+
+  // ---------------------------------------------------------------- draw
+  private resize(): void {
+    const dpr = Math.min(1, window.devicePixelRatio || 1)
+    const cssW = this.canvas.clientWidth || window.innerWidth
+    const cssH = this.canvas.clientHeight || window.innerHeight
+    const cap = cssH > 720 ? 720 / cssH : 1
+    const w = Math.max(2, Math.round(cssW * cap * dpr))
+    const h = Math.max(2, Math.round(cssH * cap * dpr))
+    this.canvas.width = w
+    this.canvas.height = h
+    this.devW = w
+    this.devH = h
+    // Integer pixel scale keeps the pixel art crisp. About 13 tiles across.
+    const s = Math.max(2, Math.round(w / (TILE * 13)))
+    this.tilePx = TILE * s
+    this.clamp()
+  }
+
+  private clamp(): void {
+    clampCamera(this.cam, this.devW / this.tilePx, this.devH / this.tilePx, this.map)
+  }
+
+  private tile(idx: number, dx: number, dy: number): void {
+    const sx = (idx % 12) * TILE
+    const sy = Math.floor(idx / 12) * TILE
+    this.g.drawImage(this.tiles, sx, sy, TILE, TILE, Math.round(dx), Math.round(dy), this.tilePx, this.tilePx)
+  }
+
+  private screenX(wx: number): number {
+    return (wx - this.cam.x) * this.tilePx + this.devW / 2
+  }
+
+  private screenY(wy: number): number {
+    return (wy - this.cam.y) * this.tilePx + this.devH / 2
+  }
+
+  private draw(): void {
+    const g = this.g
+    // WebKit in this test stack crashes if pixelated drawImage runs on the village sheet.
+    const safari = 'GestureEvent' in window
+    g.imageSmoothingEnabled = safari
+    g.fillStyle = '#7ec850'
+    g.fillRect(0, 0, this.devW, this.devH)
+    if ((window as unknown as { __skipDraw?: boolean }).__skipDraw) return
+    const tp = this.tilePx
+    const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
+    const x1 = Math.min(this.map.w - 1, Math.ceil(this.cam.x + this.devW / tp / 2) + 1)
+    const y0 = Math.max(0, Math.floor(this.cam.y - this.devH / tp / 2) - 1)
+    const y1 = Math.min(this.map.h - 1, Math.ceil(this.cam.y + this.devH / tp / 2) + 2)
+
+    // Ground layer.
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const idx = this.map.ground[y * this.map.w + x]
+        if (idx === 43) this.tile(0, this.screenX(x), this.screenY(y))
+        this.tile(idx, this.screenX(x), this.screenY(y))
+      }
+    for (const d of this.map.decor) {
+      if (d.x < x0 || d.x > x1 || d.y < y0 || d.y > y1) continue
+      if (d.tile === 2 || d.tile === 29) this.tile(d.tile, this.screenX(d.x), this.screenY(d.y))
+    }
+    for (const cell of this.map.water) {
+      if (cell.x < x0 || cell.x > x1 || cell.y < y0 || cell.y > y1) continue
+      g.fillStyle = '#3f93c8'
+      g.fillRect(Math.round(this.screenX(cell.x)), Math.round(this.screenY(cell.y)), tp, tp)
+      g.fillStyle = 'rgba(255,255,255,0.35)'
+      g.fillRect(Math.round(this.screenX(cell.x) + tp * 0.2), Math.round(this.screenY(cell.y) + tp * 0.28), tp * 0.45, Math.max(2, tp * 0.12))
+    }
+    this.drawPads()
+
+    // Upright things sorted by their base so the hero walks behind and in front of them.
+    type Item = { y: number; draw: () => void }
+    const items: Item[] = []
+    const inView = (x: number, y: number, pad = 3) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad
+    for (const t of this.map.trees) {
+      if (!inView(t.x, t.y)) continue
+      items.push({
+        y: t.y + 1,
+        draw: () => {
+          this.tile(t.kind === 'pine' ? 16 : 15, this.screenX(t.x), this.screenY(t.y))
+          this.tile(t.kind === 'pine' ? 4 : 3, this.screenX(t.x), this.screenY(t.y - 1))
+        },
+      })
+    }
+    for (const b of this.map.bushes) {
+      if (!inView(b.x, b.y)) continue
+      items.push({ y: b.y + 1, draw: () => this.tile(5, this.screenX(b.x), this.screenY(b.y)) })
+    }
+    for (const d of this.map.decor) {
+      if (d.tile === 2 || d.tile === 29 || !inView(d.x, d.y)) continue
+      items.push({
+        y: d.y + 1,
+        draw: () => {
+          this.tile(d.tile, this.screenX(d.x), this.screenY(d.y))
+          if (d.tile === 95 && !rewardUnlocked(this.progress)) {
+            g.fillStyle = 'rgba(40,40,60,0.45)'
+            g.fillRect(Math.round(this.screenX(d.x)), Math.round(this.screenY(d.y)), tp, tp)
+          }
+        },
+      })
+    }
+    for (const h of this.map.houses) {
+      if (!inView(h.x, h.y)) continue
+      items.push({ y: h.y + 3, draw: () => this.drawHouse(h) })
+    }
+    for (const c of this.map.coins) {
+      if (!inView(c.x, c.y)) continue
+      items.push({
+        y: c.y + 0.5,
+        draw: () => {
+          const bob = Math.sin(this.t * 4 + c.x) * 0.08
+          g.fillStyle = 'rgba(0,0,0,0.18)'
+          g.beginPath()
+          g.arc(this.screenX(c.x + 0.5), this.screenY(c.y + 0.85), tp * 0.16, 0, 7)
+          g.fill()
+          this.tile(93, this.screenX(c.x), this.screenY(c.y + bob - 0.15))
+        },
+      })
+    }
+    for (const sign of this.map.signs) {
+      if (!inView(sign.x, sign.y)) continue
+      items.push({
+        y: sign.y + 1,
+        draw: () => {
+          g.fillStyle = '#6b5344'
+          g.fillRect(Math.round(this.screenX(sign.x) + tp * 0.42), Math.round(this.screenY(sign.y) + tp * 0.35), Math.max(3, tp * 0.12), tp * 0.65)
+          g.fillStyle = '#f4e2b0'
+          g.fillRect(Math.round(this.screenX(sign.x) + tp * 0.18), Math.round(this.screenY(sign.y) + tp * 0.12), tp * 0.64, tp * 0.36)
+        },
+      })
+    }
+    const hunt = this.hunt
+    if (hunt) {
+      for (const stone of hunt.stones) {
+        items.push({
+          y: stone.y + 1,
+          draw: () => {
+            const wob = stone.wobble > 0 ? Math.sin(this.t * 28) * tp * 0.06 : 0
+            const cx = this.screenX(stone.x + 0.5) + wob
+            const cy = this.screenY(stone.y + 0.45)
+            g.fillStyle = '#d9d2c5'
+            g.beginPath()
+            g.arc(cx, cy, tp * 0.3, 0, 7)
+            g.fill()
+            g.fillStyle = '#24312b'
+            g.font = `bold ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
+            g.textAlign = 'center'
+            g.textBaseline = 'middle'
+            g.fillText(stone.glyph, cx, cy)
+          },
+        })
+      }
+    }
+    items.push({ y: this.body.y, draw: () => this.drawHero() })
+    items.sort((a, b) => a.y - b.y)
+    for (const it of items) it.draw()
+
+    // Particles above everything.
+    for (const p of this.particles) {
+      g.globalAlpha = Math.max(0, Math.min(1, p.life / 0.4))
+      g.fillStyle = p.color
+      const s = p.size * (tp / 16)
+      g.fillRect(Math.round(this.screenX(p.x) - s / 2), Math.round(this.screenY(p.y) - s / 2), Math.ceil(s), Math.ceil(s))
+    }
+    g.globalAlpha = 1
+
+    this.drawPrompt()
+    this.drawHud()
+    const round = this.round
+    if (this.mode === 'throws' && round) round.draw(g, this.devW, this.devH)
+  }
+
+  private drawHouse(h: { x: number; y: number; roof: 'red' | 'blue'; spot: SpotId | null }): void {
+    const red = h.roof === 'red'
+    const rows = red ? [[52, 53, 54], [64, 65, 66], [84, 85, 84]] : [[48, 49, 50], [60, 61, 62], [88, 89, 88]]
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) this.tile(rows[r][c], this.screenX(h.x + c), this.screenY(h.y + r))
+    if (h.spot && this.progress.lit[h.spot] > 0) {
+      // Lit lanterns glow above the door.
+      const n = Math.min(3, this.progress.lit[h.spot])
+      const g = this.g
+      for (let i = 0; i < n; i++) {
+        const cx = this.screenX(h.x + 0.5 + i * 1)
+        const cy = this.screenY(h.y + 2.1)
+        const pulse = 0.8 + Math.sin(this.t * 3 + i) * 0.2
+        const grd = g.createRadialGradient(cx, cy, 0, cx, cy, this.tilePx * 0.9 * pulse)
+        grd.addColorStop(0, 'rgba(255,224,120,0.85)')
+        grd.addColorStop(1, 'rgba(255,224,120,0)')
+        g.fillStyle = grd
+        g.fillRect(cx - this.tilePx, cy - this.tilePx, this.tilePx * 2, this.tilePx * 2)
+        g.fillStyle = '#ffd84a'
+        g.fillRect(Math.round(cx - this.tilePx * 0.1), Math.round(cy - this.tilePx * 0.12), Math.round(this.tilePx * 0.2), Math.round(this.tilePx * 0.26))
+      }
+    }
+  }
+
+  private drawPads(): void {
+    const g = this.g
+    for (const s of this.map.spots) {
+      const cx = this.screenX(s.x + 0.5)
+      const cy = this.screenY(s.y + 0.55)
+      const pulse = 1 + Math.sin(this.t * 3) * 0.06
+      const locked = s.id === 'reward' && !rewardUnlocked(this.progress)
+      g.fillStyle = locked ? 'rgba(150,150,170,0.55)' : 'rgba(255,214,90,0.6)'
+      g.beginPath()
+      g.arc(cx, cy, this.tilePx * 0.38 * pulse, 0, 7)
+      g.fill()
+      g.strokeStyle = locked ? 'rgba(110,110,130,0.9)' : 'rgba(255,255,255,0.95)'
+      g.lineWidth = Math.max(2, this.tilePx / 24)
+      g.stroke()
+      if (this.dw.id === s.id && this.dw.t > 0) {
+        g.strokeStyle = '#3e6b4f'
+        g.lineWidth = Math.max(4, this.tilePx / 10)
+        g.beginPath()
+        g.arc(cx, cy, this.tilePx * 0.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, this.dw.t / DWELL_SECONDS))
+        g.stroke()
+      }
+    }
+  }
+
+  private drawHero(): void {
+    const g = this.g
+    const s = this.tilePx / TILE
+    const frame = this.body.walkClock > 0 ? Math.floor(this.body.walkClock) % 4 : 0
+    const sx = frame * 16
+    const sy = ROW[this.body.facing] * 16
+    const fx = this.screenX(this.body.x)
+    const fy = this.screenY(this.body.y)
+    g.fillStyle = 'rgba(0,0,0,0.2)'
+    g.beginPath()
+    g.arc(fx, fy, 5 * s, 0, 7)
+    g.fill()
+    const bob = this.reduced || this.body.walkClock <= 0 ? 0 : Math.abs(Math.sin((this.body.walkClock * Math.PI) / 2)) * -1 * s
+    g.drawImage(this.heroSheets[this.hero], sx, sy, 16, 16, Math.round(fx - 8 * s), Math.round(fy - 15 * s + bob), 16 * s, 16 * s)
+  }
+
+  private drawPrompt(): void {
+    const g = this.g
+    const near = spotNear(this.map, this.body, 2.2)
+    if (!near) return
+    const tp = this.tilePx
+    const locked = near.id === 'reward' && !rewardUnlocked(this.progress)
+    const bob = Math.sin(this.t * 5) * tp * 0.06
+    const cx = this.screenX(this.body.x)
+    const cy = this.screenY(this.body.y - 1.7) + bob
+    const text = near.id === 'reward' ? (locked ? `★ ${this.progress.stars}/${STARS_FOR_REWARD}` : '★ GO!') : near.icon
+    g.font = `bold ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
+    const w = g.measureText(text).width + tp * 0.5
+    const h = tp * 0.62
+    g.fillStyle = locked ? '#e6e3ee' : '#fffaf0'
+    g.strokeStyle = locked ? '#8d89a0' : '#3e6b4f'
+    g.lineWidth = Math.max(3, tp / 20)
+    g.fillRect(cx - w / 2, cy - h / 2, w, h)
+    g.strokeRect(cx - w / 2, cy - h / 2, w, h)
+    g.beginPath()
+    g.moveTo(cx - tp * 0.1, cy + h / 2 - 1)
+    g.lineTo(cx, cy + h / 2 + tp * 0.14)
+    g.lineTo(cx + tp * 0.1, cy + h / 2 - 1)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#24312b'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(text, cx, cy + 1)
+  }
+
+  private drawHud(): void {
+    const g = this.g
+    const tp = this.tilePx
+    const pad = tp * 0.25
+    const w = tp * 3.1
+    const h = tp * 0.8
+    const x = this.devW - w - pad
+    const y = pad
+    g.fillStyle = 'rgba(255,250,240,0.92)'
+    g.fillRect(x, y, w, h)
+    {
+      const sz = tp * 0.7
+      g.drawImage(this.tiles, (93 % 12) * TILE, Math.floor(93 / 12) * TILE, TILE, TILE, Math.round(x + tp * 0.12), Math.round(y + (h - sz) / 2), Math.round(sz), Math.round(sz))
+    }
+    g.fillStyle = '#24312b'
+    g.font = `bold ${Math.round(tp * 0.4)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'left'
+    g.textBaseline = 'middle'
+    g.fillText(String(this.progress.coins), x + tp * 0.95, y + h / 2 + 1)
+    g.fillStyle = '#e0a800'
+    g.fillText(`★ ${this.progress.stars}`, x + tp * 1.85, y + h / 2 + 1)
+    if (performance.now() < this.toastUntil) {
+      g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`
+      const tw = g.measureText(this.toastText).width + tp * 0.8
+      const th = tp * 0.7
+      const tx = this.devW / 2 - tw / 2
+      const ty = this.devH - tp * 1.6
+      g.fillStyle = 'rgba(36,49,43,0.88)'
+      g.fillRect(tx, ty, tw, th)
+      g.fillStyle = '#fffaf0'
+      g.textAlign = 'center'
+      g.fillText(this.toastText, this.devW / 2, ty + th / 2 + 1)
+    }
+  }
+}

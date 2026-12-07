@@ -30,11 +30,17 @@ import {
   type SessionMinutes,
 } from './mastery'
 import type { PickResult, Place } from './scene'
+import { Overworld, type Hero } from './overworld'
+import type { SpotId } from './overworld/map'
+import { nextHuntItem } from './overworld/hunt'
 
-type Phase = 'boot' | 'walk' | 'letters' | 'numbers' | 'stopped'
+type Phase = 'boot' | 'walk' | 'explore' | 'hunt' | 'letters' | 'numbers' | 'stopped'
 
 const params = new URLSearchParams(location.search)
 const testMode = params.get('test') === '1'
+// ?world=2 turns on the top-down overworld (keyboard, tap and d-pad). Without it the original first-person walk runs.
+const world2 = params.get('world') === '2'
+const ROUND_LENGTH = 3
 const stopInRaw = params.get('stopIn')
 const stopInMs = testMode && stopInRaw ? Number(stopInRaw) : null
 
@@ -55,6 +61,10 @@ const resetButton = mustGet<HTMLButtonElement>('reset-progress')
 const againButton = mustGet<HTMLButtonElement>('play-again')
 const closeParentButton = mustGet<HTMLButtonElement>('parent-close')
 const live = mustGet('live')
+const overCanvas = document.querySelector<HTMLCanvasElement>('#over')
+const dpad = mustGet('dpad')
+const heroes = mustGet('heroes')
+const showPad = world2 && (window.matchMedia('(pointer: coarse)').matches || params.get('pad') === '1')
 const minuteButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#minutes button'))
 
 const voice = new Voice()
@@ -67,6 +77,11 @@ let save = testMode ? emptySave() : loadSave(safeGet(STORAGE_KEY))
 if (testMode) persist()
 
 let world: World | null = null
+let overworld: Overworld | null = null
+let roundCorrect = 0
+let huntItem: LetterItem | null = null
+let huntPrevious: string | null = null
+let activeSpot: SpotId | null = null
 let phase: Phase = 'boot'
 let letterItem: LetterItem | null = null
 let numberItem: NumberItem | null = null
@@ -136,7 +151,9 @@ function say(files: string[], after: () => void): void {
   window.clearTimeout(promptTimer)
   busy = true
   document.body.dataset.busy = '1'
+  overworld?.sfx.duck(true)
   voices().onIdle = () => {
+    overworld?.sfx.duck(false)
     busy = false
     document.body.dataset.busy = '0'
     if (stopPending) {
@@ -224,9 +241,11 @@ function answerLetter(index: number): void {
     spoken('Yes. That is the one.')
     mark('praise')
     world?.highlight(index)
+    roundCorrect += 1
     say([CLIPS.yes], () => {
       world?.highlight(null)
-      startLetters()
+      if (world2 && roundCorrect >= ROUND_LENGTH) backToExplore(true)
+      else startLetters()
     })
     return
   }
@@ -257,9 +276,11 @@ function answerNumber(index: number): void {
     spoken('Yes. That is the one.')
     mark('praise')
     world?.highlight(index)
+    roundCorrect += 1
     say([CLIPS.yes], () => {
       world?.highlight(null)
-      startNumbers()
+      if (world2 && roundCorrect >= ROUND_LENGTH) backToExplore(true)
+      else startNumbers()
     })
     return
   }
@@ -298,6 +319,8 @@ function finishStop(): void {
   }
   stoppedScreen.hidden = false
   startScreen.hidden = true
+  overworld?.hide()
+  dpad.hidden = true
   showHud(true)
   stopButton.hidden = true
   walkButton.hidden = true
@@ -327,6 +350,11 @@ function beginSession(): void {
   }
   startScreen.hidden = true
   stoppedScreen.hidden = true
+  if (world2 && overworld) {
+    startExplore(null)
+    voices().play([CLIPS.hello])
+    return
+  }
   const atTask = world?.atActivity() ?? false
   phase = 'walk'
   if (atTask) world?.leave()
@@ -335,6 +363,120 @@ function beginSession(): void {
   mark('')
   spoken('Tap the ground where you want to walk.')
   voices().play([CLIPS.hello])
+}
+
+function startExplore(returnTo: SpotId | null): void {
+  phase = 'explore'
+  activeSpot = null
+  window.clearTimeout(promptTimer)
+  view?.style.setProperty('display', 'none')
+  overworld?.show(returnTo)
+  dpad.hidden = !showPad
+  showHud(true)
+  spoken('Use the arrow keys or tap to walk. Step on a glowing circle.')
+  mark('')
+}
+
+function syncWorld(): void {
+  if (!overworld) return
+  save.world = {
+    ...save.world,
+    hero: overworld.heroName(),
+    stars: overworld.progress.stars,
+    lit: { ...overworld.progress.lit },
+    coins: overworld.foundCoins.slice(),
+    stickers: overworld.stickers.slice(),
+    muted: overworld.sfx.muted,
+  }
+  persist()
+}
+
+function openSpot(id: SpotId): void {
+  if (phase !== 'explore' || !overworld) return
+  if (id === 'reward') {
+    busy = true
+    overworld.startReward('throws')
+    overworld.onThrowsDone = () => {
+      busy = false
+      syncWorld()
+      if (stopPending) finishStop()
+    }
+    return
+  }
+  if (id === 'hunt') {
+    beginHunt()
+    return
+  }
+  void openLesson(id)
+}
+
+async function openLesson(id: 'letters' | 'numbers'): Promise<void> {
+  if (!view) return
+  const ready = await ensureWorld()
+  if (!ready || !world) return
+  activeSpot = id
+  roundCorrect = 0
+  overworld?.hide()
+  dpad.hidden = true
+  view.style.setProperty('display', 'block')
+  world.resize()
+  walkButton.textContent = 'Back'
+  if (id === 'letters') startLetters()
+  else startNumbers()
+}
+
+function beginHunt(): void {
+  if (!overworld) return
+  phase = 'hunt'
+  huntItem = nextHuntItem(rng, huntPrevious)
+  huntPrevious = huntItem.answer
+  const answer = huntItem.choices.findIndex((choice) => choice.letter === huntItem?.answer)
+  overworld.startHunt(huntItem.choices.map(glyphFor), answer)
+  spoken(letterLine(huntItem))
+  mark('')
+  say(letterPrompt(huntItem), () => undefined)
+}
+
+function answerHunt(index: number): void {
+  if (!huntItem || !overworld || phase !== 'hunt' || busy) return
+  const choice = huntItem.choices[index]
+  if (!choice) return
+  const ok = choice.letter === huntItem.answer
+  save.letters = recordAnswer(save.letters, ok)
+  overworld.noteHunt(index, ok)
+  syncWorld()
+  if (ok) {
+    spoken('Yes. That is the one.')
+    mark('praise')
+    const done = (overworld.debug().hunt?.correct ?? 0) >= 3
+    say([CLIPS.yes], () => {
+      if (done) {
+        overworld?.endHunt()
+        phase = 'explore'
+        overworld?.award('hunt')
+        syncWorld()
+        showHud(true)
+        mark('')
+        return
+      }
+      beginHunt()
+    })
+    return
+  }
+  spoken(`This one says /${huntItem.answer}/.`)
+  mark('model')
+  say([CLIPS.thisSound, phonemeFile(huntItem.answer as SoundId)], () => {
+    if (huntItem) say(letterPrompt(huntItem), () => undefined)
+  })
+}
+
+function backToExplore(award: boolean): void {
+  const from = activeSpot
+  window.clearTimeout(promptTimer)
+  voices().onIdle = null
+  busy = false
+  startExplore(from)
+  if (award && from) overworld?.award(from)
 }
 
 function openParent(): void {
@@ -356,7 +498,9 @@ function paintParent(): void {
   for (const button of minuteButtons) {
     button.setAttribute('aria-pressed', button.dataset.minutes === String(save.sessionMinutes) ? 'true' : 'false')
   }
-  parentStatus.textContent = `${line('Letters', save.letters)} ${line('Numbers', save.numbers)}`
+  parentStatus.textContent = `${line('Letters', save.letters)} ${line('Numbers', save.numbers)} Stars: ${save.world.stars}.`
+  const mute = document.querySelector<HTMLInputElement>('#mute')
+  if (mute) mute.checked = save.world.muted
 }
 
 function line(label: string, progress: SaveData['letters']): string {
@@ -416,6 +560,10 @@ function bindChrome(): void {
   walkButton.addEventListener('click', () => {
     if (phase !== 'letters' && phase !== 'numbers') return
     window.clearTimeout(promptTimer)
+    if (world2 && overworld) {
+      backToExplore(false)
+      return
+    }
     phase = 'walk'
     world?.leave()
     showHud(true)
@@ -459,6 +607,8 @@ function bindChrome(): void {
     const minutes: SessionMinutes = save.sessionMinutes
     save = emptySave()
     save.sessionMinutes = minutes
+    overworld?.resetProgress()
+    overworld?.sfx.setMuted(false)
     persist()
     paintParent()
   })
@@ -471,6 +621,8 @@ function bindChrome(): void {
     stopPending = false
     persist()
     phase = 'boot'
+    overworld?.hide()
+    dpad.hidden = true
     stoppedScreen.hidden = true
     parentScreen.hidden = true
     startScreen.hidden = false
@@ -478,6 +630,12 @@ function bindChrome(): void {
     mark('')
   })
   closeParentButton.addEventListener('click', () => closeParent())
+  const mute = document.querySelector<HTMLInputElement>('#mute')
+  mute?.addEventListener('change', () => {
+    save.world.muted = mute.checked
+    overworld?.sfx.setMuted(mute.checked)
+    persist()
+  })
 }
 
 function showStoppedNow(): void {
@@ -492,6 +650,24 @@ function showStoppedNow(): void {
   mark('')
 }
 
+async function ensureWorld(): Promise<boolean> {
+  if (world) return true
+  if (!view) return false
+  try {
+    world = await World.create(view)
+  } catch {
+    startScreen.hidden = true
+    unsupportedScreen.hidden = false
+    return false
+  }
+  world.onArrive = (place: Place) => {
+    if (phase !== 'walk') return
+    if (place === 'letters') startLetters()
+    else startNumbers()
+  }
+  return true
+}
+
 async function main(): Promise<void> {
   bindChrome()
   if (!view) {
@@ -499,22 +675,77 @@ async function main(): Promise<void> {
     unsupportedScreen.hidden = false
     return
   }
-  try {
-    world = await World.create(view)
-  } catch {
-    startScreen.hidden = true
-    unsupportedScreen.hidden = false
-    return
+  if (!world2) {
+    const ready = await ensureWorld()
+    if (!ready) return
+  }
+  if (world2 && overCanvas) {
+    try {
+      overworld = await Overworld.create(overCanvas, import.meta.env.BASE_URL)
+    } catch {
+      overworld = null
+    }
+  }
+  if (world2 && overworld) {
+    hereButton.hidden = true
+    heroes.hidden = false
+    const lead = startScreen.querySelector('.lead')
+    if (lead) lead.textContent = 'A grown-up sits beside you. Pick your hero, then walk with the arrow keys or by tapping.'
+    const pick = (h: Hero) => {
+      overworld?.setHero(h)
+      save.world.hero = h
+      persist()
+      overworld?.sfx.unlock()
+      overworld?.sfx.startMusic()
+      if (phase === 'boot') beginSession()
+    }
+    mustGet('hero-boy').addEventListener('click', () => pick('boy'))
+    mustGet('hero-girl').addEventListener('click', () => pick('girl'))
+    overworld.applySave(save.world)
+    overworld.onOpen = (id) => openSpot(id)
+    overworld.onHuntChoice = (index) => answerHunt(index)
+    const down = { up: false, down: false, left: false, right: false }
+    const push = () =>
+      overworld?.setPad((down.right ? 1 : 0) - (down.left ? 1 : 0), (down.down ? 1 : 0) - (down.up ? 1 : 0))
+    for (const b of Array.from(dpad.querySelectorAll<HTMLButtonElement>('button'))) {
+      const dir = b.dataset.dir as keyof typeof down
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault()
+        try {
+          b.setPointerCapture(e.pointerId)
+        } catch {
+          // A synthetic pointer in a test has no active pointer to capture.
+        }
+        down[dir] = true
+        push()
+      })
+      const up = () => {
+        down[dir] = false
+        push()
+      }
+      b.addEventListener('pointerup', up)
+      b.addEventListener('pointercancel', up)
+    }
   }
   bindPointer(view)
-  world.onArrive = (place: Place) => {
-    if (phase !== 'walk') return
-    if (place === 'letters') startLetters()
-    else startNumbers()
-  }
   window.__lanternvale = {
     screenPoint: (kind, index) => world?.screenPoint(kind, index ?? 0) ?? { x: 0, y: 0 },
     stats: () => world?.stats() ?? { calls: 0, triangles: 0, pixelRatio: 1, height: 0 },
+    correctIndex: () =>
+      phase === 'letters' && letterItem
+        ? letterItem.choices.findIndex((c) => c.letter === letterItem?.answer)
+        : phase === 'numbers' && numberItem
+          ? numberItem.choices.indexOf(numberItem.count)
+          : -1,
+    over: overworld
+      ? {
+          state: () => overworld?.debug(),
+          teleport: (x: number, y: number) => overworld?.teleport(x, y),
+          interact: () => overworld?.interactNow() ?? false,
+          spots: () => overworld?.map.spots ?? [],
+          coins: () => overworld?.map.coins ?? [],
+        }
+      : undefined,
   }
   const alreadyStopped =
     !testMode &&
@@ -535,6 +766,14 @@ declare global {
     __lanternvale?: {
       screenPoint: (kind: 'letters' | 'numbers' | 'choice', index?: number) => { x: number; y: number }
       stats: () => { calls: number; triangles: number; pixelRatio: number; height: number }
+      correctIndex?: () => number
+      over?: {
+        state: () => Record<string, unknown> | undefined
+        teleport: (x: number, y: number) => void
+        interact: () => boolean
+        spots: () => { id: string; x: number; y: number }[]
+        coins: () => { x: number; y: number }[]
+      }
     }
   }
 }

@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
+import { buildMap, isSolidCell, MAP_H, MAP_W } from '../src/overworld/map.ts'
+import { emptySave, loadSave } from '../src/mastery.ts'
+import { mulberry32 } from '../src/content.ts'
+import { isAllowedTarget } from '../src/reward/registry.ts'
+import { clampCamera, findPath, followCamera, MAX_SPEED, newBody, normalise, step } from '../src/overworld/physics.ts'
+import { dwell, DWELL_SECONDS, newProgress, rewardUnlocked, spotUnderfoot, takeCoins } from '../src/overworld/rules.ts'
+
+const map = buildMap()
+
+test('map is the planned size and its border is solid', () => {
+  assert.equal(map.ground.length, MAP_W * MAP_H)
+  for (let x = 0; x < MAP_W; x++) {
+    assert.ok(isSolidCell(map, x, 0))
+    assert.ok(isSolidCell(map, x, MAP_H - 1))
+  }
+  assert.ok(isSolidCell(map, -1, 5))
+})
+
+test('spawn and every stop are open ground, and every stop is reachable from spawn', () => {
+  assert.ok(!isSolidCell(map, Math.floor(map.spawn.x), Math.floor(map.spawn.y)))
+  for (const s of map.spots) {
+    assert.ok(!isSolidCell(map, s.x, s.y), `${s.id} doorstep is open`)
+    const path = findPath(map, map.spawn, { x: s.x + 0.5, y: s.y + 0.5 })
+    assert.ok(path.length > 0, `${s.id} reachable`)
+    const end = path[path.length - 1]
+    assert.equal(Math.floor(end.x), s.x)
+    assert.equal(Math.floor(end.y), s.y)
+  }
+})
+
+test('every coin is on open ground and reachable', () => {
+  assert.ok(map.coins.length >= 8)
+  for (const c of map.coins) {
+    assert.ok(!isSolidCell(map, c.x, c.y))
+    assert.ok(findPath(map, map.spawn, { x: c.x + 0.5, y: c.y + 0.5 }).length > 0, `coin ${c.x},${c.y}`)
+  }
+})
+
+test('diagonal input is not faster than straight input', () => {
+  const d = normalise(1, 1)
+  assert.ok(Math.abs(Math.hypot(d.x, d.y) - 1) < 1e-9)
+  const a = newBody(20.5, 20)
+  const b = newBody(20.5, 20)
+  for (let i = 0; i < 60; i++) {
+    step(a, map, { x: 0, y: -1 }, 1 / 60)
+    step(b, map, { x: 1, y: -1 }, 1 / 60)
+  }
+  assert.ok(Math.hypot(b.vx, b.vy) <= MAX_SPEED + 1e-9)
+  assert.ok(Math.abs(Math.hypot(a.vx, a.vy) - Math.hypot(b.vx, b.vy)) < 1e-6)
+})
+
+test('movement accelerates, stops quickly, and faces the way it moves', () => {
+  const b = newBody(20.5, 20)
+  step(b, map, { x: 1, y: 0 }, 1 / 60)
+  assert.ok(b.vx > 0 && b.vx < MAX_SPEED, 'eases in')
+  for (let i = 0; i < 30; i++) step(b, map, { x: 1, y: 0 }, 1 / 60)
+  assert.equal(b.vx, MAX_SPEED)
+  assert.equal(b.facing, 'right')
+  for (let i = 0; i < 12; i++) step(b, map, { x: 0, y: 0 }, 1 / 60)
+  assert.equal(b.vx, 0, 'stops within 0.2 s')
+})
+
+test('walls block, and the hero slides along them', () => {
+  // Walk into the top border while also pushing right: y is stopped, x keeps going.
+  const b = newBody(10.5, 2.4)
+  const x0 = b.x
+  for (let i = 0; i < 90; i++) step(b, map, { x: 1, y: -1 }, 1 / 60)
+  assert.ok(b.y >= 2, 'did not enter the border')
+  assert.ok(b.x > x0 + 1, 'slid sideways along the wall')
+})
+
+test('houses are solid and the hero cannot walk through one', () => {
+  const h = map.houses[0]
+  const b = newBody(h.x + 1.5, h.y + 4.2)
+  for (let i = 0; i < 120; i++) step(b, map, { x: 0, y: -1 }, 1 / 60)
+  assert.ok(b.y >= h.y + 3, 'stopped at the house wall')
+})
+
+test('findPath snaps a tap on a tree or house to the nearest open cell', () => {
+  const h = map.houses[0]
+  const p = findPath(map, map.spawn, { x: h.x + 1.5, y: h.y + 1.5 })
+  assert.ok(p.length > 0)
+  const end = p[p.length - 1]
+  assert.ok(!isSolidCell(map, Math.floor(end.x), Math.floor(end.y)))
+})
+
+test('camera follows smoothly and never shows outside the map', () => {
+  const cam = { x: 0, y: 0 }
+  clampCamera(cam, 13, 9.75, map)
+  assert.equal(cam.x, 6.5)
+  assert.equal(cam.y, 9.75 / 2)
+  const t = { x: 30, y: 20 }
+  followCamera(cam, t, 13, 9.75, map, 1 / 60)
+  assert.ok(cam.x > 6.5 && cam.x < 30, 'moves toward the target, not instantly')
+  for (let i = 0; i < 300; i++) followCamera(cam, t, 13, 9.75, map, 1 / 60)
+  assert.ok(Math.abs(cam.x - 30) < 0.01)
+  const far = { x: 500, y: 500 }
+  for (let i = 0; i < 300; i++) followCamera(cam, far, 13, 9.75, map, 1 / 60)
+  assert.ok(cam.x <= MAP_W - 6.5 + 1e-9 && cam.y <= MAP_H - 9.75 / 2 + 1e-9)
+  // Frame-rate independence: 1 s at 30 fps equals 1 s at 120 fps.
+  const a = { x: 10, y: 10 }
+  const c = { x: 10, y: 10 }
+  for (let i = 0; i < 30; i++) followCamera(a, { x: 20, y: 10 }, 13, 9.75, map, 1 / 30)
+  for (let i = 0; i < 120; i++) followCamera(c, { x: 20, y: 10 }, 13, 9.75, map, 1 / 120)
+  assert.ok(Math.abs(a.x - c.x) < 1e-6)
+})
+
+test('coins are collected once and stops need a short dwell', () => {
+  const coins = [{ x: 10, y: 10 }, { x: 15, y: 15 }]
+  const b = newBody(10.5, 10.5)
+  assert.equal(takeCoins(coins, b).length, 1)
+  assert.equal(takeCoins(coins, b).length, 0)
+  assert.equal(coins.length, 1)
+
+  const spot = map.spots[0]
+  const on = newBody(spot.x + 0.5, spot.y + 0.5)
+  assert.equal(spotUnderfoot(map, on)?.id, spot.id)
+  let st: { id: typeof spot.id | null; t: number } = { id: null, t: 0 }
+  let fired = false
+  for (let i = 0; i < 60 && !fired; i++) {
+    const r = dwell(st, spot, false, 0.05)
+    st = { id: r.id, t: r.t }
+    fired = r.fire
+  }
+  assert.ok(fired)
+  assert.ok(st.t >= DWELL_SECONDS)
+  assert.equal(dwell(st, null, false, 0.05).t, 0, 'leaving resets')
+  assert.equal(dwell({ id: null, t: 0 }, spot, true, 5).fire, false, 'locked stop never fires')
+})
+
+test('every house, tree, and sign is solid', () => {
+  for (const house of map.houses) {
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) assert.ok(isSolidCell(map, house.x + dx, house.y + dy))
+  }
+  for (const tree of map.trees) assert.ok(isSolidCell(map, tree.x, tree.y))
+  assert.ok(map.signs.length >= 1)
+  for (const sign of map.signs) assert.ok(isSolidCell(map, sign.x, sign.y))
+})
+
+test('sound hunt offers three distinct letters and does not repeat an answer', () => {
+  const rng = mulberry32(4)
+  let previous: string | null = null
+  for (let i = 0; i < 12; i++) {
+    const item = nextHuntItem(rng, previous)
+    assert.ok(huntChoicesDistinct(item))
+    assert.notEqual(item.answer, previous)
+    previous = item.answer
+  }
+})
+
+test('a hunt round counts only right answers', () => {
+  assert.deepEqual(advanceHunt(0, false), { correct: 0, done: false })
+  assert.deepEqual(advanceHunt(2, true), { correct: 0, done: true })
+  assert.deepEqual(advanceHunt(1, true), { correct: 2, done: false })
+})
+
+test('an old save gains world defaults and a hero choice can be stored', () => {
+  const save = loadSave('{"sessionMinutes":10,"letters":{"mastered":false,"correctInARow":0,"answered":0,"correct":0}}')
+  assert.equal(save.world.stars, 0)
+  assert.equal(save.world.hero, null)
+  assert.deepEqual(save.world.stickers, [])
+  const next = emptySave()
+  next.world.hero = 'girl'
+  const again = loadSave(JSON.stringify(next))
+  assert.equal(again.world.hero, 'girl')
+})
+
+test('reward targets are boards, balloons, or pumpkins, never animals', () => {
+  assert.equal(isAllowedTarget('balloon'), true)
+  assert.equal(isAllowedTarget('pumpkin'), true)
+  assert.equal(isAllowedTarget('board'), true)
+  assert.equal(isAllowedTarget('deer'), false)
+  assert.equal(isAllowedTarget('bird'), false)
+})
+
+test('the star meadow unlocks at three stars', () => {
+  const p = newProgress()
+  assert.equal(rewardUnlocked(p), false)
+  p.stars = 3
+  assert.equal(rewardUnlocked(p), true)
+})

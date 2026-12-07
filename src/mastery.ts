@@ -9,16 +9,39 @@ export type TaskProgress = {
   correct: number
 }
 
+export type WorldHero = 'boy' | 'girl'
+
+export type WorldSave = {
+  hero: WorldHero | null
+  stars: number
+  lit: { letters: number; numbers: number; reward: number; hunt: number }
+  coins: string[]
+  stickers: string[]
+  muted: boolean
+}
+
 export type SaveData = {
   letters: TaskProgress
   numbers: TaskProgress
   sessionMinutes: SessionMinutes
   sessionStartedAt: number | null
   stoppedOn: string | null
+  world: WorldSave
 }
 
 export function emptyProgress(): TaskProgress {
   return { correctInARow: 0, mastered: false, answered: 0, correct: 0 }
+}
+
+export function emptyWorld(): WorldSave {
+  return {
+    hero: null,
+    stars: 0,
+    lit: { letters: 0, numbers: 0, reward: 0, hunt: 0 },
+    coins: [],
+    stickers: [],
+    muted: false,
+  }
 }
 
 export function emptySave(): SaveData {
@@ -28,6 +51,7 @@ export function emptySave(): SaveData {
     sessionMinutes: 10,
     sessionStartedAt: null,
     stoppedOn: null,
+    world: emptyWorld(),
   }
 }
 
@@ -56,6 +80,27 @@ export function isSessionChoice(value: number): value is SessionMinutes {
   return value === 5 || value === 10 || value === 15
 }
 
+function readWorld(value: unknown): WorldSave {
+  const blank = emptyWorld()
+  if (!value || typeof value !== 'object') return blank
+  const row = value as Partial<WorldSave>
+  const lit = row.lit && typeof row.lit === 'object' ? row.lit : blank.lit
+  const num = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
+  return {
+    hero: row.hero === 'boy' || row.hero === 'girl' ? row.hero : null,
+    stars: num(row.stars),
+    lit: {
+      letters: num(lit.letters),
+      numbers: num(lit.numbers),
+      reward: num(lit.reward),
+      hunt: num(lit.hunt),
+    },
+    coins: Array.isArray(row.coins) ? row.coins.filter((item): item is string => typeof item === 'string') : [],
+    stickers: Array.isArray(row.stickers) ? row.stickers.filter((item): item is string => typeof item === 'string') : [],
+    muted: row.muted === true,
+  }
+}
+
 function readProgress(value: unknown): TaskProgress {
   const blank = emptyProgress()
   if (!value || typeof value !== 'object') return blank
@@ -79,6 +124,7 @@ export function loadSave(raw: string | null): SaveData {
       sessionMinutes: isSessionChoice(minutes) ? minutes : 10,
       sessionStartedAt: typeof parsed.sessionStartedAt === 'number' ? parsed.sessionStartedAt : null,
       stoppedOn: typeof parsed.stoppedOn === 'string' ? parsed.stoppedOn : null,
+      world: readWorld(parsed.world),
     }
   } catch {
     return emptySave()

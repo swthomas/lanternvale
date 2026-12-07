@@ -19,6 +19,10 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     {
+      name: 'chromium-ipad',
+      use: { ...devices['iPad Mini landscape'], browserName: 'chromium', defaultBrowserType: 'chromium' },
+    },
+    {
       name: 'webkit-ipad',
       use: { ...devices['iPad Mini landscape'] },
     },

@@ -11,6 +11,13 @@
   </head>
   <body>
     <canvas id="view" aria-hidden="true"></canvas>
+    <canvas id="over" aria-hidden="true" hidden></canvas>
+    <div id="dpad" hidden>
+      <button type="button" data-dir="up" aria-label="Up">▲</button>
+      <button type="button" data-dir="left" aria-label="Left">◀</button>
+      <button type="button" data-dir="right" aria-label="Right">▶</button>
+      <button type="button" data-dir="down" aria-label="Down">▼</button>
+    </div>
 
     <section id="start" class="screen">
       <div class="card">
@@ -18,6 +25,14 @@
         <h1>A quiet walk</h1>
         <p class="lead">A grown-up sits beside you. Tap the button, then tap the ground to walk.</p>
         <button id="here" type="button">I'm here</button>
+        <p class="fine">Pictures and heroes by pixel-boy, Ninja Adventure. Village tiles and sounds by Kenney.</p>
+        <div id="heroes" hidden>
+          <p class="lead">Pick your hero</p>
+          <div class="choices">
+            <button id="hero-boy" type="button" aria-label="Boy"><canvas id="portrait-boy" width="64" height="64"></canvas></button>
+            <button id="hero-girl" type="button" aria-label="Girl"><canvas id="portrait-girl" width="64" height="64"></canvas></button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -68,6 +83,8 @@
           <button id="play-again" type="button">Let them play again today</button>
           <button id="parent-close" type="button">Close</button>
         </div>
+        <p class="fine" id="credits">Pictures and heroes by pixel-boy, Ninja Adventure. Village tiles and sounds by Kenney. Both are CC0.</p>
+        <label class="fine"><input id="mute" type="checkbox" /> Quiet music</label>
         <p class="fine">
           On an iPad, Guided Access keeps a tap from leaving the game. Settings, Accessibility,
           Guided Access. On Android, pin the app. This is a short daily practice. It does not

@@ -2,7 +2,7 @@
 
 A calm first-person village for a young child. Tap the ground to walk. One spot has letter stones (s, a, t, p, i, n). Another has apples and numerals 0–10.
 
-This is the `prototype-v0` branch. `main` only has a short readme.
+This is the `overworld-v1` branch. `main` only has a short readme. The first-person game is still the default. Add `?world=2` for the top-down village. On a touch screen the d-pad appears; on a desktop add `&pad=1` to force it. Arrow keys, WASD, and tapping the ground all walk. Three stars open the star meadow free-throw round. Target practice and fishing use the same reward plug and do not aim at animals.
 
 ## Run
 
