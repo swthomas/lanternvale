@@ -5,7 +5,7 @@ import { buildGrove } from '../src/overworld/map.ts'
 import { findPath } from '../src/overworld/physics.ts'
 import { isSolidCell } from '../src/overworld/map.ts'
 import { mulberry32 } from '../src/content.ts'
-import { emptySave, loadSave } from '../src/mastery.ts'
+import { emptySave, loadSave, rememberLevelClear } from '../src/mastery.ts'
 
 test('a listen round is ten different letters', () => {
   const round = pickListenRound(mulberry32(3), LISTEN_COUNT)
@@ -42,6 +42,18 @@ test('silence for fifteen seconds asks to hear the letter again', () => {
   assert.equal(due.state.search, 0)
 })
 
+test('finishing the alphabet opens the gate in that same save', () => {
+  const world = emptySave().world
+  assert.equal(rememberLevelClear(world.level1Done, false), false)
+  const open = rememberLevelClear(world.level1Done, true)
+  assert.equal(open, true)
+  world.level1Done = open
+  world.alphabet = 26
+  const again = loadSave(JSON.stringify({ world }))
+  assert.equal(again.world.level1Done, true)
+  assert.equal(again.world.alphabet, 26)
+})
+
 test('level 2 progress resumes from the save', () => {
   const save = emptySave()
   save.world.level = 2
@@ -62,7 +74,5 @@ test('every grove letter and the meadow can be walked to', () => {
     assert.equal(isSolidCell(map, cell.x, cell.y), false, cell.letter)
     assert.ok(findPath(map, map.spawn, { x: cell.x + 0.5, y: cell.y + 0.5 }).length > 0, cell.letter)
   }
-  const meadow = map.spots.find((spot) => spot.id === 'reward')
-  assert.ok(meadow)
-  assert.ok(findPath(map, map.spawn, { x: meadow.x + 0.5, y: meadow.y + 0.5 }).length > 0)
+  assert.equal(map.spots.some((spot) => spot.id === 'reward'), false)
 })

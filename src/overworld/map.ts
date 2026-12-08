@@ -297,15 +297,29 @@ export function buildGrove(): OverMap {
       ground[at(x, y)] = 0
     }
   }
-  for (let y = 4; y <= 10; y++) {
-    for (let x = 4; x <= 36; x++) {
-      if (solid[at(x, y)] || ground[at(x, y)] === 39) continue
-      if (hash(x, y, 11) < 0.08) {
-        trees.push({ x, y, kind: hash(x, y, 12) < 0.7 ? 'autumn' : 'pine' })
+  for (let y = 3; y <= MAP_H - 4; y++) {
+    for (let x = 3; x <= MAP_W - 4; x++) {
+      const edge = x === 3 || y === 3 || x === MAP_W - 4 || y === MAP_H - 4
+      if (edge && ground[at(x, y)] !== 39 && !solid[at(x, y)]) {
+        decor.push({ x, y, tile: 81 })
         solid[at(x, y)] = true
-      } else if (hash(x, y, 13) < 0.05) {
-        decor.push({ x, y, tile: 2 })
+        continue
       }
+      if (y < 4 || y > 24 || solid[at(x, y)] || ground[at(x, y)] === 39) continue
+      const r = hash(x, y, 11)
+      if (r < 0.07) {
+        trees.push({ x, y, kind: hash(x, y, 12) < 0.55 ? 'autumn' : 'pine' })
+        solid[at(x, y)] = true
+      } else if (r < 0.11) {
+        decor.push({ x, y, tile: hash(x, y, 13) < 0.5 ? 2 : 29 })
+      }
+    }
+  }
+  for (let y = 15; y <= 17; y++) {
+    for (let x = 15; x <= 18; x++) {
+      if (ground[at(x, y)] === 39) continue
+      water.push({ x, y })
+      solid[at(x, y)] = true
     }
   }
   for (const cell of GROVE_CELLS) {
@@ -332,7 +346,7 @@ export function buildGrove(): OverMap {
     trees,
     bushes,
     houses: [{ x: 4, y: 4, roof: 'blue', spot: null }],
-    spots: [{ id: 'reward', x: 20, y: 6, icon: 'Aa' }],
+    spots: [],
     coins: [],
     letters: GROVE_CELLS.map((cell) => ({ ...cell })),
     spawn: { x: 20.5, y: 22 },

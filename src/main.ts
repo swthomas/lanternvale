@@ -399,6 +399,7 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   view?.style.setProperty('display', 'none')
   overworld?.show(returnTo)
   dpad.hidden = !showPad
+  document.body.classList.toggle('pad', showPad)
   showHud(true)
   const letter = overworld?.level === 2 ? overworld.currentListen() : overworld?.targetLetter()
   spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
@@ -413,6 +414,7 @@ function speakTarget(): void {
   if (overworld?.level === 2) {
     const letter = overworld.currentListen()
     if (!letter) return
+    overworld.heard()
     spoken(`Find the letter ${letter}.`)
     say([findLetterFile(letter), soundFile(letter)], () => undefined)
     return
@@ -434,11 +436,14 @@ function paintAlphabet(): void {
   const listening = overworld?.level === 2
   badge.hidden = listening
   strip.hidden = listening
+  const purse = document.getElementById('purse')
+  if (purse) {
+    purse.hidden = listening
+    if (!listening) purse.textContent = String(overworld?.purse ?? save.world.purse)
+  }
   const found = overworld?.alphabetFound() ?? save.world.alphabet
   const letter = overworld?.targetLetter() ?? ''
   badge.textContent = letter || '★'
-  const purse = document.getElementById('purse')
-  if (purse) purse.textContent = String(overworld?.purse ?? save.world.purse)
   const spans = strip.querySelectorAll('span')
   spans.forEach((span, index) => {
     span.classList.toggle('lit', index < found)

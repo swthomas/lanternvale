@@ -125,6 +125,11 @@ export function sessionBlocked(save: SaveData, now: Date, capDisabled: boolean):
   return now.getTime() >= save.sessionStartedAt + save.sessionMinutes * 60_000
 }
 
+/** The save must already say the gate is open when the last letter is recorded. */
+export function rememberLevelClear(already: boolean, finished: boolean): boolean {
+  return already || finished
+}
+
 export function isSessionChoice(value: number): value is SessionMinutes {
   return value === 5 || value === 10 || value === 15
 }

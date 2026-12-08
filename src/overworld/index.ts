@@ -2,7 +2,7 @@ import { letterOf, letterUnderfoot, meadowOpen, MEADOW_AT, newAlpha, tickAlpha, 
 import { LEVEL1_HINT_AFTER_MISSES, listenTarget, newListen, pickListenRound, tickListen, touchListen, type ListenState } from '../listen.ts'
 import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoins } from '../guide.ts'
 import { drawGlyph } from '../glyphs'
-import type { WorldSave } from '../mastery'
+import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { buildStory, groundKind, type StoryArt, type StoryTheme, type StoryWho } from './story'
@@ -75,6 +75,9 @@ export class Overworld {
   private readonly g: CanvasRenderingContext2D
   private art: StoryArt | null = null
   private theme: StoryTheme = 'village'
+  private worldLayer: HTMLCanvasElement | null = null
+  private worldStamp = ''
+  private readonly worldPad = 3
   private hero: Hero = 'boy'
   private cam = { x: 0, y: 0 }
   private keys = { left: false, right: false, up: false, down: false }
@@ -161,6 +164,8 @@ export class Overworld {
     this.level = level
     this.theme = level === 2 ? 'grove' : 'village'
     this.art = null
+    this.worldLayer = null
+    this.worldStamp = ''
     this.map = level === 2 ? buildGrove() : buildMap()
     this.body = newBody(this.map.spawn.x, this.map.spawn.y)
     this.path = []
@@ -184,6 +189,11 @@ export class Overworld {
 
   currentListen(): string | null {
     return this.level === 2 ? listenTarget(this.listen) : null
+  }
+
+  /** Hear again starts the 15 second wait over. */
+  heard(): void {
+    if (this.level === 2) this.listen.search = 0
   }
 
   replayLevel(): void {
@@ -230,6 +240,7 @@ export class Overworld {
   }
 
   private meadowReady(): boolean {
+    if (this.level === 2) return false
     return meadowOpen(this.alpha.found)
   }
 
@@ -608,6 +619,7 @@ export class Overworld {
   }
 
   private open(id: SpotId): void {
+    if (this.level === 2 && id === 'reward') return
     if (id === 'reward' && this.rewardBlock > 0) return
     this.stepOff(id)
     if (id === 'reward' && !this.meadowReady()) {
@@ -716,7 +728,7 @@ export class Overworld {
     if (this.mode === 'roam') {
       const under = spotUnderfoot(this.map, this.body)
       if (this.cool && under?.id !== this.cool) this.cool = null
-      const locked = under?.id === 'reward' && !this.meadowReady()
+      const locked = under?.id === 'reward' && (this.level === 2 || !this.meadowReady())
       const res = dwell(this.dw, under && under.id !== this.cool ? under : null, locked, dt)
       this.dw = { id: res.id, t: res.t }
       if (res.fire) {
@@ -933,6 +945,8 @@ export class Overworld {
     } else if (outcome.reward) {
       this.toast('The meadow is open!')
     }
+    this.level1Done = rememberLevelClear(this.level1Done, outcome.finished)
+    if (outcome.finished) this.syncGate()
     this.onAlphabet?.({
       kind: outcome.finished ? 'done' : 'correct',
       letter: outcome.letter,
@@ -941,11 +955,7 @@ export class Overworld {
       finished: outcome.finished,
       reward: outcome.reward,
     })
-    if (outcome.finished) {
-      this.level1Done = true
-      this.syncGate()
-      this.onLevelComplete?.(1)
-    }
+    if (outcome.finished) this.onLevelComplete?.(1)
   }
 
   private burst(x: number, y: number, n: number, colors: string[], speed = 1): void {
@@ -968,19 +978,24 @@ export class Overworld {
 
   // ---------------------------------------------------------------- draw
   private resize(): void {
-    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+    // A tall retina iPad was painting a 1536×2048 buffer. Cap it so the blit stays cheap.
+    const dpr = Math.min(1.25, Math.max(1, window.devicePixelRatio || 1))
     const cssW = this.canvas.clientWidth || window.innerWidth
     const cssH = this.canvas.clientHeight || window.innerHeight
-    const w = Math.max(2, Math.round(cssW * dpr))
-    const h = Math.max(2, Math.round(cssH * dpr))
+    const cap = cssH > 720 ? 720 / cssH : 1
+    const w = Math.max(2, Math.round(cssW * cap * dpr))
+    const h = Math.max(2, Math.round(cssH * cap * dpr))
     this.canvas.width = w
     this.canvas.height = h
     this.devW = w
     this.devH = h
-    // About 13 tiles across, drawn at the backing-store size so nothing is scaled up.
     const s = Math.max(2, Math.round(w / (TILE * 13)))
     const next = TILE * s
-    if (next !== this.tilePx) this.art = null
+    if (next !== this.tilePx) {
+      this.art = null
+      this.worldLayer = null
+      this.worldStamp = ''
+    }
     this.tilePx = next
     this.clamp()
   }
@@ -988,6 +1003,84 @@ export class Overworld {
   private stamps(): StoryArt {
     if (!this.art || this.art.tile !== this.tilePx || this.art.theme !== this.theme) this.art = buildStory(this.tilePx, this.theme)
     return this.art
+  }
+
+  /** Grass, paths, trees, and buildings, painted once and scrolled as a single picture. */
+  private ensureWorld(): HTMLCanvasElement {
+    const stamp = `${this.tilePx}|${this.theme}|${this.level}|${this.level1Done ? 1 : 0}|${this.map.trees.length}|${this.map.letters.length}`
+    if (this.worldLayer && this.worldStamp === stamp) return this.worldLayer
+    this.worldStamp = stamp
+    const art = this.stamps()
+    const tp = this.tilePx
+    const pad = this.worldPad
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(2, (this.map.w + pad * 2) * tp)
+    canvas.height = Math.max(2, (this.map.h + pad * 2) * tp)
+    const g = canvas.getContext('2d')
+    if (!g) {
+      this.worldLayer = canvas
+      return canvas
+    }
+    g.imageSmoothingEnabled = true
+    const X = (x: number) => (x + pad) * tp
+    const Y = (y: number) => (y + pad) * tp
+    g.fillStyle = this.theme === 'grove' ? '#7eb86a' : '#8ec97a'
+    g.fillRect(0, 0, canvas.width, canvas.height)
+    g.fillStyle = 'rgba(255,255,255,0.14)'
+    for (let y = 0; y < this.map.h; y++) {
+      for (let x = 0; x < this.map.w; x++) {
+        if ((x * 13 + y * 29) % 5 !== 0) continue
+        g.beginPath()
+        g.ellipse(X(x) + tp * 0.35, Y(y) + tp * 0.6, tp * 0.05, tp * 0.035, 0, 0, Math.PI * 2)
+        g.fill()
+      }
+    }
+    for (let y = 0; y < this.map.h; y++) {
+      for (let x = 0; x < this.map.w; x++) {
+        const kind = groundKind(this.map.ground[y * this.map.w + x])
+        if (kind === 'grass' || kind === 'grassB') continue
+        g.fillStyle = kind === 'stone' ? '#d7d1c6' : '#e6c79a'
+        g.fillRect(X(x), Y(y), tp + 1, tp + 1)
+      }
+    }
+    for (const cell of this.map.water) g.drawImage(art.water, X(cell.x), Y(cell.y), tp, tp)
+    type Piece = { y: number; draw: () => void }
+    const pieces: Piece[] = []
+    for (const bush of this.map.bushes) pieces.push({ y: bush.y, draw: () => g.drawImage(art.bush, X(bush.x), Y(bush.y), tp, tp * 0.8) })
+    for (const tree of this.map.trees) {
+      const picture = tree.kind === 'pine' ? art.pine : art.autumn
+      pieces.push({ y: tree.y + 1, draw: () => g.drawImage(picture, X(tree.x) - tp * 0.15, Y(tree.y) - tp * 1.15, tp * 1.3, tp * 2.1) })
+    }
+    for (const decor of this.map.decor) {
+      const picture = decor.tile === 81 ? art.fence : decor.tile === 95 ? art.post : art.flower
+      pieces.push({
+        y: decor.y,
+        draw: () => g.drawImage(picture, X(decor.x), Y(decor.y) - (decor.tile === 95 ? tp * 0.3 : 0), tp, decor.tile === 95 ? tp * 1.3 : tp),
+      })
+    }
+    for (const house of this.map.houses) {
+      const picture = house.roof === 'red' ? art.houseRed : art.houseBlue
+      pieces.push({ y: house.y + 3, draw: () => g.drawImage(picture, X(house.x), Y(house.y) - tp * 0.15, tp * 3, tp * 3.1) })
+    }
+    for (const sign of this.map.signs) pieces.push({ y: sign.y, draw: () => g.drawImage(art.sign, X(sign.x), Y(sign.y) - tp * 0.2, tp, tp * 1.2) })
+    if (this.level === 1) {
+      pieces.push({
+        y: VILLAGE_GATE.y,
+        draw: () => {
+          g.drawImage(art.sign, X(VILLAGE_GATE.x), Y(VILLAGE_GATE.y) - tp * 0.35, tp, tp * 1.3)
+          g.fillStyle = '#24312b'
+          g.font = `700 ${Math.round(tp * 0.42)}px Palatino, serif`
+          g.textAlign = 'center'
+          g.textBaseline = 'middle'
+          g.fillText('2', X(VILLAGE_GATE.x) + tp * 0.5, Y(VILLAGE_GATE.y) + tp * 0.15)
+          if (!this.level1Done) g.drawImage(art.fence, X(VILLAGE_GATE.x), Y(VILLAGE_GATE.y) + tp * 0.35, tp, tp)
+        },
+      })
+    }
+    pieces.sort((a, b) => a.y - b.y)
+    for (const piece of pieces) piece.draw()
+    this.worldLayer = canvas
+    return canvas
   }
 
   private clamp(): void {
@@ -1017,61 +1110,20 @@ export class Overworld {
     }
     const tp = this.tilePx
     const art = this.stamps()
+    const layer = this.ensureWorld()
+    const left = this.cam.x - this.devW / tp / 2
+    const top = this.cam.y - this.devH / tp / 2
+    g.drawImage(layer, (left + this.worldPad) * tp, (top + this.worldPad) * tp, this.devW, this.devH, 0, 0, this.devW, this.devH)
     const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
     const x1 = Math.min(this.map.w - 1, Math.ceil(this.cam.x + this.devW / tp / 2) + 1)
     const y0 = Math.max(0, Math.floor(this.cam.y - this.devH / tp / 2) - 1)
     const y1 = Math.min(this.map.h - 1, Math.ceil(this.cam.y + this.devH / tp / 2) + 2)
-
-    // Ground layer. Stamps are already the tile size, so this is a blit.
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const kind = groundKind(this.map.ground[y * this.map.w + x])
-        const stamp = kind === 'stone' ? art.stone : kind === 'path' ? art.path : kind === 'grassB' ? art.grassB : art.grass
-        g.drawImage(stamp, this.screenX(x), this.screenY(y), tp, tp)
-      }
-    for (const cell of this.map.water) {
-      if (cell.x < x0 || cell.x > x1 || cell.y < y0 || cell.y > y1) continue
-      g.drawImage(art.water, this.screenX(cell.x), this.screenY(cell.y), tp, tp)
-    }
     this.drawPads()
 
     // Upright things sorted by their base so the hero walks behind and in front of them.
     type Item = { y: number; draw: () => void }
     const items: Item[] = []
     const inView = (x: number, y: number, pad = 3) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad
-    for (const t of this.map.trees) {
-      if (!inView(t.x, t.y)) continue
-      items.push({
-        y: t.y + 1,
-        draw: () => {
-          const stamp = t.kind === 'pine' ? art.pine : art.autumn
-          g.drawImage(stamp, this.screenX(t.x) - tp * 0.15, this.screenY(t.y) - tp * 1.15, tp * 1.3, tp * 2.1)
-        },
-      })
-    }
-    for (const b of this.map.bushes) {
-      if (!inView(b.x, b.y)) continue
-      items.push({ y: b.y + 1, draw: () => g.drawImage(art.bush, this.screenX(b.x), this.screenY(b.y), tp, tp * 0.8) })
-    }
-    for (const d of this.map.decor) {
-      if (!inView(d.x, d.y)) continue
-      items.push({
-        y: d.y + 1,
-        draw: () => {
-          const stamp = d.tile === 81 ? art.fence : d.tile === 95 ? art.post : art.flower
-          g.drawImage(stamp, this.screenX(d.x), this.screenY(d.y) - (d.tile === 95 ? tp * 0.3 : 0), tp, d.tile === 95 ? tp * 1.3 : tp)
-          if (d.tile === 95 && !this.meadowReady()) {
-            g.fillStyle = 'rgba(40,40,60,0.28)'
-            g.beginPath()
-            g.arc(this.screenX(d.x + 0.5), this.screenY(d.y + 0.2), tp * 0.28, 0, Math.PI * 2)
-            g.fill()
-          }
-        },
-      })
-    }
-    for (const h of this.map.houses) {
-      if (!inView(h.x, h.y)) continue
-      items.push({ y: h.y + 3, draw: () => this.drawHouse(h) })
-    }
     for (let i = 0; i < this.guideShown && i < this.guide.length; i++) {
       const coin = this.guide[i]
       if (!inView(coin.x, coin.y)) continue
@@ -1104,29 +1156,6 @@ export class Overworld {
       items.push({
         y: cell.y + 0.6,
         draw: () => this.drawLetter(cell.letter, cell.x, cell.y, found, tp),
-      })
-    }
-    for (const sign of this.map.signs) {
-      if (!inView(sign.x, sign.y)) continue
-      items.push({
-        y: sign.y + 1,
-        draw: () => {
-          g.drawImage(art.sign, this.screenX(sign.x), this.screenY(sign.y) - tp * 0.2, tp, tp * 1.2)
-        },
-      })
-    }
-    if (this.level === 1) {
-      items.push({
-        y: VILLAGE_GATE.y + 1,
-        draw: () => {
-          g.drawImage(art.sign, this.screenX(VILLAGE_GATE.x), this.screenY(VILLAGE_GATE.y) - tp * 0.35, tp, tp * 1.3)
-          g.fillStyle = '#24312b'
-          g.font = `700 ${Math.round(tp * 0.42)}px Palatino, serif`
-          g.textAlign = 'center'
-          g.textBaseline = 'middle'
-          g.fillText('2', this.screenX(VILLAGE_GATE.x + 0.5), this.screenY(VILLAGE_GATE.y + 0.15))
-          if (!this.level1Done) g.drawImage(art.fence, this.screenX(VILLAGE_GATE.x), this.screenY(VILLAGE_GATE.y + 0.35), tp, tp)
-        },
       })
     }
     const hunt = this.hunt
@@ -1177,29 +1206,6 @@ export class Overworld {
     const round = this.round
     if (this.mode === 'throws' && round) round.draw(g, this.devW, this.devH)
     if (this.shake > 0) g.restore()
-  }
-
-  private drawHouse(h: { x: number; y: number; roof: 'red' | 'blue'; spot: SpotId | null }): void {
-    const art = this.stamps()
-    const stamp = h.roof === 'red' ? art.houseRed : art.houseBlue
-    this.g.drawImage(stamp, this.screenX(h.x), this.screenY(h.y) - this.tilePx * 0.15, this.tilePx * 3, this.tilePx * 3.1)
-    if (h.spot && this.progress.lit[h.spot] > 0) {
-      // Lit lanterns glow above the door.
-      const n = Math.min(3, this.progress.lit[h.spot])
-      const g = this.g
-      for (let i = 0; i < n; i++) {
-        const cx = this.screenX(h.x + 0.5 + i * 1)
-        const cy = this.screenY(h.y + 2.1)
-        const pulse = 0.8 + Math.sin(this.t * 3 + i) * 0.2
-        const grd = g.createRadialGradient(cx, cy, 0, cx, cy, this.tilePx * 0.9 * pulse)
-        grd.addColorStop(0, 'rgba(255,224,120,0.85)')
-        grd.addColorStop(1, 'rgba(255,224,120,0)')
-        g.fillStyle = grd
-        g.fillRect(cx - this.tilePx, cy - this.tilePx, this.tilePx * 2, this.tilePx * 2)
-        g.fillStyle = '#ffd84a'
-        g.fillRect(Math.round(cx - this.tilePx * 0.1), Math.round(cy - this.tilePx * 0.12), Math.round(this.tilePx * 0.2), Math.round(this.tilePx * 0.26))
-      }
-    }
   }
 
   private drawPads(): void {

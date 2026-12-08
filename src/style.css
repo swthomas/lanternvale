@@ -213,6 +213,16 @@ h1 {
   bottom: 28px;
 }
 
+/* The d-pad's down button sits in this corner on a portrait iPad. */
+body.pad #replay {
+  right: 268px;
+  bottom: 36px;
+}
+
+#purse[hidden] {
+  display: none;
+}
+
 button:focus-visible {
   outline: 3px solid #c47b5a;
   outline-offset: 3px;
