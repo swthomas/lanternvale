@@ -1005,14 +1005,15 @@ export class Overworld {
     return this.art
   }
 
-  /** Grass, paths, trees, and buildings, painted once and scrolled as a single picture. */
+  /** Ground only. Tall things stay out of this picture so the hero can walk behind them. */
   private ensureWorld(): HTMLCanvasElement {
-    const stamp = `${this.tilePx}|${this.theme}|${this.level}|${this.level1Done ? 1 : 0}|${this.map.trees.length}|${this.map.letters.length}`
+    const stamp = `${this.tilePx}|${this.theme}|${this.level}|${this.map.water.length}`
     if (this.worldLayer && this.worldStamp === stamp) return this.worldLayer
     this.worldStamp = stamp
     const art = this.stamps()
     const tp = this.tilePx
     const pad = this.worldPad
+    const bleed = Math.max(2, Math.round(tp * 0.16))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(2, (this.map.w + pad * 2) * tp)
     canvas.height = Math.max(2, (this.map.h + pad * 2) * tp)
@@ -1026,59 +1027,17 @@ export class Overworld {
     const Y = (y: number) => (y + pad) * tp
     g.fillStyle = this.theme === 'grove' ? '#7eb86a' : '#8ec97a'
     g.fillRect(0, 0, canvas.width, canvas.height)
-    g.fillStyle = 'rgba(255,255,255,0.14)'
-    for (let y = 0; y < this.map.h; y++) {
-      for (let x = 0; x < this.map.w; x++) {
-        if ((x * 13 + y * 29) % 5 !== 0) continue
-        g.beginPath()
-        g.ellipse(X(x) + tp * 0.35, Y(y) + tp * 0.6, tp * 0.05, tp * 0.035, 0, 0, Math.PI * 2)
-        g.fill()
-      }
+    const stampTile = (picture: HTMLCanvasElement, x: number, y: number) => {
+      g.drawImage(picture, X(x) - bleed, Y(y) - bleed, tp + bleed * 2, tp + bleed * 2)
     }
     for (let y = 0; y < this.map.h; y++) {
       for (let x = 0; x < this.map.w; x++) {
         const kind = groundKind(this.map.ground[y * this.map.w + x])
-        if (kind === 'grass' || kind === 'grassB') continue
-        g.fillStyle = kind === 'stone' ? '#d7d1c6' : '#e6c79a'
-        g.fillRect(X(x), Y(y), tp + 1, tp + 1)
+        const picture = kind === 'stone' ? art.stone : kind === 'path' ? art.path : kind === 'grassB' ? art.grassB : art.grass
+        stampTile(picture, x, y)
       }
     }
-    for (const cell of this.map.water) g.drawImage(art.water, X(cell.x), Y(cell.y), tp, tp)
-    type Piece = { y: number; draw: () => void }
-    const pieces: Piece[] = []
-    for (const bush of this.map.bushes) pieces.push({ y: bush.y, draw: () => g.drawImage(art.bush, X(bush.x), Y(bush.y), tp, tp * 0.8) })
-    for (const tree of this.map.trees) {
-      const picture = tree.kind === 'pine' ? art.pine : art.autumn
-      pieces.push({ y: tree.y + 1, draw: () => g.drawImage(picture, X(tree.x) - tp * 0.15, Y(tree.y) - tp * 1.15, tp * 1.3, tp * 2.1) })
-    }
-    for (const decor of this.map.decor) {
-      const picture = decor.tile === 81 ? art.fence : decor.tile === 95 ? art.post : art.flower
-      pieces.push({
-        y: decor.y,
-        draw: () => g.drawImage(picture, X(decor.x), Y(decor.y) - (decor.tile === 95 ? tp * 0.3 : 0), tp, decor.tile === 95 ? tp * 1.3 : tp),
-      })
-    }
-    for (const house of this.map.houses) {
-      const picture = house.roof === 'red' ? art.houseRed : art.houseBlue
-      pieces.push({ y: house.y + 3, draw: () => g.drawImage(picture, X(house.x), Y(house.y) - tp * 0.15, tp * 3, tp * 3.1) })
-    }
-    for (const sign of this.map.signs) pieces.push({ y: sign.y, draw: () => g.drawImage(art.sign, X(sign.x), Y(sign.y) - tp * 0.2, tp, tp * 1.2) })
-    if (this.level === 1) {
-      pieces.push({
-        y: VILLAGE_GATE.y,
-        draw: () => {
-          g.drawImage(art.sign, X(VILLAGE_GATE.x), Y(VILLAGE_GATE.y) - tp * 0.35, tp, tp * 1.3)
-          g.fillStyle = '#24312b'
-          g.font = `700 ${Math.round(tp * 0.42)}px Palatino, serif`
-          g.textAlign = 'center'
-          g.textBaseline = 'middle'
-          g.fillText('2', X(VILLAGE_GATE.x) + tp * 0.5, Y(VILLAGE_GATE.y) + tp * 0.15)
-          if (!this.level1Done) g.drawImage(art.fence, X(VILLAGE_GATE.x), Y(VILLAGE_GATE.y) + tp * 0.35, tp, tp)
-        },
-      })
-    }
-    pieces.sort((a, b) => a.y - b.y)
-    for (const piece of pieces) piece.draw()
+    for (const cell of this.map.water) stampTile(art.water, cell.x, cell.y)
     this.worldLayer = canvas
     return canvas
   }
@@ -1124,6 +1083,53 @@ export class Overworld {
     type Item = { y: number; draw: () => void }
     const items: Item[] = []
     const inView = (x: number, y: number, pad = 3) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad
+    for (const bush of this.map.bushes) {
+      if (!inView(bush.x, bush.y)) continue
+      items.push({ y: bush.y + 0.8, draw: () => g.drawImage(art.bush, this.screenX(bush.x), this.screenY(bush.y), tp, tp * 0.8) })
+    }
+    for (const tree of this.map.trees) {
+      if (!inView(tree.x, tree.y)) continue
+      const picture = tree.kind === 'pine' ? art.pine : art.autumn
+      items.push({
+        y: tree.y + 1,
+        draw: () => g.drawImage(picture, this.screenX(tree.x) - tp * 0.15, this.screenY(tree.y) - tp * 1.15, tp * 1.3, tp * 2.1),
+      })
+    }
+    for (const decor of this.map.decor) {
+      if (!inView(decor.x, decor.y)) continue
+      const picture = decor.tile === 81 ? art.fence : decor.tile === 95 ? art.post : art.flower
+      const tall = decor.tile === 95
+      items.push({
+        y: decor.y + (decor.tile === 81 ? 0.7 : 0.9),
+        draw: () => g.drawImage(picture, this.screenX(decor.x), this.screenY(decor.y) - (tall ? tp * 0.3 : 0), tp, tall ? tp * 1.3 : tp),
+      })
+    }
+    for (const house of this.map.houses) {
+      if (!inView(house.x + 1, house.y + 1, 2)) continue
+      const picture = house.roof === 'red' ? art.houseRed : art.houseBlue
+      items.push({
+        y: house.y + 3,
+        draw: () => g.drawImage(picture, this.screenX(house.x), this.screenY(house.y) - tp * 0.15, tp * 3, tp * 3.1),
+      })
+    }
+    for (const sign of this.map.signs) {
+      if (!inView(sign.x, sign.y)) continue
+      items.push({ y: sign.y + 1, draw: () => g.drawImage(art.sign, this.screenX(sign.x), this.screenY(sign.y) - tp * 0.2, tp, tp * 1.2) })
+    }
+    if (this.level === 1 && inView(VILLAGE_GATE.x, VILLAGE_GATE.y)) {
+      items.push({
+        y: VILLAGE_GATE.y + 1,
+        draw: () => {
+          g.drawImage(art.sign, this.screenX(VILLAGE_GATE.x), this.screenY(VILLAGE_GATE.y) - tp * 0.35, tp, tp * 1.3)
+          g.fillStyle = '#24312b'
+          g.font = `700 ${Math.round(tp * 0.42)}px Palatino, serif`
+          g.textAlign = 'center'
+          g.textBaseline = 'middle'
+          g.fillText('2', this.screenX(VILLAGE_GATE.x + 0.5), this.screenY(VILLAGE_GATE.y + 0.15))
+          if (!this.level1Done) g.drawImage(art.fence, this.screenX(VILLAGE_GATE.x), this.screenY(VILLAGE_GATE.y + 0.35), tp, tp)
+        },
+      })
+    }
     for (let i = 0; i < this.guideShown && i < this.guide.length; i++) {
       const coin = this.guide[i]
       if (!inView(coin.x, coin.y)) continue

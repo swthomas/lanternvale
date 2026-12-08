@@ -60,6 +60,25 @@ export function groundKind(index: number): 'stone' | 'path' | 'grass' | 'grassB'
   return 'grass'
 }
 
+/** Fade the rim so neighbouring tiles melt together instead of showing a grid. */
+function featherEdges(g: CanvasRenderingContext2D, w: number, h: number): void {
+  const edge = Math.max(2, Math.round(Math.min(w, h) * 0.14))
+  const img = g.getImageData(0, 0, w, h)
+  const d = img.data
+  for (let y = 0; y < h; y++) {
+    const dy = Math.min(y + 0.5, h - (y + 0.5))
+    for (let x = 0; x < w; x++) {
+      const dx = Math.min(x + 0.5, w - (x + 0.5))
+      const t = Math.min(dx, dy) / edge
+      if (t >= 1) continue
+      const f = t <= 0 ? 0 : t * t * (3 - 2 * t)
+      const i = (y * w + x) * 4 + 3
+      d[i] = Math.round(d[i] * f)
+    }
+  }
+  g.putImageData(img, 0, 0)
+}
+
 function paintGround(g: CanvasRenderingContext2D, w: number, h: number, a: string, b: string, speck: string): void {
   const fill = g.createLinearGradient(0, 0, w, h)
   fill.addColorStop(0, a)
@@ -71,6 +90,7 @@ function paintGround(g: CanvasRenderingContext2D, w: number, h: number, a: strin
   g.ellipse(w * 0.3, h * 0.62, w * 0.08, h * 0.05, 0, 0, Math.PI * 2)
   g.ellipse(w * 0.72, h * 0.28, w * 0.06, h * 0.04, 0.4, 0, Math.PI * 2)
   g.fill()
+  featherEdges(g, w, h)
 }
 
 function paintHero(
@@ -192,6 +212,7 @@ export function buildStory(tile: number, theme: StoryTheme = 'village'): StoryAr
       g.moveTo(w * 0.15, h * 0.4)
       g.quadraticCurveTo(w * 0.45, h * 0.28, w * 0.8, h * 0.42)
       g.stroke()
+      featherEdges(g, w, h)
     }),
     flower: makeCanvas(t, t, (g, w, h) => {
       g.fillStyle = '#6aaa58'
