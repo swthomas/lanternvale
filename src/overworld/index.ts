@@ -1041,6 +1041,7 @@ export class Overworld {
     g.arc(cx + shake, cy + bob, tp * 0.38, 0, Math.PI * 2)
     g.fill()
     g.stroke()
+    g.fillStyle = '#24312b'
     drawGlyph(g, letter, cx + shake, cy + bob, tp * 0.5)
   }
 
