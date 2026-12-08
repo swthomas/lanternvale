@@ -122,16 +122,17 @@ test('on-screen d-pad moves the hero (touch)', async ({ page }) => {
   expect(after.y).toBeLessThan(before.y - 1)
 })
 
-test('walking over a spark collects it', async ({ page }) => {
+test('walking onto the next letter collects it', async ({ page }) => {
   await start(page)
-  const before = await state(page)
-  await page.evaluate(() => window.__lanternvale!.over!.teleport(20.5, 18.4))
-  await page.keyboard.down('ArrowUp')
-  await page.waitForTimeout(500)
-  await page.keyboard.up('ArrowUp')
-  const after = await state(page)
-  expect(after.coins).toBeGreaterThanOrEqual(before.coins + 1)
-  expect(after.coinSounds - before.coinSounds).toBe(after.coins - before.coins)
+  await expect(page.locator('#letter-badge')).toHaveText('A')
+  await page.evaluate(() => window.__lanternvale!.over!.teleport(18.5, 22.5))
+  await page.waitForFunction(() => {
+    const row = window.__lanternvale!.over!.state() as { alphabet?: number }
+    return row.alphabet === 1
+  })
+  await expect(page.locator('#letter-badge')).toHaveText('B')
+  const lit = await page.locator('#letter-strip span.lit').count()
+  expect(lit).toBe(1)
 })
 
 test('a stop opens the old scene, three right answers return a lit lantern and a star', async ({ page }, info) => {
