@@ -896,6 +896,10 @@ async function main(): Promise<void> {
       spoken(event.finished ? 'You found every letter!' : `${event.letter}! You found ${event.letter}!`)
       say(files, () => undefined)
     }
+    overworld.onAlmost = () => {
+      spoken('Almost!')
+      voices().play(['say-almost.mp3'])
+    }
     overworld.onPurse = () => {
       paintAlphabet()
       syncWorld()

@@ -72,6 +72,7 @@ export class Overworld {
   onAlphabet: ((event: AlphabetEvent) => void) | null = null
   onSpeak: ((letter: string, intro: boolean, game: RewardId) => void) | null = null
   onPurse: (() => void) | null = null
+  onAlmost: (() => void) | null = null
   foundCoins: string[] = []
   stickers: string[] = []
   rewardsClaimed = 0
@@ -418,7 +419,10 @@ export class Overworld {
       rng: Math.random,
       speak: (letter, intro) => this.onSpeak?.(letter, intro, game),
       hit: () => (game === 'throws' ? this.sfx.swish() : this.sfx.chime()),
-      miss: () => this.sfx.bump(),
+      miss: () => {
+        this.sfx.bump()
+        if (game === 'throws') this.onAlmost?.()
+      },
     })
   }
 
