@@ -7,13 +7,47 @@ export const CLIPS = {
   howMany: 'say-how-many.m4a',
   findMany: 'say-find-many.m4a',
   thisMany: 'say-this-many.m4a',
+  pop: 'say-pop.mp3',
+  fish: 'say-fish.mp3',
+  ball: 'say-ball.mp3',
+  game: 'say-game.mp3',
+  allLetters: 'say-all-letters.mp3',
+  watch: 'say-watch.mp3',
 } as const
 
 const SOUNDS = ['s', 'a', 't', 'p', 'i', 'n'] as const
 export type SoundId = (typeof SOUNDS)[number]
 
+function prefersOgg(): boolean {
+  try {
+    return typeof Audio !== 'undefined' && new Audio().canPlayType('audio/ogg; codecs=vorbis') !== ''
+  } catch {
+    return false
+  }
+}
+
 export function clipUrl(file: string): string {
-  return `${import.meta.env.BASE_URL}audio/${file}`
+  let name = file
+  if (file.endsWith('.mp3') || file.endsWith('.ogg')) {
+    name = `${file.replace(/\.(mp3|ogg)$/, '')}.${prefersOgg() ? 'ogg' : 'mp3'}`
+  }
+  return `${import.meta.env.BASE_URL}audio/${name}`
+}
+
+export function letterFile(letter: string): string {
+  return `letter-${letter.toUpperCase()}.mp3`
+}
+
+export function foundFile(letter: string): string {
+  return `found-${letter.toUpperCase()}.mp3`
+}
+
+export function thatsFile(letter: string): string {
+  return `thats-${letter.toUpperCase()}.mp3`
+}
+
+export function needFile(letter: string): string {
+  return `need-${letter.toUpperCase()}.mp3`
 }
 
 export function phonemeFile(sound: SoundId): string {

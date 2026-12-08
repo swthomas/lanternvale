@@ -15,12 +15,13 @@
     <button id="round-exit" type="button" hidden>Done</button>
     <section id="reward-pick" class="screen" hidden>
       <div class="card">
-        <p class="eyebrow">Star meadow</p>
+        <p class="eyebrow">You found five letters</p>
         <h1>Pick a game</h1>
         <div class="choices">
           <button id="play-throws" type="button">Ball</button>
-          <button id="play-targets" type="button">Targets</button>
+          <button id="play-targets" type="button">Balloons</button>
           <button id="play-fishing" type="button">Fishing</button>
+          <button id="reward-later" type="button">Later</button>
         </div>
       </div>
     </section>
@@ -35,7 +36,7 @@
       <div class="card">
         <p class="eyebrow">Lanternvale</p>
         <h1>A quiet walk</h1>
-        <p class="lead">A grown-up sits beside you. Tap the button, then tap the ground to walk.</p>
+        <p class="lead">Find the letters in order. A, then B, then C.</p>
         <button id="here" type="button">I'm here</button>
         <p class="fine">Pictures and heroes by pixel-boy, Ninja Adventure. Village tiles and sounds by Kenney.</p>
         <div id="heroes" hidden>
@@ -106,6 +107,10 @@
       </div>
     </section>
 
+    <div id="alphabet" hidden>
+      <button id="letter-badge" type="button" aria-label="The letter to find">A</button>
+      <div id="letter-strip" aria-hidden="true"></div>
+    </div>
     <p id="nocap" class="nocap" hidden>test mode: no time limit</p>
     <div id="live" class="sr-only" aria-live="polite"></div>
     <script type="module" src="/src/main.ts"></script>

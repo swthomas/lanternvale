@@ -1,65 +1,42 @@
 # Voice lines
 
-Engine: piper-tts 1.9.0 (GPL-3.0-or-later), used only to generate files. It is not shipped in the game.
-Voice: `en_US-ljspeech-medium`, Linda Johnson, US English. Dataset: LJ Speech, public domain.
-Checked 5 December 2026. https://keithito.com/LJ-Speech-Dataset/
-This model's espeak voice is `en` (not `en-us`). Letter names were checked and are the American names. A person should still listen to the sentences.
+Spoken lines are files. The game does not use the browser's speechSynthesis.
 
-## Sentences
+## What shipped
 
-- `say-hello.m4a` — Hello. Tap the ground where you want to walk.
-  - phonemes: `həlˈəʊ. tˈap ðə ɡɹˈaʊnd wˌeə juː wˈɒnt tə wˈɔːk.`
-- `say-yes.m4a` — Yes. That's the one.
-  - phonemes: `jˈɛs. ðˈats ðə wˌɒn.`
-- `say-done.m4a` — All done for today. See you tomorrow.
-  - phonemes: `ˈɔːl dˈʌn fɔː tədˈeɪ. sˈiː juː təmˈɒɹəʊ.`
-- `say-find-sound.m4a` — Find the letter that says
-  - phonemes: `fˈaɪnd ðə lˈɛtə ðat sˈɛz`
-- `say-this-sound.m4a` — This one says
-  - phonemes: `ðˈɪswˌɒn sˈɛz`
-- `say-how-many.m4a` — How many apples? Tap the number.
-  - phonemes: `hˌaʊ mˈɛniʲ ˈapəlz? tˈap ðə nˈʌmbə.`
-- `say-find-many.m4a` — Find this many.
-  - phonemes: `fˈaɪnd ðɪs mˈɛni.`
-- `say-this-many.m4a` — This many.
-  - phonemes: `ðɪs mˈɛni.`
-- `say-find-S.m4a` — Find the letter S.
-  - phonemes: `fˈaɪnd ðə lˈɛtəɹ ˈɛs.`
-- `say-find-A.m4a` — Find the letter A.
-  - phonemes: `fˈaɪnd ðə lˈɛtəɹ ˈeɪ.`
-- `say-find-T.m4a` — Find the letter T.
-  - phonemes: `fˈaɪnd ðə lˈɛtə tˈiː.`
-- `say-find-P.m4a` — Find the letter P.
-  - phonemes: `fˈaɪnd ðə lˈɛtə pˈiː.`
-- `say-find-I.m4a` — Find the letter I.
-  - phonemes: `fˈaɪnd ðə lˈɛtəɹ ˈaɪ.`
-- `say-find-N.m4a` — Find the letter N.
-  - phonemes: `fˈaɪnd ðə lˈɛtəɹ ˈɛn.`
-- `say-this-is-S.m4a` — This letter is S.
-  - phonemes: `ðɪs lˈɛtəɹ ɪz ˈɛs.`
-- `say-this-is-A.m4a` — This letter is A.
-  - phonemes: `ðɪs lˈɛtəɹ ɪz ˈeɪ.`
-- `say-this-is-T.m4a` — This letter is T.
-  - phonemes: `ðɪs lˈɛtəɹ ɪz tˈiː.`
-- `say-this-is-P.m4a` — This letter is P.
-  - phonemes: `ðɪs lˈɛtəɹ ɪz pˈiː.`
-- `say-this-is-I.m4a` — This letter is I.
-  - phonemes: `ðɪs lˈɛtəɹ ɪz ˈaɪ.`
-- `say-this-is-N.m4a` — This letter is N.
-  - phonemes: `ðɪs lˈɛtəɹ ɪz ˈɛn.`
+Engine used to generate the files: [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) with the Kokoro-82M v1.0 int8 model. The model is not in the game.
+
+Model: Kokoro-82M v1.0, by hexgrad. https://huggingface.co/hexgrad/Kokoro-82M
+Voice: `af_heart`, American English, female. It is the voice the model card features.
+Weights license: Apache License 2.0. Commercial use is allowed. Checked 8 December 2026.
+Training data, from that model card: permissive and non-copyrighted audio, plus two CC BY sets that need credit:
+
+- Koniwa `tnc`, under 1 hour, CC BY 3.0
+- SIWIS, under 11 hours, CC BY 4.0
+
+Generated at speed 0.9, trimmed, loudness-normalized to about -16 LUFS, and saved as mp3 and ogg. Safari plays the mp3. Other browsers play ogg when they can.
+
+Letter names, "A! You found A!", "That's A.", and "We need A." exist for all 26 letters. The wrong-letter line is those last two clips played in a row, so "That's G. We need C." does not need 676 files.
+
+The older sentence files (`say-hello.m4a` and the rest of the lesson prompts) were regenerated with the same voice so the village and the lessons match.
 
 ## Phonemes
 
-Cut from carrier words with noise scale 0, then faded. Stops are the burst only, before the vowel.
+Isolated sounds such as /t/ did not come out as phonemes.
 
-- /s/ from `see` at 0.010s — dur 0.420s, voiced 0.37, centroid 7168 Hz, high-band 0.96
-- /a/ from `apple` at 0.030s — dur 0.280s, voiced 0.63, centroid 1683 Hz, high-band 0.08
-- /i/ from `igloo` at 0.020s — dur 0.260s, voiced 0.68, centroid 1958 Hz, high-band 0.13
-- /t/ from `top` at 0.000s — dur 0.070s, voiced 0.17, centroid 5478 Hz, high-band 0.77
-- /p/ from `pea` at 0.020s — dur 0.070s, voiced 0.29, centroid 4620 Hz, high-band 0.52
-- /n/ from `sun` at 0.519s — dur 0.400s, voiced 0.62, centroid 652 Hz, high-band 0.03
+Kokoro says the letter name. "T." is a full syllable, about 0.62 seconds, and it is clearly "tee", not a stop burst. Probes that were not shipped:
 
-## Needs a human ear
+- `tuh` — 0.55s, centroid about 1850 Hz. A vowel is still in it.
+- `puh` — 0.53s, centroid about 1830 Hz. Same problem.
+- `sss` — 0.86s, centroid about 3000 Hz. A long hiss, not the bright /s/ from the old cut (that one sat near 7200 Hz).
+- `tee` — 0.60s. This is the letter name again.
 
-The checks passed: /s/ is a high-band hiss, /a/ is the bright vowel from apple, /i/ is the high vowel from igloo, /t/ and /p/ are short bursts with little voicing, and /n/ is a low nasal. A person should still listen. Stops are the ones most likely to want a new recording.
+The six phoneme files `ph-s.m4a`, `ph-a.m4a`, `ph-t.m4a`, `ph-p.m4a`, `ph-i.m4a`, and `ph-n.m4a` are still the earlier cuts from Piper and LJ Speech (public domain). They are only used by the old sound lesson. A person should record /t/, /p/, and the other stops if that lesson stays. Kokoro will not do it.
 
+## If a warmer paid voice is wanted later
+
+Nothing was purchased. Prices below are from the vendors' own pages on 8 December 2026.
+
+- ElevenLabs, https://elevenlabs.io/pricing — Free $0. Starter $6 per month (first month $1) with 30,000 credits. Creator $22 per month. Pro $99 per month. Text to speech on the site uses 1 credit per character.
+- ElevenLabs API, https://elevenlabs.io/pricing/api — Eleven v4 is $0.08 per 1,000 characters. v4 Turbo is $0.04 per 1,000 characters.
+- OpenAI speech, https://developers.openai.com/api/docs/pricing — `tts-1` is $15 per 1 million characters. `tts-1-hd` is $30 per 1 million characters. `gpt-4o-mini-tts` is $0.60 per 1 million text tokens in and $12 per 1 million audio tokens out. The tts-1 page marks `tts-1` deprecated.

@@ -1,46 +1,107 @@
-import { isAllowedTarget, type RewardRound, type TargetKind } from './types.ts'
+import { DEMO_SECONDS, ROUND_SECONDS, drawHand, freshTrio, handAt, hitBubble, paintLetter, type Bubble } from './letter-play.ts'
+import type { RewardPoint, RewardRound, RewardSetup } from './types.ts'
 
-const KINDS: TargetKind[] = ['balloon', 'pumpkin', 'board']
+const COLORS = ['#e07090', '#f0a020', '#7ec8e8']
 
 /**
- * Sling a soft ball at boards, balloons, and pumpkins.
- * Nothing alive is placed in the lanes.
+ * Balloons with letters float up. The voice says one letter. Pop that balloon.
+ * Boards and pumpkins are not used here. Nothing alive is a target.
  */
-export function createTargets(): RewardRound {
+export function createTargets(setup: RewardSetup): RewardRound {
   let t = 0
   let points = 0
   let over = false
-  let lane = 0
+  let trial = 0
+  let demoLeft = setup.demo ? DEMO_SECONDS : 0
+  let bubbles: Bubble[] = []
+  let target = 'A'
+  let spoken = false
+
+  const lay = (w: number, h: number) => {
+    const rise = (t * h * 0.08) % (h * 0.7)
+    bubbles = bubbles.map((bubble, index) => ({
+      ...bubble,
+      x: w * (0.22 + index * 0.28),
+      y: h * 0.78 - rise - index * 18,
+      r: Math.min(w, h) * 0.09,
+    }))
+    for (const bubble of bubbles) {
+      if (bubble.y < h * 0.16) bubble.y += h * 0.62
+    }
+  }
+
+  const next = (intro: boolean) => {
+    const pick = freshTrio(setup)
+    target = pick.target
+    bubbles = pick.options.map((letter) => ({ letter, x: 0, y: 0, r: 40, wobble: 0 }))
+    spoken = false
+    trial += 1
+    if (intro || trial > 1) {
+      setup.speak(target, intro && trial === 1)
+      spoken = true
+    }
+  }
+  next(true)
+
   return {
     id: 'targets',
     update(dt) {
-      t += dt
-      if (t > 45) over = true
-    },
-    press() {
       if (over) return
-      const kind = KINDS[lane % KINDS.length]
-      if (!isAllowedTarget(kind)) return
-      const aim = Math.sin(t * 1.4)
-      if (Math.abs(aim) < 0.45) points += 1
-      lane += 1
+      t += dt
+      if (demoLeft > 0) demoLeft = Math.max(0, demoLeft - dt)
+      for (const bubble of bubbles) if (bubble.wobble > 0) bubble.wobble = Math.max(0, bubble.wobble - dt)
+      if (points >= 4 || t > ROUND_SECONDS) over = true
+    },
+    press(point) {
+      if (over || demoLeft > 0) return
+      const hit = point ? hitBubble(bubbles, point) : bubbles.find((bubble) => bubble.letter === target) ?? null
+      if (!hit) return
+      if (hit.letter === target) {
+        points += 1
+        next(false)
+        return
+      }
+      hit.wobble = 0.35
+    },
+    guide(): RewardPoint | null {
+      const hit = bubbles.find((bubble) => bubble.letter === target)
+      return hit ? { x: hit.x, y: hit.y } : null
     },
     stop() {
       over = true
     },
     draw(g, w, h) {
-      g.fillStyle = 'rgba(255, 244, 220, 0.92)'
+      lay(w, h)
+      if (!spoken) {
+        setup.speak(target, trial === 1)
+        spoken = true
+      }
+      g.fillStyle = '#d7f2ff'
       g.fillRect(0, 0, w, h)
-      const kind = KINDS[lane % KINDS.length]
-      g.fillStyle = kind === 'balloon' ? '#e07090' : kind === 'pumpkin' ? '#e07a3d' : '#f4e2b0'
-      const x = w * (0.5 + Math.sin(t * 1.4) * 0.28)
-      g.beginPath()
-      g.arc(x, h * 0.38, 36, 0, 7)
-      g.fill()
-      g.fillStyle = '#24312b'
-      g.font = 'bold 28px "Trebuchet MS", sans-serif'
-      g.textAlign = 'left'
-      g.fillText(String(points), 28, 48)
+      bubbles.forEach((bubble, index) => {
+        const wob = bubble.wobble > 0 ? Math.sin(t * 30) * 8 : 0
+        g.fillStyle = COLORS[index % COLORS.length]
+        g.beginPath()
+        g.ellipse(bubble.x + wob, bubble.y, bubble.r, bubble.r * 1.15, 0, 0, Math.PI * 2)
+        g.fill()
+        g.strokeStyle = 'rgba(255,255,255,0.8)'
+        g.lineWidth = 3
+        g.stroke()
+        paintLetter(g, bubble.letter, bubble.x + wob, bubble.y, bubble.r)
+        g.strokeStyle = '#24312b'
+        g.beginPath()
+        g.moveTo(bubble.x + wob, bubble.y + bubble.r)
+        g.lineTo(bubble.x + wob, bubble.y + bubble.r + 18)
+        g.stroke()
+      })
+      if (demoLeft > 0) {
+        const guide = bubbles.find((bubble) => bubble.letter === target)
+        if (guide) {
+          const along = 1 - demoLeft / DEMO_SECONDS
+          const hand = handAt(guide, along)
+          drawHand(g, hand.x, hand.y, along)
+        }
+      }
     },
     finished: () => over,
     score: () => points,

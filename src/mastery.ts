@@ -18,6 +18,12 @@ export type WorldSave = {
   coins: string[]
   stickers: string[]
   muted: boolean
+  /** Letters collected in order. 0 means the next letter is A. 26 means Z is done. */
+  alphabet: number
+  /** Reward rounds already played. One is earned after every five letters, up to five. */
+  rewardsClaimed: number
+  /** Reward games that have already shown the hand-pointer demo. */
+  demos: string[]
 }
 
 export type SaveData = {
@@ -41,6 +47,9 @@ export function emptyWorld(): WorldSave {
     coins: [],
     stickers: [],
     muted: false,
+    alphabet: 0,
+    rewardsClaimed: 0,
+    demos: [],
   }
 }
 
@@ -120,7 +129,15 @@ function readWorld(value: unknown): WorldSave {
     coins: Array.isArray(row.coins) ? row.coins.filter((item): item is string => typeof item === 'string') : [],
     stickers: Array.isArray(row.stickers) ? row.stickers.filter((item): item is string => typeof item === 'string') : [],
     muted: row.muted === true,
+    alphabet: clampCount(row.alphabet, 26),
+    rewardsClaimed: clampCount(row.rewardsClaimed, 5),
+    demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
   }
+}
+
+function clampCount(value: unknown, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(max, Math.floor(value)))
 }
 
 function readProgress(value: unknown): TaskProgress {

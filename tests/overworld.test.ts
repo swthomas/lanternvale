@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
+import { meadowOpen } from '../src/alphabet.ts'
 import { buildMap, isSolidCell, MAP_H, MAP_W } from '../src/overworld/map.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
 import { clampCamera, findPath, followCamera, MAX_SPEED, newBody, normalise, step } from '../src/overworld/physics.ts'
-import { dwell, DWELL_SECONDS, newProgress, rewardUnlocked, spotUnderfoot, takeCoins } from '../src/overworld/rules.ts'
+import { dwell, DWELL_SECONDS, spotUnderfoot, takeCoins } from '../src/overworld/rules.ts'
 
 const map = buildMap()
 
@@ -32,12 +33,28 @@ test('spawn and every stop are open ground, and every stop is reachable from spa
   }
 })
 
-test('every coin is on open ground and reachable', () => {
-  assert.ok(map.coins.length >= 8)
-  for (const c of map.coins) {
-    assert.ok(!isSolidCell(map, c.x, c.y))
-    assert.ok(findPath(map, map.spawn, { x: c.x + 0.5, y: c.y + 0.5 }).length > 0, `coin ${c.x},${c.y}`)
+test('alphabet letters are open, reachable, in order, and not all on one screen', () => {
+  assert.equal(map.letters.length, 26)
+  assert.equal(map.letters.map((cell) => cell.letter).join(''), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+  let minX = 99
+  let maxX = 0
+  let minY = 99
+  let maxY = 0
+  for (let i = 0; i < map.letters.length; i++) {
+    const cell = map.letters[i]
+    assert.ok(!isSolidCell(map, cell.x, cell.y), `${cell.letter} is open`)
+    assert.ok(findPath(map, map.spawn, { x: cell.x + 0.5, y: cell.y + 0.5 }).length > 0, `${cell.letter} reachable`)
+    minX = Math.min(minX, cell.x)
+    maxX = Math.max(maxX, cell.x)
+    minY = Math.min(minY, cell.y)
+    maxY = Math.max(maxY, cell.y)
+    if (i === 0) continue
+    const prev = map.letters[i - 1]
+    const stepTiles = Math.hypot(cell.x - prev.x, cell.y - prev.y)
+    assert.ok(stepTiles <= 6.5, `${prev.letter} to ${cell.letter} is ${stepTiles.toFixed(1)} tiles`)
   }
+  assert.ok(maxX - minX > 13, 'letters spread wider than one screen')
+  assert.ok(maxY - minY > 10, 'letters spread taller than one screen')
 })
 
 test('diagonal input is not faster than straight input', () => {
@@ -193,9 +210,11 @@ test('a finished reward stands the hero south of the meadow spot', () => {
   assert.notEqual(Math.floor(stand.y), 5)
 })
 
-test('the star meadow unlocks at three stars', () => {
-  const p = newProgress()
-  assert.equal(rewardUnlocked(p), false)
-  p.stars = 3
-  assert.equal(rewardUnlocked(p), true)
+test('the meadow opens after each group of five letters', () => {
+  assert.equal(meadowOpen(0, 0), false)
+  assert.equal(meadowOpen(4, 0), false)
+  assert.equal(meadowOpen(5, 0), true)
+  assert.equal(meadowOpen(5, 1), false)
+  assert.equal(meadowOpen(10, 1), true)
+  assert.equal(meadowOpen(26, 5), false)
 })

@@ -268,9 +268,59 @@ button:focus-visible {
   image-rendering: pixelated;
 }
 
+#alphabet {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+}
+
+#letter-badge {
+  pointer-events: auto;
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  font: 700 44px Palatino, "Palatino Linotype", "Times New Roman", serif;
+  color: #24312b;
+  background: radial-gradient(circle at 40% 35%, #fff8d0, #ffd84a 58%, #f0a020);
+  box-shadow: 0 0 18px 6px rgba(255, 210, 70, 0.9);
+}
+
+#letter-strip {
+  display: flex;
+  gap: 1px;
+  background: rgba(255, 250, 240, 0.92);
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+
+#letter-strip span {
+  width: 13px;
+  text-align: center;
+  font: 700 12px Palatino, "Palatino Linotype", serif;
+  color: #c2bbae;
+}
+
+#letter-strip span.lit {
+  color: #3e6b4f;
+}
+
+#letter-strip span.now {
+  color: #24312b;
+}
+
 .nocap {
   position: fixed;
-  top: 16px;
+  top: auto;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 9;

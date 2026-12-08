@@ -7,6 +7,37 @@ export type SpotId = 'letters' | 'numbers' | 'reward' | 'hunt'
 export type Spot = { id: SpotId; x: number; y: number; icon: string }
 export type House = { x: number; y: number; roof: 'red' | 'blue'; spot: SpotId | null }
 export type Coin = { x: number; y: number }
+export type LetterSpot = { letter: string; x: number; y: number }
+
+/** A to Z, in order, along a short walk. The whole path covers the village. */
+export const ALPHABET_CELLS: LetterSpot[] = [
+  { letter: 'A', x: 18, y: 22 },
+  { letter: 'B', x: 14, y: 20 },
+  { letter: 'C', x: 10, y: 18 },
+  { letter: 'D', x: 8, y: 14 },
+  { letter: 'E', x: 12, y: 11 },
+  { letter: 'F', x: 16, y: 9 },
+  { letter: 'G', x: 20, y: 7 },
+  { letter: 'H', x: 24, y: 9 },
+  { letter: 'I', x: 28, y: 12 },
+  { letter: 'J', x: 32, y: 15 },
+  { letter: 'K', x: 29, y: 18 },
+  { letter: 'L', x: 25, y: 21 },
+  { letter: 'M', x: 21, y: 24 },
+  { letter: 'N', x: 16, y: 23 },
+  { letter: 'O', x: 12, y: 21 },
+  { letter: 'P', x: 9, y: 17 },
+  { letter: 'Q', x: 6, y: 13 },
+  { letter: 'R', x: 9, y: 9 },
+  { letter: 'S', x: 13, y: 7 },
+  { letter: 'T', x: 17, y: 10 },
+  { letter: 'U', x: 21, y: 13 },
+  { letter: 'V', x: 24, y: 15 },
+  { letter: 'W', x: 28, y: 19 },
+  { letter: 'X', x: 32, y: 22 },
+  { letter: 'Y', x: 27, y: 24 },
+  { letter: 'Z', x: 22, y: 20 },
+]
 
 export type OverMap = {
   w: number
@@ -18,6 +49,7 @@ export type OverMap = {
   houses: House[]
   spots: Spot[]
   coins: Coin[]
+  letters: LetterSpot[]
   spawn: { x: number; y: number }
   decor: { x: number; y: number; tile: number }[]
   water: { x: number; y: number }[]
@@ -144,13 +176,8 @@ export function buildMap(): OverMap {
     }
   }
 
-  // Coins ("sparks") on open grass, not on solid cells and not on stops.
+  // Sparks are gone. Level 1 is the alphabet, placed after the map is built.
   const coins: Coin[] = []
-  const want = [
-    [14, 15], [26, 15], [12, 20], [28, 21], [16, 8], [24, 8], [10, 17], [31, 14],
-    [20, 17], [14, 24], [26, 24], [20, 9],
-  ]
-  for (const [x, y] of want) if (!solid[at(x, y)]) coins.push({ x, y })
 
   // A small pond. Tiny Town has no water tiles, so these cells are painted in the renderer.
   for (let y = 23; y <= 25; y++) {
@@ -165,6 +192,7 @@ export function buildMap(): OverMap {
     for (let i = bushes.length - 1; i >= 0; i--) if (bushes[i].x === x && bushes[i].y === y) bushes.splice(i, 1)
   }
   clear(12, 18)
+  for (const cell of ALPHABET_CELLS) clear(cell.x, cell.y)
   for (const cell of HUNT_CELLS) {
     clear(cell.x, cell.y)
     clear(cell.x, cell.y + 1)
@@ -187,6 +215,7 @@ export function buildMap(): OverMap {
     houses,
     spots,
     coins,
+    letters: ALPHABET_CELLS.map((cell) => ({ ...cell })),
     spawn: { x: 20.5, y: 23 },
     decor,
     water,

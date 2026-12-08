@@ -3,7 +3,11 @@ import { LessonBoard, type PickResult } from './lessons/board'
 import {
   CLIPS,
   findNameFile,
+  foundFile,
+  letterFile,
+  needFile,
   phonemeFile,
+  thatsFile,
   thisIsFile,
   Voice,
   type SoundId,
@@ -197,7 +201,8 @@ function showHud(on: boolean): void {
   hud.hidden = !on
   stopButton.hidden = phase !== 'walk'
   walkButton.hidden = phase !== 'letters' && phase !== 'numbers'
-  replayButton.hidden = phase !== 'letters' && phase !== 'numbers' && phase !== 'hunt'
+  replayButton.hidden = phase !== 'letters' && phase !== 'numbers' && phase !== 'hunt' && phase !== 'explore'
+  paintAlphabet()
 }
 
 function startLetters(): void {
@@ -305,6 +310,10 @@ function answerNumber(index: number): void {
 
 function replay(): void {
   if (busy) return
+  if (phase === 'explore') {
+    speakTarget()
+    return
+  }
   if (phase === 'hunt' && huntItem) {
     spoken(letterLine(huntItem))
     say(letterPrompt(huntItem), () => undefined)
@@ -363,8 +372,7 @@ function beginSession(): void {
   startScreen.hidden = true
   stoppedScreen.hidden = true
   if (world2 && overworld) {
-    startExplore(null)
-    voices().play([CLIPS.hello])
+    startExplore(null, true)
     return
   }
   const atTask = world?.atActivity() ?? false
@@ -377,7 +385,7 @@ function beginSession(): void {
   voices().play([CLIPS.hello])
 }
 
-function startExplore(returnTo: SpotId | null): void {
+function startExplore(returnTo: SpotId | null, greet = false): void {
   phase = 'explore'
   activeSpot = null
   window.clearTimeout(promptTimer)
@@ -385,8 +393,42 @@ function startExplore(returnTo: SpotId | null): void {
   overworld?.show(returnTo)
   dpad.hidden = !showPad
   showHud(true)
-  spoken('Use the arrow keys or tap to walk. Step on a glowing circle.')
+  const letter = overworld?.targetLetter()
+  spoken(letter ? `Find ${letter}.` : 'You found every letter.')
   mark('')
+  paintAlphabet()
+  if (!greet) return
+  const files = letter ? [CLIPS.hello, letterFile(letter)] : [CLIPS.hello]
+  voices().play(files)
+}
+
+function speakTarget(): void {
+  const letter = overworld?.targetLetter()
+  if (!letter) return
+  spoken(letter)
+  say([letterFile(letter)], () => undefined)
+}
+
+function paintAlphabet(): void {
+  const box = document.getElementById('alphabet')
+  const badge = document.getElementById('letter-badge')
+  const strip = document.getElementById('letter-strip')
+  if (!box || !badge || !strip) return
+  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam'
+  box.hidden = !roaming
+  const found = overworld?.alphabetFound() ?? save.world.alphabet
+  const letter = overworld?.targetLetter() ?? ''
+  badge.textContent = letter || '★'
+  const spans = strip.querySelectorAll('span')
+  spans.forEach((span, index) => {
+    span.classList.toggle('lit', index < found)
+    span.classList.toggle('now', index === found)
+  })
+}
+
+function showRewardPicker(): void {
+  const picker = document.getElementById('reward-pick')
+  if (picker) picker.hidden = false
 }
 
 function syncWorld(): void {
@@ -399,6 +441,9 @@ function syncWorld(): void {
     coins: overworld.foundCoins.slice(),
     stickers: overworld.stickers.slice(),
     muted: overworld.sfx.muted,
+    alphabet: overworld.alphabetFound(),
+    rewardsClaimed: overworld.rewardsClaimed,
+    demos: overworld.demos.slice(),
   }
   persist()
 }
@@ -406,8 +451,7 @@ function syncWorld(): void {
 function openSpot(id: SpotId): void {
   if (phase !== 'explore' || !overworld) return
   if (id === 'reward') {
-    const picker = document.getElementById('reward-pick')
-    if (picker) picker.hidden = false
+    showRewardPicker()
     return
   }
   if (id === 'hunt') {
@@ -440,10 +484,12 @@ function beginNamedReward(id: RewardId): void {
   if (exit) exit.hidden = false
   busy = true
   overworld.startReward(id)
+  paintAlphabet()
   overworld.onThrowsDone = () => {
     busy = false
     if (exit) exit.hidden = true
     syncWorld()
+    paintAlphabet()
     if (stopPending) finishStop()
   }
 }
@@ -525,7 +571,8 @@ function paintParent(): void {
   for (const button of minuteButtons) {
     button.setAttribute('aria-pressed', button.dataset.minutes === String(save.sessionMinutes) ? 'true' : 'false')
   }
-  parentStatus.textContent = `${line('Letters', save.letters)} ${line('Numbers', save.numbers)} Stars: ${save.world.stars}.`
+  const next = save.world.alphabet >= 26 ? 'all 26' : String.fromCharCode(65 + save.world.alphabet)
+  parentStatus.textContent = `${line('Letters', save.letters)} ${line('Numbers', save.numbers)} Stars: ${save.world.stars}. Alphabet: ${next}.`
   const mute = document.querySelector<HTMLInputElement>('#mute')
   if (mute) mute.checked = save.world.muted
 }
@@ -689,6 +736,10 @@ function bindChrome(): void {
   })
   closeParentButton.addEventListener('click', () => closeParent())
   document.getElementById('round-exit')?.addEventListener('click', () => overworld?.finishReward())
+  document.getElementById('reward-later')?.addEventListener('click', () => {
+    const picker = document.getElementById('reward-pick')
+    if (picker) picker.hidden = true
+  })
   for (const [id, reward] of [
     ['play-throws', 'throws'],
     ['play-targets', 'targets'],
@@ -751,7 +802,7 @@ async function main(): Promise<void> {
     hereButton.hidden = true
     heroes.hidden = false
     const lead = startScreen.querySelector('.lead')
-    if (lead) lead.textContent = 'A grown-up sits beside you. Pick your hero, then walk with the arrow keys or by tapping.'
+    if (lead) lead.textContent = 'Find the letters in order. A, then B, then C. Pick your hero, then walk.'
     const pick = (h: Hero) => {
       overworld?.setHero(h)
       save.world.hero = h
@@ -765,6 +816,43 @@ async function main(): Promise<void> {
     overworld.applySave(save.world)
     overworld.onOpen = (id) => openSpot(id)
     overworld.onHuntChoice = (index) => answerHunt(index)
+    overworld.onAlphabet = (event) => {
+      paintAlphabet()
+      syncWorld()
+      if (event.kind === 'wrong') {
+        spoken(`That's ${event.letter}. We need ${event.need}.`)
+        say([thatsFile(event.letter), needFile(event.need)], () => undefined)
+        return
+      }
+      if (event.kind === 'hint') {
+        spoken(event.letter)
+        say([letterFile(event.letter)], () => undefined)
+        return
+      }
+      const files = [foundFile(event.letter)]
+      const next = overworld?.targetLetter()
+      if (next) files.push(letterFile(next))
+      if (event.finished) files.push(CLIPS.allLetters)
+      if (event.reward) files.push(CLIPS.game)
+      spoken(event.finished ? 'You found every letter!' : `${event.letter}! You found ${event.letter}!`)
+      say(files, () => {
+        if (event.reward) showRewardPicker()
+      })
+    }
+    overworld.onSpeak = (letter, intro, game) => {
+      const lead = game === 'fishing' ? CLIPS.fish : game === 'throws' ? CLIPS.ball : CLIPS.pop
+      spoken(letter)
+      say(intro ? [lead, letterFile(letter)] : [letterFile(letter)], () => undefined)
+    }
+    const strip = document.getElementById('letter-strip')
+    if (strip && strip.childElementCount === 0) {
+      for (let i = 0; i < 26; i++) {
+        const span = document.createElement('span')
+        span.textContent = String.fromCharCode(65 + i)
+        strip.appendChild(span)
+      }
+    }
+    document.getElementById('letter-badge')?.addEventListener('click', () => speakTarget())
     const down = { up: false, down: false, left: false, right: false }
     const push = () =>
       overworld?.setPad((down.right ? 1 : 0) - (down.left ? 1 : 0), (down.down ? 1 : 0) - (down.up ? 1 : 0))
