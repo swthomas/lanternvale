@@ -13,15 +13,16 @@
     <canvas id="view" aria-hidden="true"></canvas>
     <canvas id="over" aria-hidden="true" hidden></canvas>
     <button id="round-exit" type="button" hidden>Done</button>
-    <section id="reward-pick" class="screen" hidden>
+    <section id="match" class="screen" hidden>
       <div class="card">
-        <p class="eyebrow">You found five letters</p>
-        <h1>Pick a game</h1>
+        <p class="eyebrow">Match</p>
+        <button id="match-shown" type="button" class="match-letter" aria-label="Hear the letter">A</button>
+        <div id="match-choices" class="choices"></div>
+        <p id="match-note" class="lead">0 of 5</p>
         <div class="choices">
-          <button id="play-throws" type="button">Ball</button>
           <button id="play-targets" type="button">Balloons</button>
           <button id="play-fishing" type="button">Fishing</button>
-          <button id="reward-later" type="button">Later</button>
+          <button id="match-later" type="button">Later</button>
         </div>
       </div>
     </section>
@@ -97,7 +98,7 @@
           <button id="play-again" type="button">Let them play again today</button>
           <button id="parent-close" type="button">Close</button>
         </div>
-        <p class="fine" id="credits">Pictures and heroes by pixel-boy, Ninja Adventure. Village tiles and sounds by Kenney. Both are CC0.</p>
+        <p class="fine" id="credits">Pictures and heroes by pixel-boy, Ninja Adventure. Village tiles and sounds by Kenney. Both are CC0. Phonics sounds: Phonicademy (phonicademy.com).</p>
         <label class="fine"><input id="mute" type="checkbox" /> Quiet music</label>
         <p class="fine">
           On an iPad, Guided Access keeps a tap from leaving the game. Settings, Accessibility,
@@ -109,6 +110,7 @@
 
     <div id="alphabet" hidden>
       <button id="letter-badge" type="button" aria-label="The letter to find">A</button>
+      <p id="purse" class="purse">0</p>
       <div id="letter-strip" aria-hidden="true"></div>
     </div>
     <p id="nocap" class="nocap" hidden>test mode: no time limit</p>

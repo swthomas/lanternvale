@@ -11,6 +11,8 @@ export function createFishing(setup: RewardSetup): RewardRound {
   let over = false
   let trial = 0
   let demoLeft = setup.demo ? DEMO_SECONDS : 0
+  let flash = ''
+  let flashT = 0
   let release = 0
   let splash = 0
   let fish: Bubble[] = []
@@ -34,6 +36,7 @@ export function createFishing(setup: RewardSetup): RewardRound {
       if (over) return
       t += dt
       if (demoLeft > 0) demoLeft = Math.max(0, demoLeft - dt)
+      if (flashT > 0) flashT = Math.max(0, flashT - dt)
       if (release > 0) {
         release = Math.max(0, release - dt)
         splash = Math.max(0, splash - dt)
@@ -47,9 +50,15 @@ export function createFishing(setup: RewardSetup): RewardRound {
       if (!hit) return
       if (hit.letter !== target) {
         hit.wobble += 0.2
+        flash = 'Almost!'
+        flashT = 0.6
+        setup.miss?.()
         return
       }
       points += 1
+      flash = 'Nice!'
+      flashT = 0.6
+      setup.hit?.()
       release = 0.7
       splash = 0.7
     },
@@ -93,6 +102,14 @@ export function createFishing(setup: RewardSetup): RewardRound {
         g.beginPath()
         g.arc(x, y, (1 - splash / 0.7) * 50 + 10, 0, Math.PI * 2)
         g.stroke()
+      }
+      g.fillStyle = '#24312b'
+      g.font = '700 32px Palatino, "Times New Roman", serif'
+      g.textAlign = 'left'
+      g.fillText(String(points), 28, 48)
+      if (flashT > 0) {
+        g.textAlign = 'center'
+        g.fillText(flash, w / 2, h * 0.22)
       }
       if (demoLeft > 0) {
         const guide = fish.find((item) => item.letter === target)

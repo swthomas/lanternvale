@@ -1,4 +1,5 @@
-import { letterOf, letterUnderfoot, meadowOpen, newAlpha, tickAlpha, touchAlpha, knownLetters, type Alpha } from '../alphabet.ts'
+import { letterOf, letterUnderfoot, meadowOpen, MEADOW_AT, newAlpha, tickAlpha, touchAlpha, knownLetters, type Alpha } from '../alphabet.ts'
+import { bounceVector, coinsToShow, guideCoins, loseCoins } from '../guide.ts'
 import { drawGlyph } from '../glyphs'
 import type { WorldSave } from '../mastery'
 import { buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, type OverMap, type SpotId } from './map'
@@ -70,9 +71,14 @@ export class Overworld {
   onThrowsDone: (() => void) | null = null
   onAlphabet: ((event: AlphabetEvent) => void) | null = null
   onSpeak: ((letter: string, intro: boolean, game: RewardId) => void) | null = null
+  onPurse: (() => void) | null = null
   foundCoins: string[] = []
   stickers: string[] = []
   rewardsClaimed = 0
+  purse = 0
+  matchCorrect = 0
+  shotsLeft = 0
+  lastScore = 0
   demos: string[] = []
 
   private readonly canvas: HTMLCanvasElement
@@ -111,6 +117,13 @@ export class Overworld {
   private alpha: Alpha = newAlpha()
   private hop = 0
   private letterShake: Record<string, number> = {}
+  private guide: { x: number; y: number }[] = []
+  private guideShown = 0
+  private guideAge = 0
+  private guideLetter = ''
+  private guideAnchor = { x: 0, y: 0 }
+  private shake = 0
+  private lostBits: { x: number; y: number; vx: number; vy: number; life: number }[] = []
 
   private constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
@@ -163,6 +176,9 @@ export class Overworld {
     this.progress.coins = world.coins.length
     this.alpha = newAlpha(world.alphabet)
     this.rewardsClaimed = world.rewardsClaimed
+    this.purse = world.purse
+    this.matchCorrect = world.matchCorrect
+    this.shotsLeft = world.shotsLeft
     this.demos = world.demos.slice()
     this.progress.lit.letters = Math.max(this.progress.lit.letters, this.alpha.found)
     const fresh = buildMap()
@@ -181,7 +197,7 @@ export class Overworld {
   }
 
   private meadowReady(): boolean {
-    return meadowOpen(this.alpha.found, this.rewardsClaimed)
+    return meadowOpen(this.alpha.found)
   }
 
   show(returnTo: SpotId | null = null): void {
@@ -239,6 +255,10 @@ export class Overworld {
     this.stickers = []
     this.alpha = newAlpha()
     this.rewardsClaimed = 0
+    this.purse = 0
+    this.matchCorrect = 0
+    this.shotsLeft = 0
+    this.guide = []
     this.demos = []
     this.letterShake = {}
     const fresh = buildMap()
@@ -267,6 +287,8 @@ export class Overworld {
       alphabet: this.alpha.found,
       hint: this.alpha.hint,
       rewardsClaimed: this.rewardsClaimed,
+      purse: this.purse,
+      shotsLeft: this.shotsLeft,
       stars: this.progress.stars,
       lit: { ...this.progress.lit },
       camX: this.cam.x,
@@ -395,6 +417,8 @@ export class Overworld {
       demo,
       rng: Math.random,
       speak: (letter, intro) => this.onSpeak?.(letter, intro, game),
+      hit: () => (game === 'throws' ? this.sfx.swish() : this.sfx.chime()),
+      miss: () => this.sfx.bump(),
     })
   }
 
@@ -412,6 +436,9 @@ export class Overworld {
 
   private stepThrows(dt: number): void {
     if (!this.round) return
+    const ix = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0)
+    const iy = (this.keys.down ? 1 : 0) - (this.keys.up ? 1 : 0)
+    this.round.drive?.(ix, iy, dt)
     this.round.update(dt)
     if (this.round.finished()) this.finishReward()
   }
@@ -419,7 +446,9 @@ export class Overworld {
   finishReward(): void {
     if (this.mode !== 'throws') return
     const id = this.round?.id
+    this.lastScore = this.round?.score() ?? 0
     if (id && !this.stickers.includes(id)) this.stickers.push(id)
+    if (id === 'throws') this.shotsLeft = 0
     this.rewardsClaimed += 1
     this.round?.stop()
     this.mode = 'roam'
@@ -467,7 +496,10 @@ export class Overworld {
       this.sfx.unlock()
       if (k === 'act') {
         if (!e.repeat) {
-          if (this.mode === 'throws') this.pressThrow(null)
+          if (this.mode === 'throws') {
+            if (this.round?.space) this.round.space(true)
+            else this.pressThrow(null)
+          }
           else this.interactNow()
         }
         return
@@ -476,12 +508,13 @@ export class Overworld {
         this.finishReward()
         return
       }
-      if (this.mode === 'throws') return
       this.keys[k] = true
+      if (this.mode === 'throws') return
       this.path = []
     })
     window.addEventListener('keyup', (e) => {
       const k = KEY_MAP[e.code]
+      if (k === 'act' && this.mode === 'throws') this.round?.space?.(false)
       if (k && k !== 'act') this.keys[k] = false
     })
     window.addEventListener('blur', () => {
@@ -494,7 +527,24 @@ export class Overworld {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
-        this.pressThrow({ x: sx, y: sy })
+        if (this.round?.pointer) this.round.pointer('down', sx, sy)
+        else this.pressThrow({ x: sx, y: sy })
+        const move = (ev: PointerEvent) => {
+          const box = this.canvas.getBoundingClientRect()
+          const mx = ((ev.clientX - box.left) / box.width) * this.devW
+          const my = ((ev.clientY - box.top) / box.height) * this.devH
+          this.round?.pointer?.('move', mx, my)
+        }
+        const up = (ev: PointerEvent) => {
+          const box = this.canvas.getBoundingClientRect()
+          const mx = ((ev.clientX - box.left) / box.width) * this.devW
+          const my = ((ev.clientY - box.top) / box.height) * this.devH
+          this.round?.pointer?.('up', mx, my)
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
         return
       }
       const rect = this.canvas.getBoundingClientRect()
@@ -517,8 +567,8 @@ export class Overworld {
   private open(id: SpotId): void {
     if (id === 'reward' && this.rewardBlock > 0) return
     if (id === 'reward' && !this.meadowReady()) {
-      const next = this.targetLetter()
-      this.toast(next ? `Find ${next} to earn a game` : 'The meadow is quiet')
+      const left = Math.max(0, MEADOW_AT - this.alpha.found)
+      this.toast(left > 0 ? `Find ${left} more letters` : 'The meadow is quiet')
       return
     }
     this.sfx.door()
@@ -587,7 +637,11 @@ export class Overworld {
       this.progress.coins += 1
       this.sfx.coin()
     }
-    if (this.mode === 'roam') this.stepAlphabet(dt)
+    if (this.mode === 'roam') {
+      this.stepAlphabet(dt)
+      this.stepGuide(dt)
+    }
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt)
     if (this.hop > 0) this.hop = Math.max(0, this.hop - dt)
     for (const key of Object.keys(this.letterShake)) {
       this.letterShake[key] = Math.max(0, this.letterShake[key] - dt)
@@ -635,6 +689,45 @@ export class Overworld {
     } else followCamera(this.cam, focus, vw, vh, this.map, dt, 7)
   }
 
+  private stepGuide(dt: number): void {
+    const letter = letterOf(this.alpha.found) ?? ''
+    if (letter !== this.guideLetter) {
+      this.guideLetter = letter
+      this.guideAge = 0
+      this.guide = []
+      this.guideShown = 0
+    }
+    const cell = letter ? this.map.letters.find((item) => item.letter === letter) : undefined
+    if (!cell) return
+    const drifted = Math.hypot(this.body.x - this.guideAnchor.x, this.body.y - this.guideAnchor.y) > 4.5
+    if (this.guide.length === 0 || drifted) {
+      const path = findPath(this.map, this.body, { x: cell.x + 0.5, y: cell.y + 0.5 })
+      this.guide = guideCoins(path, 3)
+      this.guideAnchor = { x: this.body.x, y: this.body.y }
+      if (drifted) this.guideAge = Math.min(this.guideAge, this.guide.length * 0.7)
+    }
+    this.guideAge += dt
+    this.guideShown = coinsToShow(this.guideAge, this.guide.length)
+    for (let i = Math.min(this.guideShown, this.guide.length) - 1; i >= 0; i--) {
+      const coin = this.guide[i]
+      if (Math.hypot(coin.x - this.body.x, coin.y - this.body.y) > 0.55) continue
+      this.guide.splice(i, 1)
+      this.guideShown = Math.min(this.guideShown, this.guide.length)
+      this.purse += 1
+      this.sfx.coin()
+      this.onPurse?.()
+      this.burst(coin.x, coin.y, 8, ['#ffe066', '#fff'])
+    }
+    for (let i = this.lostBits.length - 1; i >= 0; i--) {
+      const bit = this.lostBits[i]
+      bit.life -= dt
+      bit.x += bit.vx * dt
+      bit.y += bit.vy * dt
+      bit.vy += 4 * dt
+      if (bit.life <= 0) this.lostBits.splice(i, 1)
+    }
+  }
+
   private stepAlphabet(dt: number): void {
     const ticked = tickAlpha(this.alpha, dt)
     this.alpha = ticked.state
@@ -657,8 +750,27 @@ export class Overworld {
     if (outcome.kind === 'ignore' || outcome.kind === 'done') return
     this.alpha = outcome.state
     if (outcome.kind === 'wrong') {
-      this.letterShake[cell.letter] = 0.4
-      this.sfx.bump()
+      this.letterShake[cell.letter] = 0.45
+      const push = bounceVector(this.body.x, this.body.y, cell.x + 0.5, cell.y + 0.5)
+      this.body.vx = push.vx
+      this.body.vy = push.vy
+      this.body.x += push.vx * 0.07
+      this.body.y += push.vy * 0.07
+      const drop = loseCoins(this.purse)
+      this.purse = drop.have
+      for (let i = 0; i < drop.lost; i++) {
+        const a = (i / Math.max(1, drop.lost)) * Math.PI * 2
+        this.lostBits.push({
+          x: this.body.x,
+          y: this.body.y,
+          vx: Math.cos(a) * 2.2,
+          vy: -1.6 - i * 0.3,
+          life: 0.85,
+        })
+      }
+      this.shake = 0.22
+      this.sfx.boing()
+      this.onPurse?.()
       this.onAlphabet?.({
         kind: 'wrong',
         letter: outcome.letter,
@@ -678,7 +790,7 @@ export class Overworld {
       this.toast('You found every letter!')
       this.sfx.cheer()
     } else if (outcome.reward) {
-      this.toast('A letter game is ready!')
+      this.toast('The meadow is open!')
     }
     this.onAlphabet?.({
       kind: outcome.finished ? 'done' : 'correct',
@@ -746,12 +858,19 @@ export class Overworld {
 
   private draw(): void {
     const g = this.g
+    if (this.shake > 0) {
+      g.save()
+      g.translate(Math.sin(this.t * 48) * 7, 0)
+    }
     // WebKit in this test stack crashes if pixelated drawImage runs on the village sheet.
     const safari = 'GestureEvent' in window
     g.imageSmoothingEnabled = safari
     g.fillStyle = '#7ec850'
     g.fillRect(0, 0, this.devW, this.devH)
-    if ((window as unknown as { __skipDraw?: boolean }).__skipDraw) return
+    if ((window as unknown as { __skipDraw?: boolean }).__skipDraw) {
+      if (this.shake > 0) g.restore()
+      return
+    }
     const tp = this.tilePx
     const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
     const x1 = Math.min(this.map.w - 1, Math.ceil(this.cam.x + this.devW / tp / 2) + 1)
@@ -812,6 +931,36 @@ export class Overworld {
     for (const h of this.map.houses) {
       if (!inView(h.x, h.y)) continue
       items.push({ y: h.y + 3, draw: () => this.drawHouse(h) })
+    }
+    for (let i = 0; i < this.guideShown && i < this.guide.length; i++) {
+      const coin = this.guide[i]
+      if (!inView(coin.x, coin.y)) continue
+      items.push({
+        y: coin.y,
+        draw: () => {
+          const born = (i + 1) * 0.7
+          const fade = Math.min(1, Math.max(0, (this.guideAge - born) / 0.35 + 1))
+          g.globalAlpha = fade
+          g.fillStyle = '#ffe066'
+          g.beginPath()
+          g.arc(this.screenX(coin.x), this.screenY(coin.y), tp * 0.16, 0, Math.PI * 2)
+          g.fill()
+          g.globalAlpha = 1
+        },
+      })
+    }
+    for (const bit of this.lostBits) {
+      items.push({
+        y: bit.y,
+        draw: () => {
+          g.globalAlpha = Math.max(0, bit.life)
+          g.fillStyle = '#ffe066'
+          g.beginPath()
+          g.arc(this.screenX(bit.x), this.screenY(bit.y), tp * 0.14, 0, Math.PI * 2)
+          g.fill()
+          g.globalAlpha = 1
+        },
+      })
     }
     for (const cell of this.map.letters) {
       if (!inView(cell.x, cell.y)) continue
@@ -879,6 +1028,7 @@ export class Overworld {
     this.drawHintArrow()
     const round = this.round
     if (this.mode === 'throws' && round) round.draw(g, this.devW, this.devH)
+    if (this.shake > 0) g.restore()
   }
 
   private drawHouse(h: { x: number; y: number; roof: 'red' | 'blue'; spot: SpotId | null }): void {
@@ -1090,7 +1240,7 @@ export class Overworld {
     const cx = this.screenX(this.body.x)
     const cy = this.screenY(this.body.y - 1.7) + bob
     const next = this.targetLetter()
-    const text = near.id === 'reward' ? (locked ? (next ? `Find ${next}` : 'Done') : 'Play!') : near.icon
+    const text = near.id === 'reward' ? (locked ? (next ? `Find ${next}` : 'Done') : 'Match') : near.icon
     g.font = `bold ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
     const w = g.measureText(text).width + tp * 0.5
     const h = tp * 0.62
@@ -1125,7 +1275,9 @@ export class Overworld {
     g.font = `bold ${Math.round(tp * 0.4)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'left'
     g.textBaseline = 'middle'
-    g.fillText(`★ ${this.progress.stars}`, x + tp * 0.3, y + h / 2 + 1)
+    g.fillText(`★ ${this.progress.stars}`, x + tp * 0.25, y + h / 2 + 1)
+    g.fillStyle = '#24312b'
+    g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
     if (performance.now() < this.toastUntil) {
       g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`
       const tw = g.measureText(this.toastText).width + tp * 0.8

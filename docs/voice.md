@@ -20,9 +20,17 @@ Letter names, "A! You found A!", "That's A.", and "We need A." exist for all 26 
 
 The older sentence files (`say-hello.m4a` and the rest of the lesson prompts) were regenerated with the same voice so the village and the lessons match.
 
-## Phonemes
+## Letter sounds
 
-Isolated sounds such as /t/ did not come out as phonemes.
+The pure letter sounds are Phonicademy clips, one per letter, played when the badge, a hint, or a match asks for the sound. Kokoro still says the names inside sentences ("You found A", "That's G. We need C.", "Pick up capital A."). They play one after another, not at the same time. The phoneme is a short sound and the sentence is a different voice, so a listener can tell them apart.
+
+The pack has `qu.mp3` and no separate `q.mp3`. The Q sound in the game is that qu clip, saved as a normal letter sound. `b` was two repetitions and is trimmed to the first.
+
+Credit, on the Grown-ups screen: Phonics sounds: Phonicademy (phonicademy.com).
+
+## Phonemes Kokoro could not make
+
+Isolated sounds such as /t/ did not come out of Kokoro as phonemes.
 
 Kokoro says the letter name. "T." is a full syllable, about 0.62 seconds, and it is clearly "tee", not a stop burst. Probes that were not shipped:
 

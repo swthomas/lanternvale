@@ -6,6 +6,7 @@ import {
   foundFile,
   letterFile,
   needFile,
+  soundFile,
   phonemeFile,
   thatsFile,
   thisIsFile,
@@ -35,6 +36,8 @@ import {
   type SaveData,
   type SessionMinutes,
 } from './mastery'
+import { knownLetters } from './alphabet'
+import { makeMatch, matchOk, noteMatchCorrect, type MatchItem } from './match'
 import { Overworld, type Hero } from './overworld'
 import type { SpotId } from './overworld/map'
 import type { RewardId } from './reward/registry'
@@ -398,7 +401,7 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   mark('')
   paintAlphabet()
   if (!greet) return
-  const files = letter ? [CLIPS.hello, letterFile(letter)] : [CLIPS.hello]
+  const files = letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello]
   voices().play(files)
 }
 
@@ -406,7 +409,7 @@ function speakTarget(): void {
   const letter = overworld?.targetLetter()
   if (!letter) return
   spoken(letter)
-  say([letterFile(letter)], () => undefined)
+  say([soundFile(letter)], () => undefined)
 }
 
 function paintAlphabet(): void {
@@ -419,6 +422,8 @@ function paintAlphabet(): void {
   const found = overworld?.alphabetFound() ?? save.world.alphabet
   const letter = overworld?.targetLetter() ?? ''
   badge.textContent = letter || '★'
+  const purse = document.getElementById('purse')
+  if (purse) purse.textContent = String(overworld?.purse ?? save.world.purse)
   const spans = strip.querySelectorAll('span')
   spans.forEach((span, index) => {
     span.classList.toggle('lit', index < found)
@@ -426,9 +431,54 @@ function paintAlphabet(): void {
   })
 }
 
-function showRewardPicker(): void {
-  const picker = document.getElementById('reward-pick')
-  if (picker) picker.hidden = false
+let matchItem: MatchItem | null = null
+
+function showMatch(): void {
+  const screen = document.getElementById('match')
+  const shown = document.getElementById('match-shown')
+  const choices = document.getElementById('match-choices')
+  if (!screen || !shown || !choices || !overworld) return
+  const known = knownLetters(overworld.alphabetFound())
+  matchItem = makeMatch(known.length ? known : ['A', 'B', 'C'], Math.random)
+  shown.textContent = matchItem.shown
+  choices.replaceChildren()
+  for (const choice of matchItem.choices) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = choice
+    button.addEventListener('click', () => chooseMatch(choice))
+    choices.appendChild(button)
+  }
+  const note = document.getElementById('match-note')
+  if (note) note.textContent = `${save.world.matchCorrect % 5} of 5`
+  screen.hidden = false
+  const capital = matchItem.shownCase === 'upper'
+  spoken(capital ? `Capital ${matchItem.shown}.` : `Little ${matchItem.shown}.`)
+  say([capital ? 'say-capital.mp3' : 'say-little.mp3', letterFile(matchItem.shown), soundFile(matchItem.shown)], () => undefined)
+}
+
+function chooseMatch(pick: string): void {
+  if (!matchItem || !overworld) return
+  if (!matchOk(matchItem, pick)) {
+    spoken(`That's ${pick}. We need ${matchItem.answer}.`)
+    say([thatsFile(pick), needFile(matchItem.answer), soundFile(matchItem.answer)], () => undefined)
+    return
+  }
+  const next = noteMatchCorrect(save.world.matchCorrect)
+  save.world.matchCorrect = next.correct
+  overworld.matchCorrect = next.correct
+  spoken("Yes. That's the one.")
+  if (next.shotsGained > 0) {
+    save.world.shotsLeft += next.shotsGained
+    overworld.shotsLeft = save.world.shotsLeft
+    syncWorld()
+    const screen = document.getElementById('match')
+    if (screen) screen.hidden = true
+    beginNamedReward('throws')
+    return
+  }
+  syncWorld()
+  say([CLIPS.yes], () => showMatch())
 }
 
 function syncWorld(): void {
@@ -443,6 +493,9 @@ function syncWorld(): void {
     muted: overworld.sfx.muted,
     alphabet: overworld.alphabetFound(),
     rewardsClaimed: overworld.rewardsClaimed,
+    purse: overworld.purse,
+    matchCorrect: overworld.matchCorrect,
+    shotsLeft: overworld.shotsLeft,
     demos: overworld.demos.slice(),
   }
   persist()
@@ -451,7 +504,7 @@ function syncWorld(): void {
 function openSpot(id: SpotId): void {
   if (phase !== 'explore' || !overworld) return
   if (id === 'reward') {
-    showRewardPicker()
+    showMatch()
     return
   }
   if (id === 'hunt') {
@@ -478,18 +531,21 @@ async function openLesson(id: 'letters' | 'numbers'): Promise<void> {
 
 function beginNamedReward(id: RewardId): void {
   if (!overworld) return
-  const picker = document.getElementById('reward-pick')
+  const game = overworld
   const exit = document.getElementById('round-exit')
-  if (picker) picker.hidden = true
+  const match = document.getElementById('match')
+  if (match) match.hidden = true
   if (exit) exit.hidden = false
   busy = true
-  overworld.startReward(id)
+  game.startReward(id)
   paintAlphabet()
-  overworld.onThrowsDone = () => {
+  game.onThrowsDone = () => {
     busy = false
     if (exit) exit.hidden = true
+    const makes = game.lastScore
     syncWorld()
     paintAlphabet()
+    spoken(`${makes} of 3`)
     if (stopPending) finishStop()
   }
 }
@@ -736,9 +792,13 @@ function bindChrome(): void {
   })
   closeParentButton.addEventListener('click', () => closeParent())
   document.getElementById('round-exit')?.addEventListener('click', () => overworld?.finishReward())
-  document.getElementById('reward-later')?.addEventListener('click', () => {
-    const picker = document.getElementById('reward-pick')
-    if (picker) picker.hidden = true
+  document.getElementById('match-later')?.addEventListener('click', () => {
+    const screen = document.getElementById('match')
+    if (screen) screen.hidden = true
+  })
+  document.getElementById('match-shown')?.addEventListener('click', () => {
+    if (!matchItem) return
+    say([matchItem.shownCase === 'upper' ? 'say-capital.mp3' : 'say-little.mp3', soundFile(matchItem.shown)], () => undefined)
   })
   for (const [id, reward] of [
     ['play-throws', 'throws'],
@@ -821,28 +881,35 @@ async function main(): Promise<void> {
       syncWorld()
       if (event.kind === 'wrong') {
         spoken(`That's ${event.letter}. We need ${event.need}.`)
-        say([thatsFile(event.letter), needFile(event.need)], () => undefined)
+        say([thatsFile(event.letter), needFile(event.need), soundFile(event.need)], () => undefined)
         return
       }
       if (event.kind === 'hint') {
         spoken(event.letter)
-        say([letterFile(event.letter)], () => undefined)
+        say([soundFile(event.letter)], () => undefined)
         return
       }
       const files = [foundFile(event.letter)]
       const next = overworld?.targetLetter()
-      if (next) files.push(letterFile(next))
+      if (next) files.push(soundFile(next))
       if (event.finished) files.push(CLIPS.allLetters)
-      if (event.reward) files.push(CLIPS.game)
       spoken(event.finished ? 'You found every letter!' : `${event.letter}! You found ${event.letter}!`)
-      say(files, () => {
-        if (event.reward) showRewardPicker()
-      })
+      say(files, () => undefined)
+    }
+    overworld.onPurse = () => {
+      paintAlphabet()
+      syncWorld()
     }
     overworld.onSpeak = (letter, intro, game) => {
-      const lead = game === 'fishing' ? CLIPS.fish : game === 'throws' ? CLIPS.ball : CLIPS.pop
+      if (game === 'throws') {
+        const capital = letter === letter.toUpperCase()
+        spoken(capital ? `Pick up capital ${letter}.` : `Pick up little ${letter}.`)
+        say([`pick-${letter}.mp3`, soundFile(letter)], () => undefined)
+        return
+      }
+      const lead = game === 'fishing' ? CLIPS.fish : CLIPS.pop
       spoken(letter)
-      say(intro ? [lead, letterFile(letter)] : [letterFile(letter)], () => undefined)
+      say(intro ? [lead, soundFile(letter)] : [soundFile(letter)], () => undefined)
     }
     const strip = document.getElementById('letter-strip')
     if (strip && strip.childElementCount === 0) {

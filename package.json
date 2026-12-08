@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.json && node scripts/build-app.mjs",
     "preview": "node scripts/preview.mjs",
-    "test": "node --experimental-strip-types --test tests/mastery.test.ts tests/content.test.ts tests/overworld.test.ts tests/alphabet.test.ts",
+    "test": "node --experimental-strip-types --test tests/mastery.test.ts tests/content.test.ts tests/overworld.test.ts tests/alphabet.test.ts tests/guide.test.ts tests/match.test.ts tests/hoops.test.ts",
     "test:e2e": "playwright test",
     "voice": "python3 scripts/generate-voice.py"
   },

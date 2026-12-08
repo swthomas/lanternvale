@@ -79,10 +79,10 @@ test('a reward unlocks after every five letters and Z does not add a sixth', () 
   for (const letter of LETTERS.slice(0, 5)) {
     const got = touchAlpha(state, letter)
     state = got.state
-    assert.equal(got.reward, letter === 'E')
+    assert.equal(got.reward, letter === 'C')
   }
-  assert.equal(meadowOpen(state.found, 0), true)
-  assert.equal(meadowOpen(state.found, 1), false)
+  assert.equal(meadowOpen(2), false)
+  assert.equal(meadowOpen(state.found), true)
   assert.deepEqual(knownLetters(5), ['A', 'B', 'C', 'D', 'E'])
 })
 
@@ -110,7 +110,8 @@ test('alphabet progress resumes from the save', () => {
   assert.equal(again.world.rewardsClaimed, 1)
   assert.deepEqual(again.world.demos, ['fishing'])
   assert.equal(letterOf(again.world.alphabet), 'H')
-  assert.equal(meadowOpen(again.world.alphabet, again.world.rewardsClaimed), false)
+  assert.equal(meadowOpen(again.world.alphabet), true)
+  assert.equal(again.world.purse, 0)
   const blank = loadSave('{"sessionMinutes":10}')
   assert.equal(blank.world.alphabet, 0)
   assert.equal(blank.world.rewardsClaimed, 0)

@@ -13,6 +13,8 @@ export function createTargets(setup: RewardSetup): RewardRound {
   let over = false
   let trial = 0
   let demoLeft = setup.demo ? DEMO_SECONDS : 0
+  let flash = ''
+  let flashT = 0
   let bubbles: Bubble[] = []
   let target = 'A'
   let spoken = false
@@ -49,6 +51,7 @@ export function createTargets(setup: RewardSetup): RewardRound {
       if (over) return
       t += dt
       if (demoLeft > 0) demoLeft = Math.max(0, demoLeft - dt)
+      if (flashT > 0) flashT = Math.max(0, flashT - dt)
       for (const bubble of bubbles) if (bubble.wobble > 0) bubble.wobble = Math.max(0, bubble.wobble - dt)
       if (points >= 4 || t > ROUND_SECONDS) over = true
     },
@@ -58,10 +61,16 @@ export function createTargets(setup: RewardSetup): RewardRound {
       if (!hit) return
       if (hit.letter === target) {
         points += 1
+        flash = 'Nice!'
+        flashT = 0.6
+        setup.hit?.()
         next(false)
         return
       }
       hit.wobble = 0.35
+      flash = 'Almost!'
+      flashT = 0.6
+      setup.miss?.()
     },
     guide(): RewardPoint | null {
       const hit = bubbles.find((bubble) => bubble.letter === target)
@@ -94,6 +103,15 @@ export function createTargets(setup: RewardSetup): RewardRound {
         g.lineTo(bubble.x + wob, bubble.y + bubble.r + 18)
         g.stroke()
       })
+      g.fillStyle = '#24312b'
+      g.font = '700 32px Palatino, "Times New Roman", serif'
+      g.textAlign = 'left'
+      g.textBaseline = 'alphabetic'
+      g.fillText(String(points), 28, 48)
+      if (flashT > 0) {
+        g.textAlign = 'center'
+        g.fillText(flash, w / 2, h * 0.2)
+      }
       if (demoLeft > 0) {
         const guide = bubbles.find((bubble) => bubble.letter === target)
         if (guide) {

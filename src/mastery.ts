@@ -22,6 +22,12 @@ export type WorldSave = {
   alphabet: number
   /** Reward rounds already played. One is earned after every five letters, up to five. */
   rewardsClaimed: number
+  /** Coins in hand. Guide coins add to this. A wrong letter spends a few. */
+  purse: number
+  /** Correct capital/lowercase matches. */
+  matchCorrect: number
+  /** Basketball shots waiting from those matches. */
+  shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
 }
@@ -49,6 +55,9 @@ export function emptyWorld(): WorldSave {
     muted: false,
     alphabet: 0,
     rewardsClaimed: 0,
+    purse: 0,
+    matchCorrect: 0,
+    shotsLeft: 0,
     demos: [],
   }
 }
@@ -131,6 +140,9 @@ function readWorld(value: unknown): WorldSave {
     muted: row.muted === true,
     alphabet: clampCount(row.alphabet, 26),
     rewardsClaimed: clampCount(row.rewardsClaimed, 5),
+    purse: clampCount(row.purse, 999),
+    matchCorrect: clampCount(row.matchCorrect, 999),
+    shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
   }
 }

@@ -18,9 +18,17 @@ export type RewardSetup = {
   rng: () => number
   /** Ask for the target letter to be spoken. `intro` is true on the first trial. */
   speak: (letter: string, intro: boolean) => void
+  hit?: () => void
+  miss?: () => void
 }
 
-export interface RewardRound {
+export type CourtInput = {
+  drive?: (ix: number, iy: number, dt: number) => void
+  space?: (down: boolean) => void
+  pointer?: (phase: 'down' | 'move' | 'up', x: number, y: number) => void
+}
+
+export interface RewardRound extends CourtInput {
   readonly id: RewardId
   update(dt: number): void
   /** A tap in canvas pixels, or null when the key has no position. */

@@ -8,6 +8,7 @@ const CLIPS = {
   soft: 'sfx-soft.m4a',
   swish: 'sfx-swish.m4a',
   cheer: 'sfx-cheer.m4a',
+  boing: 'sfx-boing.m4a',
 } as const
 
 type ClipName = keyof typeof CLIPS
@@ -60,6 +61,10 @@ export class Sfx {
 
   cheer(): void {
     this.play('cheer', 0.4)
+  }
+
+  boing(): void {
+    this.play('boing', 0.45)
   }
 
   startMusic(): void {

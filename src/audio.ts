@@ -38,6 +38,11 @@ export function letterFile(letter: string): string {
   return `letter-${letter.toUpperCase()}.mp3`
 }
 
+/** Phonicademy phoneme for one letter. Not a letter name. */
+export function soundFile(letter: string): string {
+  return `sound-${letter.toLowerCase()}.mp3`
+}
+
 export function foundFile(letter: string): string {
   return `found-${letter.toUpperCase()}.mp3`
 }

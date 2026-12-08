@@ -210,11 +210,9 @@ test('a finished reward stands the hero south of the meadow spot', () => {
   assert.notEqual(Math.floor(stand.y), 5)
 })
 
-test('the meadow opens after each group of five letters', () => {
-  assert.equal(meadowOpen(0, 0), false)
-  assert.equal(meadowOpen(4, 0), false)
-  assert.equal(meadowOpen(5, 0), true)
-  assert.equal(meadowOpen(5, 1), false)
-  assert.equal(meadowOpen(10, 1), true)
-  assert.equal(meadowOpen(26, 5), false)
+test('the meadow opens after the first few letters and the lesson doors are gone', () => {
+  assert.equal(meadowOpen(0), false)
+  assert.equal(meadowOpen(2), false)
+  assert.equal(meadowOpen(3), true)
+  assert.deepEqual(map.spots.map((spot) => spot.id), ['reward'])
 })

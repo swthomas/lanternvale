@@ -123,15 +123,12 @@ export function buildMap(): OverMap {
   }
 
   // Pines and autumn trees in clusters, never on paths.
-  const spots: Spot[] = [
-    { id: 'letters', x: 8, y: 9, icon: 'Aa' },
-    { id: 'numbers', x: 31, y: 9, icon: '123' },
-    { id: 'reward', x: 20, y: 5, icon: '★' },
-    { id: 'hunt', x: 12, y: 18, icon: '♪' },
-  ]
+  // Level 1 is the alphabet. The lesson and hunt doors stay out of this map.
+  // Their scenes still exist in code for a later level.
+  const spots: Spot[] = [{ id: 'reward', x: 20, y: 5, icon: 'Aa' }]
   const houses: House[] = [
-    { x: 7, y: 6, roof: 'red', spot: 'letters' },
-    { x: 30, y: 6, roof: 'blue', spot: 'numbers' },
+    { x: 7, y: 6, roof: 'red', spot: null },
+    { x: 30, y: 6, roof: 'blue', spot: null },
     { x: 3, y: 16, roof: 'blue', spot: null },
     { x: 34, y: 17, roof: 'red', spot: null },
   ]

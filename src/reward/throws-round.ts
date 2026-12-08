@@ -1,111 +1,306 @@
-import { DEMO_SECONDS, ROUND_SECONDS, drawHand, freshTrio, handAt, hitBubble, paintLetter, type Bubble } from './letter-play.ts'
+import { drawGlyph } from '../glyphs.ts'
+import { aimAt, fly, judgeHoop, launch, previewArc, type HoopMark, type ShotCall } from './hoops.ts'
+import { drawHand, freshTrio } from './letter-play.ts'
 import type { RewardPoint, RewardRound, RewardSetup } from './types.ts'
 
+type BallSpot = { letter: string; fx: number; fy: number; vx: number; vy: number; held: boolean }
+
+const SHOTS = 3
+
 /**
- * The hoop shows the letter. Three balls show letters. Tap the spoken one
- * and it goes through the hoop. The ball and the hoop are the only objects.
+ * Walk to the ball that matches the badge, then aim a real shot.
+ * One hoop is the capital, the other is the lowercase. Only the matching hoop counts.
  */
 export function createThrows(setup: RewardSetup): RewardRound {
   let t = 0
-  let points = 0
   let over = false
-  let trial = 0
-  let demoLeft = setup.demo ? DEMO_SECONDS : 0
-  let flight = 0
-  let balls: Bubble[] = []
+  let phase: 'pick' | 'aim' | 'flight' | 'pop' | 'done' = 'pick'
+  let makes = 0
+  let used = 0
+  let width = 800
+  let height = 600
+  let player = { x: 400, y: 480 }
+  let balls: BallSpot[] = []
   let target = 'A'
-  let flying: Bubble | null = null
+  let targetCase: 'upper' | 'lower' = 'upper'
+  let angle = 0
+  let power = 0.35
+  let charging = false
+  let drag: { x: number; y: number } | null = null
+  let flight: { x: number; y: number; vx: number; vy: number } | null = null
+  let flightSamples: { x: number; y: number; vx: number; vy: number }[] = []
+  let call: ShotCall = 'miss'
+  let pop = ''
+  let popLife = 0
+  let demo = setup.demo ? 2.6 : 0
+  let intro = true
 
-  const next = (intro: boolean) => {
+  const hoops = (): { upper: HoopMark; lower: HoopMark } => ({
+    upper: { id: 'upper', x: width * 0.3, y: height * 0.2, half: Math.min(width, height) * 0.045 },
+    lower: { id: 'lower', x: width * 0.7, y: height * 0.2, half: Math.min(width, height) * 0.045 },
+  })
+
+  const face = () => (targetCase === 'upper' ? target : target.toLowerCase())
+  const wantedHoop = () => (targetCase === 'upper' ? hoops().upper : hoops().lower)
+
+  const layBalls = () => {
     const pick = freshTrio(setup)
     target = pick.target
-    balls = pick.options.map((letter) => ({ letter, x: 0, y: 0, r: 40, wobble: 0 }))
-    flying = null
-    flight = 0
-    trial += 1
-    setup.speak(target, intro && trial === 1)
+    targetCase = setup.rng() < 0.5 ? 'upper' : 'lower'
+    const letters = pick.options.slice(0, 3)
+    if (!letters.includes(target)) letters[0] = target
+    balls = letters.map((letter, index) => ({
+      letter: targetCase === 'upper' ? letter : letter.toLowerCase(),
+      fx: 0.28 + index * 0.22,
+      fy: 0.62,
+      vx: 0,
+      vy: 0,
+      held: false,
+    }))
+    player = { x: width * 0.5, y: height * 0.78 }
+    angle = aimAt(player, wantedHoop())
+    power = 0.35
+    charging = false
+    phase = 'pick'
+    setup.speak(face(), intro)
+    intro = false
   }
-  next(true)
+
+  const shoot = () => {
+    const speed = launch(angle, power)
+    const held = balls.find((ball) => ball.held)
+    const from = held ? { x: held.fx * width, y: held.fy * height } : player
+    flight = { x: from.x, y: from.y - 20, vx: speed.vx, vy: speed.vy }
+    flightSamples = [{ ...flight }]
+    phase = 'flight'
+    charging = false
+  }
+
+  const settle = () => {
+    const hoop = wantedHoop()
+    const samples = flightSamples.map((sample) => ({ ...sample, vx: 0, vy: sample.vy }))
+    call = judgeHoop(samples, hoop)
+    used += 1
+    if (call === 'swish') {
+      makes += 1
+      pop = '+1'
+      setup.hit?.()
+    } else {
+      pop = 'Almost!'
+      setup.miss?.()
+    }
+    popLife = 1.15
+    phase = 'pop'
+    flight = null
+  }
+
+  layBalls()
 
   return {
     id: 'throws',
+    drive(ix, iy, dt) {
+      if (over || phase === 'flight' || phase === 'pop' || phase === 'done') return
+      if (phase === 'pick') {
+        player.x = Math.max(width * 0.12, Math.min(width * 0.88, player.x + ix * dt * width * 0.45))
+        player.y = Math.max(height * 0.48, Math.min(height * 0.86, player.y + iy * dt * height * 0.4))
+        for (const ball of balls) {
+          const bx = ball.fx * width
+          const by = ball.fy * height
+          if (Math.hypot(bx - player.x, by - player.y) > Math.min(width, height) * 0.07) continue
+          if (ball.letter === face()) {
+            ball.held = true
+            phase = 'aim'
+            angle = aimAt(player, wantedHoop())
+            return
+          }
+          ball.vx = Math.sign(bx - player.x || 1) * 0.45
+          ball.vy = -0.25
+          setup.miss?.()
+        }
+      } else if (phase === 'aim' && (ix !== 0 || iy !== 0)) {
+        angle += ix * dt * 1.4
+        angle = Math.max(-1.15, Math.min(1.15, angle))
+        if (iy < 0) power = Math.min(1, power + dt * 0.7)
+        if (iy > 0) power = Math.max(0.15, power - dt * 0.7)
+      }
+    },
+    space(down) {
+      if (over || phase !== 'aim') return
+      if (down) charging = true
+      else if (charging) shoot()
+    },
+    pointer(kind, x, y) {
+      if (over) return
+      if (phase === 'pick' && kind === 'down') {
+        player.x = x
+        player.y = y
+        return
+      }
+      if (phase !== 'aim') return
+      if (kind === 'down') {
+        drag = { x, y }
+        return
+      }
+      if (!drag) return
+      if (kind === 'move' || kind === 'up') {
+        const dx = drag.x - x
+        const dy = drag.y - y
+        angle = Math.max(-1.15, Math.min(1.15, Math.atan2(dx, dy || 1)))
+        power = Math.max(0.15, Math.min(1, Math.hypot(dx, dy) / (height * 0.28)))
+      }
+      if (kind === 'up') {
+        drag = null
+        shoot()
+      }
+    },
     update(dt) {
       if (over) return
       t += dt
-      if (demoLeft > 0) demoLeft = Math.max(0, demoLeft - dt)
-      for (const ball of balls) if (ball.wobble > 0) ball.wobble = Math.max(0, ball.wobble - dt)
-      if (flight > 0) {
-        flight = Math.max(0, flight - dt)
-        if (flight === 0) {
-          points += 1
-          if (points >= 4) over = true
-          else next(false)
+      if (demo > 0) demo = Math.max(0, demo - dt)
+      if (popLife > 0) popLife = Math.max(0, popLife - dt)
+      for (const ball of balls) {
+        ball.fx += ball.vx * dt
+        ball.fy += ball.vy * dt
+        ball.vx *= Math.max(0, 1 - dt * 3)
+        ball.vy += 0.8 * dt
+        if (ball.fy > 0.82) {
+          ball.fy = 0.82
+          ball.vy *= -0.35
         }
       }
-      if (t > ROUND_SECONDS && flight === 0) over = true
-    },
-    press(point) {
-      if (over || demoLeft > 0 || flight > 0) return
-      const hit = point ? hitBubble(balls, point) : balls.find((ball) => ball.letter === target) ?? null
-      if (!hit) return
-      if (hit.letter !== target) {
-        hit.wobble = 0.4
-        return
+      if (phase === 'aim' && charging) power = Math.min(1, power + dt * 0.55)
+      if (phase === 'flight' && flight) {
+        flight = {
+          x: flight.x + flight.vx * dt,
+          y: flight.y + flight.vy * dt,
+          vx: flight.vx,
+          vy: flight.vy + 980 * dt,
+        }
+        flightSamples.push({ ...flight })
+        if (flight.y > height * 0.92 || flightSamples.length > 220) settle()
       }
-      flying = hit
-      flight = 0.75
+      if (phase === 'pop' && popLife <= 0) {
+        if (used >= SHOTS) {
+          phase = 'done'
+          pop = `${makes} of ${SHOTS}`
+          popLife = 1.7
+          return
+        }
+        layBalls()
+      }
+      if (phase === 'done' && popLife <= 0) over = true
+    },
+    press() {
+      if (phase === 'aim') shoot()
     },
     guide(): RewardPoint | null {
-      const hit = balls.find((ball) => ball.letter === target)
-      return hit ? { x: hit.x, y: hit.y } : null
+      const ball = balls.find((item) => item.letter === face())
+      return ball ? { x: ball.fx * width, y: ball.fy * height } : null
     },
     stop() {
       over = true
     },
     draw(g, w, h) {
-      g.fillStyle = '#8fd0a8'
-      g.fillRect(0, 0, w, h * 0.62)
-      g.fillStyle = '#c4a574'
-      g.fillRect(0, h * 0.62, w, h * 0.38)
-      const hoopX = w * 0.5
-      const hoopY = h * 0.28
-      g.strokeStyle = '#e0703a'
-      g.lineWidth = 8
-      g.beginPath()
-      g.arc(hoopX, hoopY, Math.min(w, h) * 0.08, 0, Math.PI)
-      g.stroke()
+      width = w
+      height = h
+      if (balls.length === 0) return
+      g.fillStyle = '#d8b07a'
+      g.fillRect(0, 0, w, h)
+      g.strokeStyle = '#f4efe4'
+      g.lineWidth = 4
+      g.strokeRect(w * 0.08, h * 0.12, w * 0.84, h * 0.76)
+      const pair = hoops()
+      for (const hoop of [pair.upper, pair.lower]) {
+        const label = hoop.id === 'upper' ? target : target.toLowerCase()
+        g.fillStyle = '#fffaf0'
+        g.fillRect(hoop.x - 8, hoop.y - h * 0.12, 16, h * 0.12)
+        g.strokeStyle = '#e0703a'
+        g.lineWidth = 8
+        g.beginPath()
+        g.arc(hoop.x, hoop.y, hoop.half, 0, Math.PI)
+        g.stroke()
+        g.fillStyle = '#24312b'
+        drawGlyph(g, label, hoop.x, hoop.y - hoop.half - 28, hoop.half * 1.4)
+      }
       g.fillStyle = '#fffaf0'
       g.beginPath()
-      g.arc(hoopX, hoopY - Math.min(w, h) * 0.12, Math.min(w, h) * 0.07, 0, Math.PI * 2)
+      g.arc(w / 2, 54, 36, 0, Math.PI * 2)
       g.fill()
-      paintLetter(g, target, hoopX, hoopY - Math.min(w, h) * 0.12, Math.min(w, h) * 0.08)
-      balls.forEach((ball, index) => {
-        ball.x = w * (0.22 + index * 0.28)
-        ball.y = h * 0.78
-        ball.r = Math.min(w, h) * 0.075
-        const gone = flying === ball
-        const u = gone ? 1 - flight / 0.75 : 0
-        const x = gone ? ball.x + (hoopX - ball.x) * u : ball.x + (ball.wobble > 0 ? Math.sin(t * 32) * 10 : 0)
-        const y = gone ? ball.y + (hoopY - ball.y) * u - Math.sin(u * Math.PI) * h * 0.18 : ball.y
+      g.fillStyle = '#24312b'
+      drawGlyph(g, face(), w / 2, 54, 40)
+      for (let i = 0; i < SHOTS; i++) {
+        g.beginPath()
+        g.arc(w / 2 - 28 + i * 28, 102, 8, 0, Math.PI * 2)
+        g.fillStyle = i < used ? (i < makes ? '#3e6b4f' : '#c4b8a4') : '#fffaf0'
+        g.fill()
+        g.strokeStyle = '#24312b'
+        g.lineWidth = 2
+        g.stroke()
+      }
+      for (const ball of balls) {
+        if (ball.held) continue
+        const bx = ball.fx * w
+        const by = ball.fy * h
         g.fillStyle = '#e07a3d'
         g.beginPath()
-        g.arc(x, y, ball.r, 0, Math.PI * 2)
+        g.arc(bx, by, 28, 0, Math.PI * 2)
         g.fill()
-        g.strokeStyle = '#6b3a1f'
-        g.lineWidth = 3
-        g.stroke()
-        paintLetter(g, ball.letter, x, y, ball.r, '#fffaf0')
-      })
-      if (demoLeft > 0 && flight === 0) {
-        const guide = balls.find((ball) => ball.letter === target)
-        if (guide) {
-          const along = 1 - demoLeft / DEMO_SECONDS
-          const hand = handAt({ x: guide.x, y: guide.y }, along)
-          drawHand(g, hand.x, hand.y, along)
+        g.fillStyle = '#fffaf0'
+        drawGlyph(g, ball.letter, bx, by, 26)
+      }
+      const held = balls.find((ball) => ball.held)
+      g.fillStyle = '#3e6b4f'
+      g.beginPath()
+      g.arc(player.x, player.y, 22, 0, Math.PI * 2)
+      g.fill()
+      if (held) {
+        g.fillStyle = '#e07a3d'
+        g.beginPath()
+        g.arc(player.x, player.y - 36, 18, 0, Math.PI * 2)
+        g.fill()
+        g.fillStyle = '#fffaf0'
+        drawGlyph(g, held.letter, player.x, player.y - 36, 18)
+      }
+      if (flight) {
+        g.fillStyle = '#e07a3d'
+        g.beginPath()
+        g.arc(flight.x, flight.y, 16, 0, Math.PI * 2)
+        g.fill()
+      }
+      if (phase === 'aim') {
+        const ghost = fly(player, angle, power, height * 0.95)
+        g.fillStyle = '#24312b'
+        for (const dot of previewArc(ghost, 5)) {
+          g.beginPath()
+          g.arc(dot.x, dot.y, 3, 0, Math.PI * 2)
+          g.fill()
         }
+        g.fillStyle = '#fffaf0'
+        g.fillRect(w * 0.5 - 60, h - 36, 120, 12)
+        g.fillStyle = '#e0703a'
+        g.fillRect(w * 0.5 - 60, h - 36, 120 * power, 12)
+      }
+      if (pop && popLife > 0) {
+        g.fillStyle = call === 'swish' ? '#3e6b4f' : '#24312b'
+        g.font = '700 42px Palatino, serif'
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillText(pop, w / 2, h * 0.4)
+      }
+      if (demo > 0 && phase === 'pick') {
+        const ball = balls.find((item) => item.letter === face())
+        if (ball) drawHand(g, ball.fx * w + 30, ball.fy * h + 20, 1 - demo / 2.6)
+      }
+      if (phase === 'done') {
+        g.fillStyle = 'rgba(255,250,240,0.92)'
+        g.fillRect(w * 0.2, h * 0.3, w * 0.6, h * 0.28)
+        g.fillStyle = '#24312b'
+        g.font = '700 36px Palatino, serif'
+        g.textAlign = 'center'
+        g.fillText(`${makes} of ${SHOTS}`, w / 2, h * 0.44)
       }
     },
     finished: () => over,
-    score: () => points,
+    score: () => makes,
   }
 }

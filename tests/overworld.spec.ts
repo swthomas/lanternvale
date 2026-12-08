@@ -135,67 +135,26 @@ test('walking onto the next letter collects it', async ({ page }) => {
   expect(lit).toBe(1)
 })
 
-test('a stop opens the old scene, three right answers return a lit lantern and a star', async ({ page }, info) => {
+test('level 1 has the meadow and no lesson or hunt doors', async ({ page }) => {
   await start(page)
-  await page.evaluate(() => window.__lanternvale!.over!.teleport(8.5, 12.5))
-  await page.keyboard.down('ArrowUp')
-  await page.waitForFunction(() => document.body.dataset.mode === 'letters', undefined, { timeout: 8000 })
-  await page.keyboard.up('ArrowUp')
-  await expect(page.locator('#view')).toBeVisible()
-  await expect(page.locator('#over')).toBeHidden()
-  await page.waitForFunction(() => document.body.dataset.busy === '0', undefined, { timeout: 10_000 })
-  await page.screenshot({ path: `docs/screenshots/overworld-${info.project.name}-letters.png` })
-  await doRound(page)
-  const s = await state(page)
-  expect(s.stars).toBe(1)
-  expect(s.lit.letters).toBe(1)
-  await page.waitForTimeout(250)
-  await page.screenshot({ path: `docs/screenshots/overworld-${info.project.name}-reward.png` })
-  // Back on the doorstep it does not reopen at once.
-  await page.waitForTimeout(900)
-  expect((await page.evaluate(() => document.body.dataset.mode))).toBe('explore')
+  const ids = await page.evaluate(() => window.__lanternvale!.over!.spots().map((spot) => spot.id))
+  expect(ids).toEqual(['reward'])
+  await page.evaluate(() => window.__lanternvale!.over!.teleport(8.5, 10.2))
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => document.body.dataset.mode)).toBe('explore')
 })
 
-test('interact key opens a nearby stop; the Back button returns without a star', async ({ page }) => {
+test('the number house and the sound hunt do not open on level 1', async ({ page }) => {
   await start(page)
   await page.evaluate(() => window.__lanternvale!.over!.teleport(31.5, 10.9))
   await page.keyboard.press('Space')
-  await page.waitForFunction(() => document.body.dataset.mode === 'numbers', undefined, { timeout: 8000 })
-  await page.getByRole('button', { name: 'Back' }).click()
-  await page.waitForFunction(() => document.body.dataset.mode === 'explore')
-  expect((await state(page)).stars).toBe(0)
-})
-
-test('sound hunt keeps a wrong stone in the round and lights a lantern after three right', async ({ page }) => {
-  await start(page)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => document.body.dataset.mode)).toBe('explore')
   await page.evaluate(() => window.__lanternvale!.over!.teleport(12.5, 19.6))
   await page.keyboard.press('Space')
-  await page.waitForFunction(() => document.body.dataset.mode === 'hunt')
-  await page.waitForFunction(() => document.body.dataset.busy === '0')
-  const stepOn = async (wantRight: boolean) => {
-    await page.waitForFunction(() => document.body.dataset.busy === '0')
-    const stone = await page.evaluate((right) => {
-      const hunt = window.__lanternvale!.over!.state().hunt
-      return hunt.stones.find((item: { index: number }) => (item.index === hunt.answer) === right)
-    }, wantRight)
-    await page.evaluate((cell) => window.__lanternvale!.over!.teleport(cell.x + 0.5, cell.y + 1.5), stone)
-    await page.waitForTimeout(80)
-    await page.evaluate((cell) => window.__lanternvale!.over!.teleport(cell.x + 0.5, cell.y + 0.5), stone)
-  }
-  await stepOn(false)
-  await page.waitForFunction(() => document.body.dataset.last === 'model')
-  await page.waitForFunction(() => document.body.dataset.busy === '0')
-  expect(await page.evaluate(() => document.body.dataset.mode)).toBe('hunt')
-  for (let i = 0; i < 3; i++) {
-    const before = await page.evaluate(() => window.__lanternvale!.over!.state().hunt?.correct ?? 0)
-    await stepOn(true)
-    await page.waitForFunction((n) => {
-      const hunt = window.__lanternvale!.over!.state().hunt
-      return document.body.dataset.mode === 'explore' || (hunt != null && hunt.correct > n)
-    }, before)
-  }
-  await page.waitForFunction(() => document.body.dataset.mode === 'explore')
-  expect((await state(page)).lit.hunt).toBe(1)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => document.body.dataset.mode)).toBe('explore')
 })
 
 test('hard stop ends from the village and from inside a stop', async ({ page }) => {
@@ -203,12 +162,9 @@ test('hard stop ends from the village and from inside a stop', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'All done for today.' })).toBeVisible({ timeout: 8000 })
 })
 
-test('hard stop also ends inside a lesson', async ({ page }) => {
-  await start(page, 'hero-boy', '&stopIn=6000')
-  await page.evaluate(() => window.__lanternvale!.over!.teleport(8.5, 9.5))
-  await page.keyboard.press('Space')
-  await page.waitForFunction(() => document.body.dataset.mode === 'letters', undefined, { timeout: 8000 })
-  await expect(page.getByRole('heading', { name: 'All done for today.' })).toBeVisible({ timeout: 12000 })
+test('hard stop still ends a village session', async ({ page }) => {
+  await start(page, 'hero-boy', '&stopIn=1600')
+  await expect(page.getByRole('heading', { name: 'All done for today.' })).toBeVisible({ timeout: 8000 })
 })
 
 test('grown-ups can reset stars from the village', async ({ page }) => {

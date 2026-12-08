@@ -5,6 +5,8 @@ export const HINT_SECONDS = 20
 export const WRONG_COOLDOWN = 1.5
 export const LETTERS_PER_REWARD = 5
 export const REWARD_GROUPS = 5
+/** The meadow, and the match game, open after the first few letters. */
+export const MEADOW_AT = 3
 
 export type Alpha = {
   found: number
@@ -51,11 +53,9 @@ export function rewardsEarned(found: number): number {
   return Math.min(REWARD_GROUPS, Math.floor(clampFound(found) / LETTERS_PER_REWARD))
 }
 
-/** A reward is waiting when a group of five has been found and not yet played. */
-export function meadowOpen(found: number, claimed: number): boolean {
-  const earned = rewardsEarned(found)
-  const used = Number.isFinite(claimed) ? Math.max(0, Math.floor(claimed)) : 0
-  return earned > used
+/** The meadow opens once the first few letters are found, and stays open. */
+export function meadowOpen(found: number): boolean {
+  return clampFound(found) >= MEADOW_AT
 }
 
 export function tickAlpha(state: Alpha, dt: number): { state: Alpha; hintStarted: boolean } {
@@ -83,7 +83,7 @@ export function touchAlpha(state: Alpha, letter: string): TouchOutcome {
   if (upper === need) {
     const found = state.found + 1
     const finished = found >= LETTERS.length
-    const reward = !finished && found % LETTERS_PER_REWARD === 0
+    const reward = found === MEADOW_AT
     return {
       state: { found, cooldown: 0, search: 0, hint: false },
       kind: 'correct',
