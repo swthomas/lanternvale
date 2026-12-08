@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
 import { meadowOpen } from '../src/alphabet.ts'
-import { buildMap, isSolidCell, MAP_H, MAP_W } from '../src/overworld/map.ts'
+import { buildGrove, buildMap, insidePond, isSolidCell, MAP_H, MAP_W } from '../src/overworld/map.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
@@ -55,6 +55,50 @@ test('alphabet letters are open, reachable, in order, and not all on one screen'
   }
   assert.ok(maxX - minX > 13, 'letters spread wider than one screen')
   assert.ok(maxY - minY > 10, 'letters spread taller than one screen')
+})
+
+test('every letter including T is reachable from spawn in both levels, and ponds are not rectangles', () => {
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    const tee = built.letters.find((cell) => cell.letter === 'T')
+    assert.ok(tee, `${name} has T`)
+    assert.equal(isSolidCell(built, tee.x, tee.y), false, `${name} T is open`)
+    assert.ok(findPath(built, built.spawn, { x: tee.x + 0.5, y: tee.y + 0.5 }).length > 0, `${name} T is reachable`)
+    for (const cell of built.letters) {
+      assert.equal(isSolidCell(built, cell.x, cell.y), false, `${name} ${cell.letter} is open`)
+      assert.ok(findPath(built, built.spawn, { x: cell.x + 0.5, y: cell.y + 0.5 }).length > 0, `${name} ${cell.letter} is reachable`)
+      assert.ok(!built.ponds.some((pond) => insidePond(pond, cell.x + 0.5, cell.y + 0.5)), `${name} ${cell.letter} is not in the water`)
+    }
+    assert.ok(built.water.length > 4, `${name} has a pond`)
+    for (const drop of built.water) assert.equal(isSolidCell(built, drop.x, drop.y), true, `${name} water blocks`)
+    for (const pond of built.ponds) {
+      const cells = built.water.filter((cell) => Math.hypot(cell.x + 0.5 - pond.cx, cell.y + 0.5 - pond.cy) < Math.max(pond.rx, pond.ry) + 2)
+      assert.ok(cells.length > 4, `${name} pond has cells`)
+      let minX = 99
+      let maxX = 0
+      let minY = 99
+      let maxY = 0
+      const have = new Set(cells.map((cell) => `${cell.x},${cell.y}`))
+      for (const cell of cells) {
+        minX = Math.min(minX, cell.x)
+        maxX = Math.max(maxX, cell.x)
+        minY = Math.min(minY, cell.y)
+        maxY = Math.max(maxY, cell.y)
+      }
+      const corners: [number, number][] = [
+        [minX, minY],
+        [minX, maxY],
+        [maxX, minY],
+        [maxX, maxY],
+      ]
+      assert.ok(
+        corners.some(([x, y]) => !have.has(`${x},${y}`)),
+        `${name} pond shore is not a filled rectangle`,
+      )
+    }
+  }
 })
 
 test('diagonal input is not faster than straight input', () => {

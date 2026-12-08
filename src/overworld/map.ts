@@ -39,12 +39,23 @@ export const ALPHABET_CELLS: LetterSpot[] = [
   { letter: 'Z', x: 22, y: 20 },
 ]
 
+/** A curving road. `half` is the walkable half-width in tiles. */
+export type Road = {
+  points: { x: number; y: number }[]
+  half: number
+  kind: 'path' | 'stone'
+  salt: number
+}
+
+/** A rounded pond or stone clearing. The shore wobbles with `salt`. */
+export type Pond = { cx: number; cy: number; rx: number; ry: number; salt: number }
+
 export type OverMap = {
   w: number
   h: number
   ground: number[] // Kenney Tiny Town tile index per cell
   solid: boolean[] // true = blocks walking
-  trees: { x: number; y: number; kind: 'pine' | 'autumn' }[]
+  trees: { x: number; y: number; kind: 'pine' | 'autumn'; scale: number }[]
   bushes: { x: number; y: number }[]
   houses: House[]
   spots: Spot[]
@@ -54,6 +65,9 @@ export type OverMap = {
   decor: { x: number; y: number; tile: number }[]
   water: { x: number; y: number }[]
   signs: { x: number; y: number }[]
+  roads: Road[]
+  ponds: Pond[]
+  clearings: Pond[]
 }
 
 /** A sign on the village path. It stays shut until level 1 is finished. */
@@ -96,10 +110,122 @@ export const HUNT_CELLS = [
 ]
 export const HUNT_STAND = { x: 18.5, y: 23.2 }
 
-function hash(x: number, y: number, salt = 0): number {
+export function hash(x: number, y: number, salt = 0): number {
   let h = (x * 374761393 + y * 668265263 + salt * 2147483647) | 0
   h = (h ^ (h >>> 13)) * 1274126177
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+/** How far the shore sits from the pond centre, at this angle. 1 is the base ellipse. */
+export function shoreScale(pond: Pond, angle: number): number {
+  return 0.86 + Math.sin(angle * 3 + pond.salt) * 0.14 + Math.sin(angle * 5.2 + pond.salt * 1.3) * 0.07
+}
+
+/** True when a world point lies inside the wobbly shore. */
+export function insidePond(pond: Pond, x: number, y: number): boolean {
+  const dx = (x - pond.cx) / Math.max(0.2, pond.rx)
+  const dy = (y - pond.cy) / Math.max(0.2, pond.ry)
+  const dist = Math.hypot(dx, dy)
+  if (dist > 1.25) return false
+  return dist <= shoreScale(pond, Math.atan2(dy, dx))
+}
+
+/** Smooth centre line of a road, nudged sideways so the edges wander. */
+export function roadLine(road: Road, step = 0.35): { x: number; y: number }[] {
+  const pts = road.points
+  if (pts.length === 0) return []
+  const dense: { x: number; y: number }[] = []
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    const dist = Math.hypot(b.x - a.x, b.y - a.y)
+    const n = Math.max(1, Math.ceil(dist / step))
+    for (let s = 0; s < n; s++) {
+      const t = s / n
+      dense.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+  }
+  const last = pts[pts.length - 1]
+  dense.push({ x: last.x, y: last.y })
+  return dense.map((p, i) => {
+    const prev = dense[Math.max(0, i - 1)]
+    const next = dense[Math.min(dense.length - 1, i + 1)]
+    const tx = next.x - prev.x
+    const ty = next.y - prev.y
+    const len = Math.hypot(tx, ty) || 1
+    const nx = -ty / len
+    const ny = tx / len
+    const wob = Math.sin(i * 0.85 + road.salt) * 0.28 + Math.sin(i * 0.31 + road.salt * 2.1) * 0.12
+    const edge = Math.min(1, Math.min(i, dense.length - 1 - i) / 2.5)
+    return { x: p.x + nx * wob * edge, y: p.y + ny * wob * edge }
+  })
+}
+
+function nearestOnLine(line: { x: number; y: number }[], x: number, y: number): number {
+  let best = Infinity
+  if (line.length === 1) return Math.hypot(x - line[0].x, y - line[0].y)
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i]
+    const b = line[i + 1]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const l2 = dx * dx + dy * dy || 1
+    let t = ((x - a.x) * dx + (y - a.y) * dy) / l2
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    const px = a.x + dx * t
+    const py = a.y + dy * t
+    const d = (x - px) * (x - px) + (y - py) * (y - py)
+    if (d < best) best = d
+  }
+  return Math.sqrt(best)
+}
+
+function markRoads(roads: Road[], ground: number[]): void {
+  const lines = roads.map((road) => ({ road, line: roadLine(road) }))
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const cx = x + 0.5
+      const cy = y + 0.5
+      for (const { road, line } of lines) {
+        if (nearestOnLine(line, cx, cy) > road.half) continue
+        ground[y * MAP_W + x] = road.kind === 'stone' ? 43 : 39
+        break
+      }
+    }
+  }
+}
+
+function shoreLife(ponds: Pond[], decor: OverMap['decor'], solid: boolean[], ground: number[], skip: Set<string>): void {
+  for (const pond of ponds) {
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2 + pond.salt
+      const scale = shoreScale(pond, angle) * 1.16
+      const x = Math.floor(pond.cx + Math.cos(angle) * pond.rx * scale)
+      const y = Math.floor(pond.cy + Math.sin(angle) * pond.ry * scale)
+      if (x < 2 || y < 2 || x >= MAP_W - 2 || y >= MAP_H - 2) continue
+      if (skip.has(`${x},${y}`) || solid[y * MAP_W + x]) continue
+      if (ground[y * MAP_W + x] === 39) continue
+      decor.push({ x, y, tile: i % 3 === 0 ? 29 : 96 })
+    }
+  }
+}
+
+function markBlob(pond: Pond, ground: number[], solid: boolean[] | null, water: { x: number; y: number }[] | null, tile: number, block: boolean, skip: Set<string>): void {
+  const x0 = Math.max(0, Math.floor(pond.cx - pond.rx * 1.35))
+  const x1 = Math.min(MAP_W - 1, Math.ceil(pond.cx + pond.rx * 1.35))
+  const y0 = Math.max(0, Math.floor(pond.cy - pond.ry * 1.35))
+  const y1 = Math.min(MAP_H - 1, Math.ceil(pond.cy + pond.ry * 1.35))
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (skip.has(`${x},${y}`)) continue
+      if (solid && solid[y * MAP_W + x] && block) continue
+      if (!insidePond(pond, x + 0.5, y + 0.5)) continue
+      ground[y * MAP_W + x] = tile
+      if (block && solid) solid[y * MAP_W + x] = true
+      if (water) water.push({ x, y })
+    }
+  }
 }
 
 export function buildMap(): OverMap {
@@ -121,26 +247,54 @@ export function buildMap(): OverMap {
     }
   }
 
-  const dirt = (x: number, y: number) => {
-    if (!inside(x, y)) return
-    const r = hash(x, y, 7)
-    ground[at(x, y)] = r < 0.7 ? 39 : r < 0.85 ? 40 : r < 0.93 ? 41 : 42
-  }
-  const stone = (x: number, y: number) => {
-    if (inside(x, y)) ground[at(x, y)] = 43
-  }
-
-  // Plaza in the middle, spine path from the south, branches to the three stops.
-  for (let y = 11; y <= 13; y++) for (let x = 17; x <= 23; x++) stone(x, y)
-  for (let y = 14; y <= 25; y++) {
-    dirt(19, y)
-    dirt(20, y)
-  }
-  for (let x = 8; x <= 17; x++) dirt(x, 12)
-  for (let y = 9; y <= 12; y++) dirt(8, y)
-  for (let x = 23; x <= 31; x++) dirt(x, 12)
-  for (let y = 9; y <= 12; y++) dirt(31, y)
-  for (let y = 5; y <= 10; y++) dirt(20, y)
+  const roads: Road[] = [
+    {
+      kind: 'path',
+      half: 1.05,
+      salt: 1.2,
+      points: [
+        { x: 20.2, y: 26.2 },
+        { x: 18.6, y: 22.2 },
+        { x: 21.4, y: 18.2 },
+        { x: 19.1, y: 14.8 },
+        { x: 21.1, y: 12.2 },
+        { x: 19.3, y: 8.3 },
+        { x: 20.5, y: 5.2 },
+      ],
+    },
+    {
+      kind: 'path',
+      half: 0.92,
+      salt: 2.4,
+      points: [
+        { x: 20.4, y: 12.3 },
+        { x: 16.0, y: 11.5 },
+        { x: 12.2, y: 12.8 },
+        { x: 8.5, y: 11.1 },
+        { x: 8.3, y: 8.6 },
+      ],
+    },
+    {
+      kind: 'path',
+      half: 0.92,
+      salt: 3.3,
+      points: [
+        { x: 20.6, y: 12.5 },
+        { x: 24.6, y: 13.2 },
+        { x: 28.2, y: 11.6 },
+        { x: 31.3, y: 12.7 },
+        { x: 30.7, y: 9.3 },
+      ],
+    },
+  ]
+  const clearings: Pond[] = [
+    { cx: 20.2, cy: 12.4, rx: 3.35, ry: 1.8, salt: 0.6 },
+    { cx: 20.1, cy: 5.3, rx: 1.7, ry: 1.2, salt: 1.5 },
+  ]
+  const ponds: Pond[] = [{ cx: 5.8, cy: 24.05, rx: 2.25, ry: 1.5, salt: 0.85 }]
+  const keepOpen = new Set<string>([...ALPHABET_CELLS.map((cell) => `${cell.x},${cell.y}`), `${VILLAGE_GATE.x},${VILLAGE_GATE.y}`])
+  markRoads(roads, ground)
+  for (const clearing of clearings) markBlob(clearing, ground, null, null, 43, false, keepOpen)
 
   // Border bushes, two thick, with a few gaps of pines for variety.
   const blocked = (x: number, y: number) => {
@@ -190,18 +344,27 @@ export function buildMap(): OverMap {
   blocked(20, 3)
   decor.push({ x: 20, y: 3, tile: 95 })
 
+  for (const pond of ponds) markBlob(pond, ground, solid, water, 0, true, keepOpen)
+  shoreLife(ponds, decor, solid, ground, keepOpen)
+
   for (let y = 3; y < MAP_H - 3; y++) {
     for (let x = 3; x < MAP_W - 3; x++) {
       if (reserved.has(`${x},${y}`) || solid[at(x, y)]) continue
+      const gnd = ground[at(x, y)]
+      if (gnd === 39 || gnd === 43) continue
       const r = hash(x, y, 3)
-      if (r < 0.07) {
-        trees.push({ x, y, kind: hash(x, y, 4) < 0.4 ? 'autumn' : 'pine' })
+      if (r < 0.055) {
+        trees.push({ x, y, kind: hash(x, y, 4) < 0.4 ? 'autumn' : 'pine', scale: 0.76 + hash(x, y, 9) * 0.62 })
         blocked(x, y)
-      } else if (r < 0.09) {
+      } else if (r < 0.078) {
         bushes.push({ x, y })
         blocked(x, y)
-      } else if (r < 0.14) {
-        decor.push({ x, y, tile: hash(x, y, 5) < 0.5 ? 2 : 29 })
+      } else if (r < 0.12) {
+        decor.push({ x, y, tile: 2 })
+      } else if (r < 0.15) {
+        decor.push({ x, y, tile: 29 })
+      } else if (r < 0.17) {
+        bushes.push({ x, y })
       }
     }
   }
@@ -209,19 +372,15 @@ export function buildMap(): OverMap {
   // Sparks are gone. Level 1 is the alphabet, placed after the map is built.
   const coins: Coin[] = []
 
-  // A small pond. Tiny Town has no water tiles, so these cells are painted in the renderer.
-  for (let y = 23; y <= 25; y++) {
-    for (let x = 4; x <= 6; x++) {
-      water.push({ x, y })
-      blocked(x, y)
-    }
-  }
   const clear = (x: number, y: number) => {
+    if (!inside(x, y)) return
     solid[at(x, y)] = false
     for (let i = trees.length - 1; i >= 0; i--) if (trees[i].x === x && trees[i].y === y) trees.splice(i, 1)
     for (let i = bushes.length - 1; i >= 0; i--) if (bushes[i].x === x && bushes[i].y === y) bushes.splice(i, 1)
+    for (let i = water.length - 1; i >= 0; i--) if (water[i].x === x && water[i].y === y) water.splice(i, 1)
   }
   clear(12, 18)
+  clear(VILLAGE_GATE.x, VILLAGE_GATE.y)
   for (const cell of ALPHABET_CELLS) clear(cell.x, cell.y)
   for (const cell of HUNT_CELLS) {
     clear(cell.x, cell.y)
@@ -233,6 +392,19 @@ export function buildMap(): OverMap {
     if (solid[at(x, y)]) continue
     blocked(x, y)
     signs.push({ x, y })
+  }
+  for (const [x, y, tile] of [
+    [16, 21, 2],
+    [13, 16, 2],
+    [27, 14, 2],
+    [18, 17, 2],
+    [11, 15, 29],
+    [24, 18, 29],
+    [15, 19, 2],
+  ] as const) {
+    if (!inside(x, y) || solid[at(x, y)] || keepOpen.has(`${x},${y}`)) continue
+    if (ground[at(x, y)] === 39 || ground[at(x, y)] === 43) continue
+    decor.push({ x, y, tile })
   }
 
   return {
@@ -250,6 +422,9 @@ export function buildMap(): OverMap {
     decor,
     water,
     signs,
+    roads,
+    ponds,
+    clearings,
   }
 }
 
@@ -271,32 +446,26 @@ export function buildGrove(): OverMap {
       }
     }
   }
-  const path = (x: number, y: number) => {
-    if (x < 2 || y < 2 || x >= MAP_W - 2 || y >= MAP_H - 2) return
-    ground[at(x, y)] = 39
-    solid[at(x, y)] = false
-  }
-  for (let x = 6; x <= 34; x++) {
-    path(x, 8)
-    path(x, 20)
-  }
-  for (let y = 8; y <= 22; y++) {
-    path(8, y)
-    path(32, y)
-    path(20, y)
-  }
-  for (let x = 14; x <= 26; x++) path(x, 14)
-  for (let y = 12; y <= 16; y++) {
-    path(14, y)
-    path(26, y)
-  }
-  for (let y = 10; y <= 12; y++) {
-    for (let x = 10; x <= 13; x++) {
-      water.push({ x, y })
-      solid[at(x, y)] = true
-      ground[at(x, y)] = 0
-    }
-  }
+  const roads: Road[] = [
+    { kind: 'path', half: 0.9, salt: 1.1, points: [{ x: 8.2, y: 8.5 }, { x: 16, y: 7.4 }, { x: 24, y: 8.6 }, { x: 31.6, y: 8.1 }] },
+    { kind: 'path', half: 0.9, salt: 1.7, points: [{ x: 31.7, y: 8.2 }, { x: 32.7, y: 14.2 }, { x: 31.4, y: 20.3 }] },
+    { kind: 'path', half: 0.9, salt: 2.2, points: [{ x: 31.5, y: 20.4 }, { x: 22, y: 21.2 }, { x: 14, y: 20.1 }, { x: 8.2, y: 20.5 }] },
+    { kind: 'path', half: 0.9, salt: 2.8, points: [{ x: 8.2, y: 20.3 }, { x: 7.3, y: 14 }, { x: 8.4, y: 8.5 }] },
+    { kind: 'path', half: 0.84, salt: 3.4, points: [{ x: 20.2, y: 8.1 }, { x: 19.4, y: 13.5 }, { x: 20.7, y: 18.2 }, { x: 20.1, y: 23.3 }] },
+    { kind: 'path', half: 0.8, salt: 4.1, points: [{ x: 14.1, y: 14.4 }, { x: 20, y: 13.4 }, { x: 26.3, y: 14.7 }] },
+    { kind: 'path', half: 0.72, salt: 4.6, points: [{ x: 14.2, y: 12 }, { x: 14.6, y: 14.2 }, { x: 13.6, y: 16.5 }] },
+    { kind: 'path', half: 0.72, salt: 5.1, points: [{ x: 26.2, y: 12.1 }, { x: 25.5, y: 14.3 }, { x: 26.5, y: 16.4 }] },
+  ]
+  const clearings: Pond[] = [{ cx: 20, cy: 5.7, rx: 2.3, ry: 1.4, salt: 0.7 }]
+  const ponds: Pond[] = [
+    { cx: 11.4, cy: 11.15, rx: 2.05, ry: 1.38, salt: 1.15 },
+    { cx: 16.35, cy: 16.55, rx: 1.85, ry: 1.28, salt: 2.25 },
+  ]
+  const keepOpen = new Set<string>(GROVE_CELLS.map((cell) => `${cell.x},${cell.y}`))
+  markRoads(roads, ground)
+  for (const clearing of clearings) markBlob(clearing, ground, null, null, 43, false, keepOpen)
+  for (const pond of ponds) markBlob(pond, ground, solid, water, 0, true, keepOpen)
+  shoreLife(ponds, decor, solid, ground, keepOpen)
   for (let y = 3; y <= MAP_H - 4; y++) {
     for (let x = 3; x <= MAP_W - 4; x++) {
       const edge = x === 3 || y === 3 || x === MAP_W - 4 || y === MAP_H - 4
@@ -305,38 +474,50 @@ export function buildGrove(): OverMap {
         solid[at(x, y)] = true
         continue
       }
-      if (y < 4 || y > 24 || solid[at(x, y)] || ground[at(x, y)] === 39) continue
+      if (y < 4 || y > 24 || solid[at(x, y)] || ground[at(x, y)] === 39 || ground[at(x, y)] === 43) continue
       const r = hash(x, y, 11)
-      if (r < 0.07) {
-        trees.push({ x, y, kind: hash(x, y, 12) < 0.55 ? 'autumn' : 'pine' })
+      if (r < 0.06) {
+        trees.push({ x, y, kind: hash(x, y, 12) < 0.55 ? 'autumn' : 'pine', scale: 0.74 + hash(x, y, 14) * 0.68 })
         solid[at(x, y)] = true
-      } else if (r < 0.11) {
-        decor.push({ x, y, tile: hash(x, y, 13) < 0.5 ? 2 : 29 })
+      } else if (r < 0.1) {
+        decor.push({ x, y, tile: 2 })
+      } else if (r < 0.13) {
+        decor.push({ x, y, tile: 29 })
+      } else if (r < 0.15) {
+        bushes.push({ x, y })
       }
-    }
-  }
-  for (let y = 15; y <= 17; y++) {
-    for (let x = 15; x <= 18; x++) {
-      if (ground[at(x, y)] === 39) continue
-      water.push({ x, y })
-      solid[at(x, y)] = true
     }
   }
   for (const cell of GROVE_CELLS) {
     solid[at(cell.x, cell.y)] = false
     ground[at(cell.x, cell.y)] = 39
     for (let i = trees.length - 1; i >= 0; i--) if (trees[i].x === cell.x && trees[i].y === cell.y) trees.splice(i, 1)
+    for (let i = water.length - 1; i >= 0; i--) if (water[i].x === cell.x && water[i].y === cell.y) water.splice(i, 1)
   }
-  // Meadow clearing at the north of the center path.
-  for (let y = 4; y <= 7; y++) for (let x = 18; x <= 22; x++) {
-    solid[at(x, y)] = false
-    ground[at(x, y)] = 43
-    for (let i = trees.length - 1; i >= 0; i--) if (trees[i].x === x && trees[i].y === y) trees.splice(i, 1)
+  for (let y = 4; y <= 7; y++) {
+    for (let x = 17; x <= 23; x++) {
+      if (!insidePond(clearings[0], x + 0.5, y + 0.5) && !(x >= 18 && x <= 22 && y >= 4 && y <= 7)) continue
+      solid[at(x, y)] = false
+      if (ground[at(x, y)] !== 39) ground[at(x, y)] = 43
+      for (let i = trees.length - 1; i >= 0; i--) if (trees[i].x === x && trees[i].y === y) trees.splice(i, 1)
+    }
   }
   decor.push({ x: 20, y: 4, tile: 95 })
   signs.push({ x: 17, y: 6 })
   solid[at(17, 6)] = true
   for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) solid[at(4 + dx, 4 + dy)] = true
+  for (const [x, y, tile] of [
+    [22, 18, 2],
+    [18, 10, 2],
+    [27, 13, 2],
+    [15, 18, 29],
+    [23, 10, 29],
+    [12, 15, 2],
+  ] as const) {
+    if (solid[at(x, y)] || keepOpen.has(`${x},${y}`)) continue
+    if (ground[at(x, y)] === 39 || ground[at(x, y)] === 43) continue
+    decor.push({ x, y, tile })
+  }
 
   return {
     w: MAP_W,
@@ -353,6 +534,9 @@ export function buildGrove(): OverMap {
     decor,
     water,
     signs,
+    roads,
+    ponds,
+    clearings,
   }
 }
 

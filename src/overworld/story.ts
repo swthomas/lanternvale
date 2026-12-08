@@ -14,6 +14,7 @@ export type StoryArt = {
   water: HTMLCanvasElement
   flower: HTMLCanvasElement
   rock: HTMLCanvasElement
+  reed: HTMLCanvasElement
   fence: HTMLCanvasElement
   bush: HTMLCanvasElement
   pine: HTMLCanvasElement
@@ -214,29 +215,56 @@ export function buildStory(tile: number, theme: StoryTheme = 'village'): StoryAr
       g.stroke()
       featherEdges(g, w, h)
     }),
-    flower: makeCanvas(t, t, (g, w, h) => {
-      g.fillStyle = '#6aaa58'
-      g.fillRect(w * 0.46, h * 0.45, w * 0.08, h * 0.4)
-      for (const [dx, dy, color] of [
-        [0.5, 0.32, '#f2d06a'],
-        [0.32, 0.42, '#f4a0b0'],
-        [0.68, 0.42, '#f4a0b0'],
-        [0.5, 0.5, '#fff6d8'],
-      ] as const) {
-        g.fillStyle = color
-        g.beginPath()
-        g.arc(w * dx, h * dy, w * 0.12, 0, Math.PI * 2)
-        g.fill()
+    flower: makeCanvas(t * 1.45, t, (g, w, h) => {
+      const bloom = (dx: number, dy: number, color: string, r: number) => {
+        g.fillStyle = '#5e9a48'
+        g.fillRect(w * dx - w * 0.015, h * (dy + 0.08), w * 0.03, h * 0.28)
+        for (const [ox, oy, petal] of [
+          [0, -0.08, color],
+          [-0.08, 0.02, '#f4a0b0'],
+          [0.08, 0.02, '#f2d06a'],
+          [0, 0.06, '#fff6d8'],
+        ] as const) {
+          g.fillStyle = petal
+          g.beginPath()
+          g.arc(w * (dx + ox), h * (dy + oy), w * r, 0, Math.PI * 2)
+          g.fill()
+        }
       }
+      bloom(0.28, 0.42, '#f2b6c4', 0.07)
+      bloom(0.55, 0.3, '#f2d06a', 0.08)
+      bloom(0.78, 0.48, '#f7c1d0', 0.065)
     }),
     rock: makeCanvas(t, t, (g, w, h) => {
       g.fillStyle = '#b7b1a6'
       g.beginPath()
-      g.ellipse(w * 0.5, h * 0.58, w * 0.32, h * 0.22, 0, 0, Math.PI * 2)
+      g.ellipse(w * 0.46, h * 0.6, w * 0.28, h * 0.18, -0.2, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#9a948a'
+      g.beginPath()
+      g.ellipse(w * 0.68, h * 0.66, w * 0.16, h * 0.11, 0.4, 0, Math.PI * 2)
       g.fill()
       g.fillStyle = '#d5d0c6'
       g.beginPath()
-      g.ellipse(w * 0.42, h * 0.5, w * 0.12, h * 0.08, 0, 0, Math.PI * 2)
+      g.ellipse(w * 0.4, h * 0.52, w * 0.1, h * 0.06, 0, 0, Math.PI * 2)
+      g.fill()
+    }),
+    reed: makeCanvas(t * 0.7, t * 1.15, (g, w, h) => {
+      g.strokeStyle = '#2f7a45'
+      g.lineWidth = Math.max(2, t * 0.055)
+      g.lineCap = 'round'
+      g.beginPath()
+      g.moveTo(w * 0.35, h * 0.96)
+      g.quadraticCurveTo(w * 0.15, h * 0.45, w * 0.42, h * 0.06)
+      g.moveTo(w * 0.55, h * 0.96)
+      g.quadraticCurveTo(w * 0.78, h * 0.5, w * 0.52, h * 0.14)
+      g.moveTo(w * 0.48, h * 0.96)
+      g.quadraticCurveTo(w * 0.4, h * 0.4, w * 0.62, h * 0.2)
+      g.stroke()
+      g.fillStyle = '#6aaa58'
+      g.beginPath()
+      g.ellipse(w * 0.42, h * 0.1, w * 0.12, h * 0.05, -0.6, 0, Math.PI * 2)
+      g.ellipse(w * 0.64, h * 0.22, w * 0.12, h * 0.05, 0.5, 0, Math.PI * 2)
       g.fill()
     }),
     fence: makeCanvas(t, t, (g, w, h) => {

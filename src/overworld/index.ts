@@ -5,7 +5,8 @@ import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
-import { buildStory, groundKind, type StoryArt, type StoryTheme, type StoryWho } from './story'
+import { paintOrganicGround } from './organic'
+import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
 import { Sfx } from './sfx'
@@ -1007,13 +1008,11 @@ export class Overworld {
 
   /** Ground only. Tall things stay out of this picture so the hero can walk behind them. */
   private ensureWorld(): HTMLCanvasElement {
-    const stamp = `${this.tilePx}|${this.theme}|${this.level}|${this.map.water.length}`
+    const stamp = `${this.tilePx}|${this.theme}|${this.level}|${this.map.water.length}|${this.map.roads.length}`
     if (this.worldLayer && this.worldStamp === stamp) return this.worldLayer
     this.worldStamp = stamp
-    const art = this.stamps()
     const tp = this.tilePx
     const pad = this.worldPad
-    const bleed = Math.max(2, Math.round(tp * 0.16))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(2, (this.map.w + pad * 2) * tp)
     canvas.height = Math.max(2, (this.map.h + pad * 2) * tp)
@@ -1023,21 +1022,7 @@ export class Overworld {
       return canvas
     }
     g.imageSmoothingEnabled = true
-    const X = (x: number) => (x + pad) * tp
-    const Y = (y: number) => (y + pad) * tp
-    g.fillStyle = this.theme === 'grove' ? '#7eb86a' : '#8ec97a'
-    g.fillRect(0, 0, canvas.width, canvas.height)
-    const stampTile = (picture: HTMLCanvasElement, x: number, y: number) => {
-      g.drawImage(picture, X(x) - bleed, Y(y) - bleed, tp + bleed * 2, tp + bleed * 2)
-    }
-    for (let y = 0; y < this.map.h; y++) {
-      for (let x = 0; x < this.map.w; x++) {
-        const kind = groundKind(this.map.ground[y * this.map.w + x])
-        const picture = kind === 'stone' ? art.stone : kind === 'path' ? art.path : kind === 'grassB' ? art.grassB : art.grass
-        stampTile(picture, x, y)
-      }
-    }
-    for (const cell of this.map.water) stampTile(art.water, cell.x, cell.y)
+    paintOrganicGround(g, this.map, tp, pad, this.theme)
     this.worldLayer = canvas
     return canvas
   }
@@ -1077,6 +1062,7 @@ export class Overworld {
     const x1 = Math.min(this.map.w - 1, Math.ceil(this.cam.x + this.devW / tp / 2) + 1)
     const y0 = Math.max(0, Math.floor(this.cam.y - this.devH / tp / 2) - 1)
     const y1 = Math.min(this.map.h - 1, Math.ceil(this.cam.y + this.devH / tp / 2) + 2)
+    this.drawShimmer(x0, x1, y0, y1)
     this.drawPads()
 
     // Upright things sorted by their base so the hero walks behind and in front of them.
@@ -1085,23 +1071,33 @@ export class Overworld {
     const inView = (x: number, y: number, pad = 3) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad
     for (const bush of this.map.bushes) {
       if (!inView(bush.x, bush.y)) continue
-      items.push({ y: bush.y + 0.8, draw: () => g.drawImage(art.bush, this.screenX(bush.x), this.screenY(bush.y), tp, tp * 0.8) })
+      const s = 0.82 + ((bush.x * 17 + bush.y * 9) % 5) * 0.08
+      items.push({
+        y: bush.y + 0.8,
+        draw: () => g.drawImage(art.bush, this.screenX(bush.x), this.screenY(bush.y) - tp * (s - 1) * 0.2, tp * s, tp * 0.8 * s),
+      })
     }
     for (const tree of this.map.trees) {
-      if (!inView(tree.x, tree.y)) continue
+      if (!inView(tree.x, tree.y, 4)) continue
       const picture = tree.kind === 'pine' ? art.pine : art.autumn
+      const s = tree.scale
+      const w = tp * 1.3 * s
+      const h = tp * 2.1 * s
       items.push({
         y: tree.y + 1,
-        draw: () => g.drawImage(picture, this.screenX(tree.x) - tp * 0.15, this.screenY(tree.y) - tp * 1.15, tp * 1.3, tp * 2.1),
+        draw: () => g.drawImage(picture, this.screenX(tree.x + 0.5) - w / 2, this.screenY(tree.y) + tp * 0.95 - h, w, h),
       })
     }
     for (const decor of this.map.decor) {
       if (!inView(decor.x, decor.y)) continue
-      const picture = decor.tile === 81 ? art.fence : decor.tile === 95 ? art.post : art.flower
-      const tall = decor.tile === 95
+      const tile = decor.tile
+      const picture = tile === 81 ? art.fence : tile === 95 ? art.post : tile === 29 ? art.rock : tile === 96 ? art.reed : art.flower
+      const dw = tile === 2 ? tp * 1.35 : tile === 96 ? tp * 0.7 : tile === 29 ? tp * 0.85 : tp
+      const dh = tile === 95 ? tp * 1.3 : tile === 96 ? tp * 1.15 : tile === 29 ? tp * 0.7 : tile === 2 ? tp * 0.95 : tp
+      const lift = tile === 95 ? tp * 0.3 : tile === 96 ? tp * 0.35 : 0
       items.push({
-        y: decor.y + (decor.tile === 81 ? 0.7 : 0.9),
-        draw: () => g.drawImage(picture, this.screenX(decor.x), this.screenY(decor.y) - (tall ? tp * 0.3 : 0), tp, tall ? tp * 1.3 : tp),
+        y: decor.y + (tile === 81 ? 0.7 : tile === 29 ? 0.55 : tile === 96 ? 0.9 : 0.9),
+        draw: () => g.drawImage(picture, this.screenX(decor.x + 0.5) - dw / 2, this.screenY(decor.y) - lift, dw, dh),
       })
     }
     for (const house of this.map.houses) {
@@ -1212,6 +1208,32 @@ export class Overworld {
     const round = this.round
     if (this.mode === 'throws' && round) round.draw(g, this.devW, this.devH)
     if (this.shake > 0) g.restore()
+  }
+
+  /** A few moving highlights on the water. The shore itself stays in the cached ground. */
+  private drawShimmer(x0: number, x1: number, y0: number, y1: number): void {
+    const g = this.g
+    const tp = this.tilePx
+    g.save()
+    g.lineCap = 'round'
+    g.strokeStyle = 'rgba(255,255,255,0.85)'
+    g.lineWidth = Math.max(1.25, tp * 0.035)
+    let drawn = 0
+    for (const cell of this.map.water) {
+      if (((cell.x * 3 + cell.y * 5) & 3) !== 0) continue
+      if (cell.x < x0 - 1 || cell.x > x1 + 1 || cell.y < y0 - 1 || cell.y > y1 + 1) continue
+      const phase = this.t * 1.5 + cell.x * 0.7 + cell.y * 0.4
+      g.globalAlpha = 0.22 + 0.18 * Math.sin(phase)
+      const x = this.screenX(cell.x + 0.22)
+      const y = this.screenY(cell.y + 0.48) + Math.sin(phase) * tp * 0.05
+      g.beginPath()
+      g.moveTo(x, y)
+      g.quadraticCurveTo(x + tp * 0.26, y - tp * 0.1, x + tp * 0.52, y + Math.sin(phase + 1) * tp * 0.02)
+      g.stroke()
+      drawn += 1
+      if (drawn >= 14) break
+    }
+    g.restore()
   }
 
   private drawPads(): void {
