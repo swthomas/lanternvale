@@ -20,6 +20,8 @@ export type RewardSetup = {
   speak: (letter: string, intro: boolean) => void
   hit?: () => void
   miss?: () => void
+  /** A wrong ball on the court. Not a missed shot. */
+  wrongPick?: (wanted: string) => void
 }
 
 export type CourtInput = {
@@ -39,4 +41,6 @@ export interface RewardRound extends CourtInput {
   draw(g: CanvasRenderingContext2D, w: number, h: number): void
   finished(): boolean
   score(): number
+  /** What the end card divides by. */
+  goal(): number
 }

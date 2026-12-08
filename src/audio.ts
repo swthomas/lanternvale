@@ -84,6 +84,9 @@ export class Voice {
     this.unlocked = true
     this.token += 1
     this.queue = files.slice()
+    this.el.onended = null
+    this.el.onerror = null
+    this.el.pause()
     this.playHead(this.token)
   }
 

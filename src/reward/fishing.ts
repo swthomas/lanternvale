@@ -1,4 +1,4 @@
-import { DEMO_SECONDS, ROUND_SECONDS, drawHand, freshTrio, handAt, hitBubble, paintLetter, type Bubble } from './letter-play.ts'
+import { DEMO_SECONDS, GAME_GOAL, ROUND_SECONDS, drawHand, freshTrio, handAt, hitBubble, paintLetter, type Bubble } from './letter-play.ts'
 import type { RewardPoint, RewardRound, RewardSetup } from './types.ts'
 
 /**
@@ -123,5 +123,6 @@ export function createFishing(setup: RewardSetup): RewardRound {
     },
     finished: () => over,
     score: () => points,
+    goal: () => GAME_GOAL.fishing,
   }
 }

@@ -1,6 +1,6 @@
 import { drawGlyph } from '../glyphs.ts'
 import { aimAt, fly, judgeHoop, launch, previewArc, type HoopMark, type ShotCall } from './hoops.ts'
-import { drawHand, freshTrio } from './letter-play.ts'
+import { drawHand, freshTrio, GAME_GOAL } from './letter-play.ts'
 import type { RewardPoint, RewardRound, RewardSetup } from './types.ts'
 
 type BallSpot = { letter: string; fx: number; fy: number; vx: number; vy: number; held: boolean }
@@ -34,6 +34,7 @@ export function createThrows(setup: RewardSetup): RewardRound {
   let popLife = 0
   let demo = setup.demo ? 2.6 : 0
   let intro = true
+  let pickCool = 0
 
   const hoops = (): { upper: HoopMark; lower: HoopMark } => ({
     upper: { id: 'upper', x: width * 0.3, y: height * 0.2, half: Math.min(width, height) * 0.045 },
@@ -113,9 +114,11 @@ export function createThrows(setup: RewardSetup): RewardRound {
             angle = aimAt(player, wantedHoop())
             return
           }
-          ball.vx = Math.sign(bx - player.x || 1) * 0.45
-          ball.vy = -0.25
-          setup.miss?.()
+          if (pickCool > 0) continue
+          pickCool = 1
+          ball.vx = Math.sign(bx - player.x || 1) * 0.55
+          ball.vy = -0.3
+          setup.wrongPick?.(face())
         }
       } else if (phase === 'aim' && (ix !== 0 || iy !== 0)) {
         angle += ix * dt * 1.4
@@ -157,6 +160,7 @@ export function createThrows(setup: RewardSetup): RewardRound {
       if (over) return
       t += dt
       if (demo > 0) demo = Math.max(0, demo - dt)
+      if (pickCool > 0) pickCool = Math.max(0, pickCool - dt)
       if (popLife > 0) popLife = Math.max(0, popLife - dt)
       for (const ball of balls) {
         ball.fx += ball.vx * dt
@@ -230,7 +234,7 @@ export function createThrows(setup: RewardSetup): RewardRound {
       drawGlyph(g, face(), w / 2, 54, 40)
       for (let i = 0; i < SHOTS; i++) {
         g.beginPath()
-        g.arc(w / 2 - 28 + i * 28, 102, 8, 0, Math.PI * 2)
+        g.arc(w - 36, 28 + i * 26, 8, 0, Math.PI * 2)
         g.fillStyle = i < used ? (i < makes ? '#3e6b4f' : '#c4b8a4') : '#fffaf0'
         g.fill()
         g.strokeStyle = '#24312b'
@@ -253,7 +257,7 @@ export function createThrows(setup: RewardSetup): RewardRound {
       g.beginPath()
       g.arc(player.x, player.y, 22, 0, Math.PI * 2)
       g.fill()
-      if (held) {
+      if (held && phase === 'aim') {
         g.fillStyle = '#e07a3d'
         g.beginPath()
         g.arc(player.x, player.y - 36, 18, 0, Math.PI * 2)
@@ -302,5 +306,6 @@ export function createThrows(setup: RewardSetup): RewardRound {
     },
     finished: () => over,
     score: () => makes,
+    goal: () => GAME_GOAL.throws,
   }
 }

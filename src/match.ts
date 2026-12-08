@@ -63,6 +63,11 @@ export function shotsBanked(correct: number): number {
   return Math.floor(n / MATCHES_FOR_SHOTS) * SHOTS_EARNED
 }
 
+/** An open match screen must not be rebuilt. `hidden === false` means it is showing. */
+export function shouldOpenMatch(hidden: unknown): boolean {
+  return hidden !== false
+}
+
 export function noteMatchCorrect(correctBefore: number): { correct: number; shotsGained: number } {
   const before = Math.max(0, Math.floor(correctBefore))
   const correct = before + 1

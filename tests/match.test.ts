@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { makeMatch, matchOk, noteMatchCorrect, shotsBanked } from '../src/match.ts'
+import { makeMatch, matchOk, noteMatchCorrect, shotsBanked, shouldOpenMatch } from '../src/match.ts'
 import { mulberry32 } from '../src/content.ts'
+
+test('an open match screen is not rebuilt while it is showing', () => {
+  assert.equal(shouldOpenMatch(false), false)
+  assert.equal(shouldOpenMatch(true), true)
+  assert.equal(shouldOpenMatch(undefined), true)
+})
 
 test('five correct matches earn three basketball shots', () => {
   assert.equal(shotsBanked(0), 0)

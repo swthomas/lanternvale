@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bounceVector, coinsToShow, guideCoins, loseCoins } from '../src/guide.ts'
+import { bounceVector, coinsToShow, guideCoins, knockDistance, loseCoins } from '../src/guide.ts'
 import { buildMap, isSolidCell } from '../src/overworld/map.ts'
 import { findPath } from '../src/overworld/physics.ts'
 
@@ -50,4 +50,6 @@ test('a wrong letter spends coins and never drops below zero', () => {
   const push = bounceVector(5, 5, 6, 5)
   assert.ok(push.vx < 0)
   assert.ok(Math.abs(push.vy) < 0.01)
+  const slide = knockDistance()
+  assert.ok(slide > 0.9 && slide < 1.15, `knockback is about one tile, was ${slide}`)
 })

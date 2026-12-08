@@ -30,8 +30,16 @@ export function loseCoins(have: number, ask = COINS_LOST): { have: number; lost:
   return { have: safe - lost, lost }
 }
 
-/** A short push away from the letter. Gentle: one hop, not a launch. */
-export function bounceVector(px: number, py: number, lx: number, ly: number, speed = 4.2): { vx: number; vy: number } {
+/** Ease-out slide. Average speed is half of KNOCK_SPEED, so the hero moves about one tile. */
+export const KNOCK_TIME = 0.22
+export const KNOCK_SPEED = 9.1
+
+export function knockDistance(speed = KNOCK_SPEED, time = KNOCK_TIME): number {
+  return (speed * time) / 2
+}
+
+/** A short push away from the letter. The vector is a direction when speed is 1. */
+export function bounceVector(px: number, py: number, lx: number, ly: number, speed = 1): { vx: number; vy: number } {
   let dx = px - lx
   let dy = py - ly
   const len = Math.hypot(dx, dy)

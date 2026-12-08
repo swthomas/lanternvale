@@ -37,7 +37,8 @@ import {
   type SessionMinutes,
 } from './mastery'
 import { knownLetters } from './alphabet'
-import { makeMatch, matchOk, noteMatchCorrect, type MatchItem } from './match'
+import { endLine } from './reward/letter-play'
+import { makeMatch, matchOk, noteMatchCorrect, shouldOpenMatch, type MatchItem } from './match'
 import { Overworld, type Hero } from './overworld'
 import type { SpotId } from './overworld/map'
 import type { RewardId } from './reward/registry'
@@ -419,6 +420,7 @@ function paintAlphabet(): void {
   if (!box || !badge || !strip) return
   const roaming = phase === 'explore' && overworld?.debug().mode === 'roam'
   box.hidden = !roaming
+  if (!roaming) return
   const found = overworld?.alphabetFound() ?? save.world.alphabet
   const letter = overworld?.targetLetter() ?? ''
   badge.textContent = letter || '★'
@@ -504,9 +506,12 @@ function syncWorld(): void {
 function openSpot(id: SpotId): void {
   if (phase !== 'explore' || !overworld) return
   if (id === 'reward') {
+    if (!shouldOpenMatch(document.getElementById('match')?.hidden)) return
     showMatch()
+    overworld.stepOff('reward')
     return
   }
+  overworld.stepOff(id)
   if (id === 'hunt') {
     beginHunt()
     return
@@ -545,7 +550,7 @@ function beginNamedReward(id: RewardId): void {
     const makes = game.lastScore
     syncWorld()
     paintAlphabet()
-    spoken(`${makes} of 3`)
+    spoken(endLine(makes, game.lastGoal))
     if (stopPending) finishStop()
   }
 }
@@ -795,6 +800,7 @@ function bindChrome(): void {
   document.getElementById('match-later')?.addEventListener('click', () => {
     const screen = document.getElementById('match')
     if (screen) screen.hidden = true
+    overworld?.stepOff('reward')
   })
   document.getElementById('match-shown')?.addEventListener('click', () => {
     if (!matchItem) return
@@ -899,6 +905,11 @@ async function main(): Promise<void> {
     overworld.onAlmost = () => {
       spoken('Almost!')
       voices().play(['say-almost.mp3'])
+    }
+    overworld.onWrongPick = (wanted) => {
+      const little = wanted !== wanted.toUpperCase()
+      spoken(`That's not it. Find ${little ? 'little' : 'capital'} ${wanted}.`)
+      say(['say-not-it.mp3', little ? 'say-little.mp3' : 'say-capital.mp3', letterFile(wanted)], () => undefined)
     }
     overworld.onPurse = () => {
       paintAlphabet()

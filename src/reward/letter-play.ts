@@ -5,6 +5,13 @@ import type { RewardPoint, RewardSetup } from './types.ts'
 export const ROUND_SECONDS = 48
 export const DEMO_SECONDS = 2.8
 
+/** How many successes the end card is out of. Basketball is 3 shots. The others play to 4. */
+export const GAME_GOAL = { throws: 3, targets: 4, fishing: 4 } as const
+
+export function endLine(score: number, goal: number): string {
+  return `${score} of ${goal}`
+}
+
 export type Bubble = { letter: string; x: number; y: number; r: number; wobble: number }
 
 export function freshTrio(setup: RewardSetup): { target: string; options: string[] } {

@@ -1,5 +1,5 @@
 import { letterOf, letterUnderfoot, meadowOpen, MEADOW_AT, newAlpha, tickAlpha, touchAlpha, knownLetters, type Alpha } from '../alphabet.ts'
-import { bounceVector, coinsToShow, guideCoins, loseCoins } from '../guide.ts'
+import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoins } from '../guide.ts'
 import { drawGlyph } from '../glyphs'
 import type { WorldSave } from '../mastery'
 import { buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, type OverMap, type SpotId } from './map'
@@ -73,6 +73,7 @@ export class Overworld {
   onSpeak: ((letter: string, intro: boolean, game: RewardId) => void) | null = null
   onPurse: (() => void) | null = null
   onAlmost: (() => void) | null = null
+  onWrongPick: ((wanted: string) => void) | null = null
   foundCoins: string[] = []
   stickers: string[] = []
   rewardsClaimed = 0
@@ -80,6 +81,7 @@ export class Overworld {
   matchCorrect = 0
   shotsLeft = 0
   lastScore = 0
+  lastGoal = 3
   demos: string[] = []
 
   private readonly canvas: HTMLCanvasElement
@@ -124,6 +126,9 @@ export class Overworld {
   private guideLetter = ''
   private guideAnchor = { x: 0, y: 0 }
   private shake = 0
+  private knockT = 0
+  private knockX = 0
+  private knockY = 0
   private lostBits: { x: number; y: number; vx: number; vy: number; life: number }[] = []
 
   private constructor(canvas: HTMLCanvasElement) {
@@ -423,6 +428,7 @@ export class Overworld {
         this.sfx.bump()
         if (game === 'throws') this.onAlmost?.()
       },
+      wrongPick: (wanted) => this.onWrongPick?.(wanted),
     })
   }
 
@@ -451,6 +457,7 @@ export class Overworld {
     if (this.mode !== 'throws') return
     const id = this.round?.id
     this.lastScore = this.round?.score() ?? 0
+    this.lastGoal = this.round?.goal() ?? 3
     if (id && !this.stickers.includes(id)) this.stickers.push(id)
     if (id === 'throws') this.shotsLeft = 0
     this.rewardsClaimed += 1
@@ -568,8 +575,15 @@ export class Overworld {
     })
   }
 
+  /** Stay quiet on this spot until the hero steps off it. */
+  stepOff(id: SpotId): void {
+    this.cool = id
+    this.dw = { id: null, t: 0 }
+  }
+
   private open(id: SpotId): void {
     if (id === 'reward' && this.rewardBlock > 0) return
+    this.stepOff(id)
     if (id === 'reward' && !this.meadowReady()) {
       const left = Math.max(0, MEADOW_AT - this.alpha.found)
       this.toast(left > 0 ? `Find ${left} more letters` : 'The meadow is quiet')
@@ -618,7 +632,19 @@ export class Overworld {
       }
     }
     const before = { x: this.body.x, y: this.body.y }
-    step(this.body, this.map, { x: ix, y: iy }, dt)
+    if (this.knockT > 0) {
+      const speed = KNOCK_SPEED * (this.knockT / KNOCK_TIME)
+      this.knockT = Math.max(0, this.knockT - dt)
+      const nx = this.body.x + this.knockX * speed * dt
+      const ny = this.body.y + this.knockY * speed * dt
+      if (!isSolidCell(this.map, Math.floor(nx), Math.floor(this.body.y))) this.body.x = nx
+      else this.knockT = 0
+      if (this.knockT > 0 && !isSolidCell(this.map, Math.floor(this.body.x), Math.floor(ny))) this.body.y = ny
+      else this.knockT = 0
+      this.body.vx = this.knockX * speed
+      this.body.vy = this.knockY * speed
+      this.path = []
+    } else step(this.body, this.map, { x: ix, y: iy }, dt)
     const wanted = Math.hypot(ix, iy) > 0.5
     const moved = Math.hypot(this.body.x - before.x, this.body.y - before.y)
     if (wanted && moved < 0.002 && !this.bumped) {
@@ -755,11 +781,11 @@ export class Overworld {
     this.alpha = outcome.state
     if (outcome.kind === 'wrong') {
       this.letterShake[cell.letter] = 0.45
-      const push = bounceVector(this.body.x, this.body.y, cell.x + 0.5, cell.y + 0.5)
-      this.body.vx = push.vx
-      this.body.vy = push.vy
-      this.body.x += push.vx * 0.07
-      this.body.y += push.vy * 0.07
+      const push = bounceVector(this.body.x, this.body.y, cell.x + 0.5, cell.y + 0.5, 1)
+      this.knockX = push.vx
+      this.knockY = push.vy
+      this.knockT = KNOCK_TIME
+      this.path = []
       const drop = loseCoins(this.purse)
       this.purse = drop.have
       for (let i = 0; i < drop.lost; i++) {
