@@ -13,6 +13,18 @@
     <canvas id="view" aria-hidden="true"></canvas>
     <canvas id="over" aria-hidden="true" hidden></canvas>
     <button id="round-exit" type="button" hidden>Done</button>
+    <section id="complete" class="screen" hidden>
+      <div class="card complete-card">
+        <p class="eyebrow">Lanternvale</p>
+        <h1>Level complete!</h1>
+        <canvas id="cheer" width="180" height="200"></canvas>
+        <p id="complete-stats" class="lead"></p>
+        <div class="choices">
+          <button id="complete-next" type="button">Next level</button>
+          <button id="complete-again" type="button">Play again</button>
+        </div>
+      </div>
+    </section>
     <section id="match" class="screen" hidden>
       <div class="card">
         <p class="eyebrow">Match</p>
@@ -86,6 +98,11 @@
         <p class="eyebrow">Grown-ups</p>
         <h1>Session</h1>
         <p class="lead">How long may they play? There is no timer on their screen.</p>
+        <p class="lead">Which level?</p>
+        <div class="choices">
+          <button id="level-1" type="button">Level 1</button>
+          <button id="level-2" type="button">Level 2</button>
+        </div>
         <div class="choices" id="minutes">
           <button type="button" data-minutes="5">5 minutes</button>
           <button type="button" data-minutes="10">10 minutes</button>

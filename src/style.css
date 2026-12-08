@@ -282,6 +282,24 @@ button:focus-visible {
   max-width: calc(100vw - 24px);
 }
 
+.complete-card canvas {
+  display: block;
+  margin: 8px auto 12px;
+}
+
+.confetti {
+  position: absolute;
+  width: 10px;
+  height: 14px;
+  border-radius: 3px;
+  animation: fall 1.4s ease-in forwards;
+}
+
+@keyframes fall {
+  from { transform: translateY(-20px); opacity: 1; }
+  to { transform: translateY(80px); opacity: 0; }
+}
+
 #alphabet[hidden],
 #heroes[hidden],
 #letter-strip[hidden],

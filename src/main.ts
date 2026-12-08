@@ -7,6 +7,7 @@ import {
   letterFile,
   needFile,
   soundFile,
+  findLetterFile,
   phonemeFile,
   thatsFile,
   thisIsFile,
@@ -38,6 +39,7 @@ import {
 } from './mastery'
 import { knownLetters } from './alphabet'
 import { endLine } from './reward/letter-play'
+import { buildStory } from './overworld/story'
 import { makeMatch, matchOk, noteMatchCorrect, shouldOpenMatch, type MatchItem } from './match'
 import { Overworld, type Hero } from './overworld'
 import type { SpotId } from './overworld/map'
@@ -54,6 +56,7 @@ const ROUND_LENGTH = 3
 const stopInRaw = params.get('stopIn')
 const stopInMs = testMode && stopInRaw ? Number(stopInRaw) : null
 const noCap = isCapDisabled(params.get('nocap'))
+const levelQuery = params.get('level')
 
 const view = document.querySelector<HTMLCanvasElement>('#view')
 const startScreen = mustGet('start')
@@ -397,16 +400,23 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   overworld?.show(returnTo)
   dpad.hidden = !showPad
   showHud(true)
-  const letter = overworld?.targetLetter()
-  spoken(letter ? `Find ${letter}.` : 'You found every letter.')
+  const letter = overworld?.level === 2 ? overworld.currentListen() : overworld?.targetLetter()
+  spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
   mark('')
   paintAlphabet()
   if (!greet) return
-  const files = letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello]
-  voices().play(files)
+  if (overworld?.level === 2 && letter) voices().play([findLetterFile(letter), soundFile(letter)])
+  else voices().play(letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello])
 }
 
 function speakTarget(): void {
+  if (overworld?.level === 2) {
+    const letter = overworld.currentListen()
+    if (!letter) return
+    spoken(`Find the letter ${letter}.`)
+    say([findLetterFile(letter), soundFile(letter)], () => undefined)
+    return
+  }
   const letter = overworld?.targetLetter()
   if (!letter) return
   spoken(letter)
@@ -421,6 +431,9 @@ function paintAlphabet(): void {
   const roaming = phase === 'explore' && overworld?.debug().mode === 'roam'
   box.hidden = !roaming
   if (!roaming) return
+  const listening = overworld?.level === 2
+  badge.hidden = listening
+  strip.hidden = listening
   const found = overworld?.alphabetFound() ?? save.world.alphabet
   const letter = overworld?.targetLetter() ?? ''
   badge.textContent = letter || '★'
@@ -434,6 +447,35 @@ function paintAlphabet(): void {
 }
 
 let matchItem: MatchItem | null = null
+
+let completedLevel: 1 | 2 = 1
+
+function showComplete(level: 1 | 2): void {
+  completedLevel = level
+  const screen = document.getElementById('complete')
+  const stats = document.getElementById('complete-stats')
+  if (!screen || !overworld) return
+  const letters = level === 1 ? 26 : overworld.listen.order.length
+  if (stats) stats.textContent = `${letters} letters. ${overworld.levelCoins} coins.`
+  const canvas = document.getElementById('cheer') as HTMLCanvasElement | null
+  const g = canvas?.getContext('2d')
+  if (canvas && g) {
+    g.imageSmoothingEnabled = true
+    g.clearRect(0, 0, canvas.width, canvas.height)
+    const art = buildStory(90)
+    g.drawImage(art.hero[overworld.heroName()][0][0], 30, 8, 120, 174)
+  }
+  screen.querySelectorAll('.confetti').forEach((node) => node.remove())
+  for (let i = 0; i < 14; i++) {
+    const bit = document.createElement('span')
+    bit.className = 'confetti'
+    bit.style.left = `${20 + (i * 17) % 80}%`
+    bit.style.background = ['#f6c453', '#e07a8a', '#8fd4ee', '#7dbe6a'][i % 4]
+    bit.style.animationDelay = `${(i % 5) * 0.12}s`
+    screen.appendChild(bit)
+  }
+  screen.hidden = false
+}
 
 function showMatch(): void {
   const screen = document.getElementById('match')
@@ -499,6 +541,10 @@ function syncWorld(): void {
     matchCorrect: overworld.matchCorrect,
     shotsLeft: overworld.shotsLeft,
     demos: overworld.demos.slice(),
+    level: overworld.level,
+    level1Done: overworld.level1Done,
+    listenOrder: overworld.listen.order.slice(),
+    listenIndex: overworld.listen.index,
   }
   persist()
 }
@@ -797,6 +843,41 @@ function bindChrome(): void {
   })
   closeParentButton.addEventListener('click', () => closeParent())
   document.getElementById('round-exit')?.addEventListener('click', () => overworld?.finishReward())
+  document.getElementById('level-1')?.addEventListener('click', () => {
+    overworld?.enterLevel(1)
+    syncWorld()
+    paintAlphabet()
+    const parent = document.getElementById('parent')
+    if (parent) parent.hidden = true
+  })
+  document.getElementById('level-2')?.addEventListener('click', () => {
+    overworld?.enterLevel(2, save.world.listenOrder.length < 2)
+    syncWorld()
+    paintAlphabet()
+    const parent = document.getElementById('parent')
+    if (parent) parent.hidden = true
+    if (document.body.dataset.mode === 'explore') speakTarget()
+  })
+  document.getElementById('complete-next')?.addEventListener('click', () => {
+    const screen = document.getElementById('complete')
+    if (screen) screen.hidden = true
+    if (!overworld) return
+    if (completedLevel === 1) {
+      overworld.level1Done = true
+      overworld.enterLevel(2, true)
+    } else overworld.enterLevel(1)
+    syncWorld()
+    paintAlphabet()
+    speakTarget()
+  })
+  document.getElementById('complete-again')?.addEventListener('click', () => {
+    const screen = document.getElementById('complete')
+    if (screen) screen.hidden = true
+    overworld?.replayLevel()
+    syncWorld()
+    paintAlphabet()
+    speakTarget()
+  })
   document.getElementById('match-later')?.addEventListener('click', () => {
     const screen = document.getElementById('match')
     if (screen) screen.hidden = true
@@ -880,11 +961,42 @@ async function main(): Promise<void> {
     mustGet('hero-boy').addEventListener('click', () => pick('boy'))
     mustGet('hero-girl').addEventListener('click', () => pick('girl'))
     overworld.applySave(save.world)
+    overworld.level1Done = save.world.level1Done
+    if (save.world.listenOrder.length >= 2) {
+      overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
+    }
+    if (levelQuery === '2' || (save.world.level === 2 && levelQuery !== '1')) overworld.enterLevel(2, save.world.listenOrder.length < 2)
+    else overworld.syncGate()
     overworld.onOpen = (id) => openSpot(id)
     overworld.onHuntChoice = (index) => answerHunt(index)
+    overworld.onLevelComplete = (finished) => showComplete(finished)
+    overworld.onGate = () => {
+      overworld?.enterLevel(2, save.world.listenOrder.length !== 10)
+      syncWorld()
+      paintAlphabet()
+      speakTarget()
+    }
     overworld.onAlphabet = (event) => {
       paintAlphabet()
       syncWorld()
+      if (overworld?.level === 2) {
+        if (event.kind === 'wrong') {
+          spoken(`That's ${event.letter}. Find ${event.need}.`)
+          say([thatsFile(event.letter), findLetterFile(event.need), soundFile(event.need)], () => undefined)
+          return
+        }
+        if (event.kind === 'hint') {
+          speakTarget()
+          return
+        }
+        const files = [foundFile(event.letter)]
+        const next = overworld.currentListen()
+        if (next) files.push(findLetterFile(next), soundFile(next))
+        if (event.finished) files.push('say-level-complete.mp3')
+        spoken(event.finished ? 'Level complete! You found every letter!' : `${event.letter}! You found ${event.letter}!`)
+        say(files, () => undefined)
+        return
+      }
       if (event.kind === 'wrong') {
         spoken(`That's ${event.letter}. We need ${event.need}.`)
         say([thatsFile(event.letter), needFile(event.need), soundFile(event.need)], () => undefined)
@@ -898,7 +1010,7 @@ async function main(): Promise<void> {
       const files = [foundFile(event.letter)]
       const next = overworld?.targetLetter()
       if (next) files.push(soundFile(next))
-      if (event.finished) files.push(CLIPS.allLetters)
+      if (event.finished) files.push('say-level-complete.mp3')
       spoken(event.finished ? 'You found every letter!' : `${event.letter}! You found ${event.letter}!`)
       say(files, () => undefined)
     }
@@ -935,6 +1047,7 @@ async function main(): Promise<void> {
       }
     }
     document.getElementById('letter-badge')?.addEventListener('click', () => speakTarget())
+    syncWorld()
     const down = { up: false, down: false, left: false, right: false }
     const push = () =>
       overworld?.setPad((down.right ? 1 : 0) - (down.left ? 1 : 0), (down.down ? 1 : 0) - (down.up ? 1 : 0))

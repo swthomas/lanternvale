@@ -30,6 +30,11 @@ export type WorldSave = {
   shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
+  /** 1 is the village alphabet. 2 is listen-and-find. */
+  level: 1 | 2
+  level1Done: boolean
+  listenOrder: string[]
+  listenIndex: number
 }
 
 export type SaveData = {
@@ -59,6 +64,10 @@ export function emptyWorld(): WorldSave {
     matchCorrect: 0,
     shotsLeft: 0,
     demos: [],
+    level: 1,
+    level1Done: false,
+    listenOrder: [],
+    listenIndex: 0,
   }
 }
 
@@ -144,6 +153,12 @@ function readWorld(value: unknown): WorldSave {
     matchCorrect: clampCount(row.matchCorrect, 999),
     shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
+    level: row.level === 2 ? 2 : 1,
+    level1Done: row.level1Done === true,
+    listenOrder: Array.isArray(row.listenOrder)
+      ? row.listenOrder.filter((item): item is string => typeof item === 'string' && item.length === 1).map((item) => item.toUpperCase())
+      : [],
+    listenIndex: clampCount(row.listenIndex, 10),
   }
 }
 

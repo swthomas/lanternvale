@@ -1,8 +1,9 @@
 import { letterOf, letterUnderfoot, meadowOpen, MEADOW_AT, newAlpha, tickAlpha, touchAlpha, knownLetters, type Alpha } from '../alphabet.ts'
+import { LEVEL1_HINT_AFTER_MISSES, listenTarget, newListen, pickListenRound, tickListen, touchListen, type ListenState } from '../listen.ts'
 import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoins } from '../guide.ts'
 import { drawGlyph } from '../glyphs'
 import type { WorldSave } from '../mastery'
-import { buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, type OverMap, type SpotId } from './map'
+import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { buildStory, groundKind, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
@@ -42,7 +43,7 @@ const STICKERS = ['lantern', 'spark', 'meadow']
 type HuntStone = { x: number; y: number; index: number; glyph: string; wobble: number }
 
 export class Overworld {
-  readonly map: OverMap = buildMap()
+  map: OverMap = buildMap()
   readonly progress: Progress = newProgress()
   readonly sfx = new Sfx()
   body: Body
@@ -62,6 +63,12 @@ export class Overworld {
   shotsLeft = 0
   lastScore = 0
   lastGoal = 3
+  level: 1 | 2 = 1
+  level1Done = false
+  listen: ListenState = newListen(pickListenRound(() => Math.random()))
+  levelCoins = 0
+  onLevelComplete: ((level: 1 | 2) => void) | null = null
+  onGate: (() => void) | null = null
   demos: string[] = []
 
   private readonly canvas: HTMLCanvasElement
@@ -109,6 +116,8 @@ export class Overworld {
   private knockT = 0
   private knockX = 0
   private knockY = 0
+  private misses = 0
+  private gateTold = false
   private lostBits: { x: number; y: number; vx: number; vy: number; life: number }[] = []
 
   private constructor(canvas: HTMLCanvasElement) {
@@ -145,6 +154,47 @@ export class Overworld {
 
   setHero(h: Hero): void {
     this.hero = h
+  }
+
+  /** Swap the village and the grove. A fresh grove picks ten new letters. */
+  enterLevel(level: 1 | 2, fresh = false): void {
+    this.level = level
+    this.theme = level === 2 ? 'grove' : 'village'
+    this.art = null
+    this.map = level === 2 ? buildGrove() : buildMap()
+    this.body = newBody(this.map.spawn.x, this.map.spawn.y)
+    this.path = []
+    this.guide = []
+    this.guideLetter = ''
+    this.guideShown = 0
+    this.levelCoins = 0
+    this.misses = 0
+    this.gateTold = false
+    this.cam.x = this.body.x
+    this.cam.y = this.body.y
+    if (level === 2 && (fresh || this.listen.order.length < 2)) this.listen = newListen(pickListenRound(() => Math.random()))
+    this.syncGate()
+  }
+
+  syncGate(): void {
+    if (this.level !== 1) return
+    const index = VILLAGE_GATE.y * this.map.w + VILLAGE_GATE.x
+    this.map.solid[index] = !this.level1Done
+  }
+
+  currentListen(): string | null {
+    return this.level === 2 ? listenTarget(this.listen) : null
+  }
+
+  replayLevel(): void {
+    this.levelCoins = 0
+    this.misses = 0
+    if (this.level === 2) this.enterLevel(2, true)
+    else {
+      this.alpha = newAlpha()
+      this.progress.lit.letters = 0
+      this.enterLevel(1)
+    }
   }
 
   heroName(): Hero {
@@ -244,9 +294,8 @@ export class Overworld {
     this.guide = []
     this.demos = []
     this.letterShake = {}
-    const fresh = buildMap()
-    this.map.coins = fresh.coins
-    this.map.letters = fresh.letters.map((cell) => ({ ...cell }))
+    this.level1Done = false
+    this.enterLevel(1)
   }
 
   toast(text: string, ms = 2200): void {
@@ -645,8 +694,12 @@ export class Overworld {
       this.sfx.coin()
     }
     if (this.mode === 'roam') {
-      this.stepAlphabet(dt)
-      this.stepGuide(dt)
+      if (this.level === 2) this.stepListen(dt)
+      else {
+        this.stepAlphabet(dt)
+        this.stepGuide(dt)
+      }
+      this.stepGate()
     }
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt)
     if (this.hop > 0) this.hop = Math.max(0, this.hop - dt)
@@ -721,6 +774,7 @@ export class Overworld {
       this.guide.splice(i, 1)
       this.guideShown = Math.min(this.guideShown, this.guide.length)
       this.purse += 1
+      this.levelCoins += 1
       this.sfx.coin()
       this.onPurse?.()
       this.burst(coin.x, coin.y, 8, ['#ffe066', '#fff'])
@@ -733,6 +787,102 @@ export class Overworld {
       bit.vy += 4 * dt
       if (bit.life <= 0) this.lostBits.splice(i, 1)
     }
+  }
+
+  private stepGate(): void {
+    if (this.level !== 1) return
+    const near = Math.hypot(this.body.x - (VILLAGE_GATE.x + 0.5), this.body.y - (VILLAGE_GATE.y + 0.5)) < 1.3
+    if (!near) {
+      this.gateTold = false
+      return
+    }
+    if (!this.level1Done) {
+      if (!this.gateTold) {
+        this.gateTold = true
+        this.toast('Finish every letter to open the grove')
+      }
+      return
+    }
+    if (Math.floor(this.body.x) === VILLAGE_GATE.x && Math.floor(this.body.y) === VILLAGE_GATE.y) this.onGate?.()
+  }
+
+  private stepListen(dt: number): void {
+    const ticked = tickListen(this.listen, dt)
+    this.listen = ticked.state
+    const target = listenTarget(this.listen)
+    if (ticked.replay && target) {
+      this.onAlphabet?.({
+        kind: 'hint',
+        letter: target,
+        need: target,
+        found: this.listen.index,
+        finished: false,
+        reward: false,
+      })
+    }
+    if (!target) return
+    const found = new Set(this.listen.order.slice(0, this.listen.index))
+    let best: { letter: string; x: number; y: number } | null = null
+    let bestD = 0.62
+    for (const cell of this.map.letters) {
+      if (found.has(cell.letter)) continue
+      const d = Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y)
+      if (d < bestD) {
+        bestD = d
+        best = cell
+      }
+    }
+    if (!best) return
+    const outcome = touchListen(this.listen, best.letter)
+    if (outcome.kind === 'ignore' || outcome.kind === 'done') return
+    this.listen = outcome.state
+    if (outcome.kind === 'wrong') {
+      this.bumpLetter(best)
+      this.onAlphabet?.({
+        kind: 'wrong',
+        letter: outcome.letter,
+        need: outcome.need,
+        found: this.listen.index,
+        finished: false,
+        reward: false,
+      })
+      return
+    }
+    this.purse += 3
+    this.levelCoins += 3
+    this.hop = 0.55
+    this.burst(best.x + 0.5, best.y + 0.4, 24, ['#ffd84a', '#fff6c2', '#ff9bb4'])
+    this.sfx.chime()
+    this.sfx.cheer()
+    this.onPurse?.()
+    this.onAlphabet?.({
+      kind: outcome.finished ? 'done' : 'correct',
+      letter: outcome.letter,
+      need: outcome.need,
+      found: this.listen.index,
+      finished: outcome.finished,
+      reward: false,
+    })
+    if (outcome.finished) this.onLevelComplete?.(2)
+  }
+
+  private bumpLetter(cell: { letter: string; x: number; y: number }): void {
+    this.letterShake[cell.letter] = 0.45
+    const push = bounceVector(this.body.x, this.body.y, cell.x + 0.5, cell.y + 0.5, 1)
+    this.knockX = push.vx
+    this.knockY = push.vy
+    this.knockT = KNOCK_TIME
+    this.path = []
+    const drop = loseCoins(this.purse)
+    this.purse = drop.have
+    this.levelCoins = Math.max(0, this.levelCoins - drop.lost)
+    for (let i = 0; i < drop.lost; i++) {
+      const a = (i / Math.max(1, drop.lost)) * Math.PI * 2
+      this.lostBits.push({ x: this.body.x, y: this.body.y, vx: Math.cos(a) * 2.2, vy: -1.6 - i * 0.3, life: 0.85 })
+    }
+    this.shake = 0.22
+    this.sfx.boing()
+    this.onPurse?.()
   }
 
   private stepAlphabet(dt: number): void {
@@ -757,27 +907,9 @@ export class Overworld {
     if (outcome.kind === 'ignore' || outcome.kind === 'done') return
     this.alpha = outcome.state
     if (outcome.kind === 'wrong') {
-      this.letterShake[cell.letter] = 0.45
-      const push = bounceVector(this.body.x, this.body.y, cell.x + 0.5, cell.y + 0.5, 1)
-      this.knockX = push.vx
-      this.knockY = push.vy
-      this.knockT = KNOCK_TIME
-      this.path = []
-      const drop = loseCoins(this.purse)
-      this.purse = drop.have
-      for (let i = 0; i < drop.lost; i++) {
-        const a = (i / Math.max(1, drop.lost)) * Math.PI * 2
-        this.lostBits.push({
-          x: this.body.x,
-          y: this.body.y,
-          vx: Math.cos(a) * 2.2,
-          vy: -1.6 - i * 0.3,
-          life: 0.85,
-        })
-      }
-      this.shake = 0.22
-      this.sfx.boing()
-      this.onPurse?.()
+      this.misses += 1
+      if (this.misses >= LEVEL1_HINT_AFTER_MISSES) this.alpha.hint = true
+      this.bumpLetter(cell)
       this.onAlphabet?.({
         kind: 'wrong',
         letter: outcome.letter,
@@ -788,8 +920,10 @@ export class Overworld {
       })
       return
     }
+    this.misses = 0
     this.hop = 0.55
     this.progress.lit.letters = this.alpha.found
+    this.levelCoins += 1
     this.burst(cell.x + 0.5, cell.y + 0.4, this.reduced ? 6 : 28, ['#ffd84a', '#fff6c2', '#ff9bb4', '#8fe3ff'])
     this.sfx.chime()
     if (outcome.finished) {
@@ -807,6 +941,11 @@ export class Overworld {
       finished: outcome.finished,
       reward: outcome.reward,
     })
+    if (outcome.finished) {
+      this.level1Done = true
+      this.syncGate()
+      this.onLevelComplete?.(1)
+    }
   }
 
   private burst(x: number, y: number, n: number, colors: string[], speed = 1): void {
@@ -959,8 +1098,9 @@ export class Overworld {
     }
     for (const cell of this.map.letters) {
       if (!inView(cell.x, cell.y)) continue
-      const index = cell.letter.charCodeAt(0) - 65
-      const found = index < this.alpha.found
+      const found = this.level === 2
+        ? this.listen.order.slice(0, this.listen.index).includes(cell.letter)
+        : cell.letter.charCodeAt(0) - 65 < this.alpha.found
       items.push({
         y: cell.y + 0.6,
         draw: () => this.drawLetter(cell.letter, cell.x, cell.y, found, tp),
@@ -972,6 +1112,20 @@ export class Overworld {
         y: sign.y + 1,
         draw: () => {
           g.drawImage(art.sign, this.screenX(sign.x), this.screenY(sign.y) - tp * 0.2, tp, tp * 1.2)
+        },
+      })
+    }
+    if (this.level === 1) {
+      items.push({
+        y: VILLAGE_GATE.y + 1,
+        draw: () => {
+          g.drawImage(art.sign, this.screenX(VILLAGE_GATE.x), this.screenY(VILLAGE_GATE.y) - tp * 0.35, tp, tp * 1.3)
+          g.fillStyle = '#24312b'
+          g.font = `700 ${Math.round(tp * 0.42)}px Palatino, serif`
+          g.textAlign = 'center'
+          g.textBaseline = 'middle'
+          g.fillText('2', this.screenX(VILLAGE_GATE.x + 0.5), this.screenY(VILLAGE_GATE.y + 0.15))
+          if (!this.level1Done) g.drawImage(art.fence, this.screenX(VILLAGE_GATE.x), this.screenY(VILLAGE_GATE.y + 0.35), tp, tp)
         },
       })
     }
@@ -1151,7 +1305,7 @@ export class Overworld {
     const target = letter === letterOf(this.alpha.found)
     const bob = Math.sin(this.t * 3 + x) * tp * 0.06
     const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.08 : 0
-    const hint = target && this.alpha.hint
+    const hint = this.level === 1 && target && this.alpha.hint
     if (hint) {
       g.fillStyle = `rgba(255, 220, 80, ${0.35 + Math.sin(this.t * 6) * 0.25})`
       g.beginPath()

@@ -43,6 +43,10 @@ export function soundFile(letter: string): string {
   return `sound-${letter.toLowerCase()}.mp3`
 }
 
+export function findLetterFile(letter: string): string {
+  return `find-${letter.toUpperCase()}.mp3`
+}
+
 export function foundFile(letter: string): string {
   return `found-${letter.toUpperCase()}.mp3`
 }

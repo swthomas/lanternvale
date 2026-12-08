@@ -56,6 +56,39 @@ export type OverMap = {
   signs: { x: number; y: number }[]
 }
 
+/** A sign on the village path. It stays shut until level 1 is finished. */
+export const VILLAGE_GATE = { x: 23, y: 14 }
+
+/** Level 2 letters, spread around the grove. The round only asks for ten of them. */
+export const GROVE_CELLS: LetterSpot[] = [
+  { letter: 'A', x: 8, y: 8 },
+  { letter: 'B', x: 12, y: 8 },
+  { letter: 'C', x: 16, y: 8 },
+  { letter: 'D', x: 20, y: 8 },
+  { letter: 'E', x: 24, y: 8 },
+  { letter: 'F', x: 28, y: 8 },
+  { letter: 'G', x: 32, y: 8 },
+  { letter: 'H', x: 32, y: 12 },
+  { letter: 'I', x: 32, y: 16 },
+  { letter: 'J', x: 32, y: 20 },
+  { letter: 'K', x: 28, y: 20 },
+  { letter: 'L', x: 24, y: 20 },
+  { letter: 'M', x: 20, y: 20 },
+  { letter: 'N', x: 16, y: 20 },
+  { letter: 'O', x: 12, y: 20 },
+  { letter: 'P', x: 8, y: 20 },
+  { letter: 'Q', x: 8, y: 16 },
+  { letter: 'R', x: 8, y: 12 },
+  { letter: 'S', x: 14, y: 12 },
+  { letter: 'T', x: 18, y: 14 },
+  { letter: 'U', x: 22, y: 12 },
+  { letter: 'V', x: 26, y: 14 },
+  { letter: 'W', x: 14, y: 16 },
+  { letter: 'X', x: 26, y: 16 },
+  { letter: 'Y', x: 20, y: 16 },
+  { letter: 'Z', x: 20, y: 11 },
+]
+
 export const HUNT_CELLS = [
   { x: 14, y: 21 },
   { x: 18, y: 19 },
@@ -214,6 +247,95 @@ export function buildMap(): OverMap {
     coins,
     letters: ALPHABET_CELLS.map((cell) => ({ ...cell })),
     spawn: { x: 20.5, y: 23 },
+    decor,
+    water,
+    signs,
+  }
+}
+
+/** A quieter grove. Same tile size, more water and autumn trees, one meadow. */
+export function buildGrove(): OverMap {
+  const ground = new Array<number>(MAP_W * MAP_H).fill(1)
+  const solid = new Array<boolean>(MAP_W * MAP_H).fill(false)
+  const at = (x: number, y: number) => y * MAP_W + x
+  const trees: OverMap['trees'] = []
+  const bushes: OverMap['bushes'] = []
+  const decor: OverMap['decor'] = []
+  const water: OverMap['water'] = []
+  const signs: OverMap['signs'] = []
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      if (x < 2 || y < 2 || x >= MAP_W - 2 || y >= MAP_H - 2) {
+        bushes.push({ x, y })
+        solid[at(x, y)] = true
+      }
+    }
+  }
+  const path = (x: number, y: number) => {
+    if (x < 2 || y < 2 || x >= MAP_W - 2 || y >= MAP_H - 2) return
+    ground[at(x, y)] = 39
+    solid[at(x, y)] = false
+  }
+  for (let x = 6; x <= 34; x++) {
+    path(x, 8)
+    path(x, 20)
+  }
+  for (let y = 8; y <= 22; y++) {
+    path(8, y)
+    path(32, y)
+    path(20, y)
+  }
+  for (let x = 14; x <= 26; x++) path(x, 14)
+  for (let y = 12; y <= 16; y++) {
+    path(14, y)
+    path(26, y)
+  }
+  for (let y = 10; y <= 12; y++) {
+    for (let x = 10; x <= 13; x++) {
+      water.push({ x, y })
+      solid[at(x, y)] = true
+      ground[at(x, y)] = 0
+    }
+  }
+  for (let y = 4; y <= 10; y++) {
+    for (let x = 4; x <= 36; x++) {
+      if (solid[at(x, y)] || ground[at(x, y)] === 39) continue
+      if (hash(x, y, 11) < 0.08) {
+        trees.push({ x, y, kind: hash(x, y, 12) < 0.7 ? 'autumn' : 'pine' })
+        solid[at(x, y)] = true
+      } else if (hash(x, y, 13) < 0.05) {
+        decor.push({ x, y, tile: 2 })
+      }
+    }
+  }
+  for (const cell of GROVE_CELLS) {
+    solid[at(cell.x, cell.y)] = false
+    ground[at(cell.x, cell.y)] = 39
+    for (let i = trees.length - 1; i >= 0; i--) if (trees[i].x === cell.x && trees[i].y === cell.y) trees.splice(i, 1)
+  }
+  // Meadow clearing at the north of the center path.
+  for (let y = 4; y <= 7; y++) for (let x = 18; x <= 22; x++) {
+    solid[at(x, y)] = false
+    ground[at(x, y)] = 43
+    for (let i = trees.length - 1; i >= 0; i--) if (trees[i].x === x && trees[i].y === y) trees.splice(i, 1)
+  }
+  decor.push({ x: 20, y: 4, tile: 95 })
+  signs.push({ x: 17, y: 6 })
+  solid[at(17, 6)] = true
+  for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) solid[at(4 + dx, 4 + dy)] = true
+
+  return {
+    w: MAP_W,
+    h: MAP_H,
+    ground,
+    solid,
+    trees,
+    bushes,
+    houses: [{ x: 4, y: 4, roof: 'blue', spot: null }],
+    spots: [{ id: 'reward', x: 20, y: 6, icon: 'Aa' }],
+    coins: [],
+    letters: GROVE_CELLS.map((cell) => ({ ...cell })),
+    spawn: { x: 20.5, y: 22 },
     decor,
     water,
     signs,
