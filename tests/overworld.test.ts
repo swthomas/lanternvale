@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
 import { meadowOpen } from '../src/alphabet.ts'
-import { buildGrove, buildMap, insidePond, isSolidCell, MAP_H, MAP_W } from '../src/overworld/map.ts'
+import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
-import { clampCamera, findPath, followCamera, MAX_SPEED, newBody, normalise, step } from '../src/overworld/physics.ts'
+import { canStand, clampCamera, findPath, followCamera, MAX_SPEED, newBody, normalise, step } from '../src/overworld/physics.ts'
 import { dwell, DWELL_SECONDS, spotUnderfoot, takeCoins } from '../src/overworld/rules.ts'
 
 const map = buildMap()
@@ -97,6 +97,71 @@ test('every letter including T is reachable from spawn in both levels, and ponds
         corners.some(([x, y]) => !have.has(`${x},${y}`)),
         `${name} pond shore is not a filled rectangle`,
       )
+    }
+  }
+})
+
+test('the hero stops on land, just outside every pond, from the north south east and west', () => {
+  const dirs = [
+    { name: 'north', ox: 0, oy: -1 },
+    { name: 'south', ox: 0, oy: 1 },
+    { name: 'east', ox: 1, oy: 0 },
+    { name: 'west', ox: -1, oy: 0 },
+  ]
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    assert.ok(built.trees.length >= (name === 'village' ? 23 : 26), `${name} has ${built.trees.length} trees`)
+    for (const pond of built.ponds) {
+      const poly = pondOutline(pond)
+      for (const dir of dirs) {
+        const angle = Math.atan2(dir.oy, dir.ox)
+        const edge = shoreScale(pond, angle)
+        let x = 0
+        let y = 0
+        let found = false
+        for (const side of [0, 0.4, -0.4, 0.8, -0.8]) {
+          for (let extra = 0.28; extra <= 1.5; extra += 0.08) {
+            const sx = pond.cx + dir.ox * (pond.rx * edge + extra) - dir.oy * side
+            const sy = pond.cy + dir.oy * (pond.ry * edge + extra) + dir.ox * side
+            if (!canStand(built, sx, sy) || pointInPolygon(poly, sx, sy)) continue
+            if (distanceToPolygon(poly, sx, sy) < 0.18) continue
+            x = sx
+            y = sy
+            found = true
+            break
+          }
+          if (found) break
+        }
+        assert.ok(found, `${name} ${dir.name} has a place to start`)
+        const body = newBody(x, y)
+        const before = distanceToPolygon(poly, body.x, body.y)
+        for (let i = 0; i < 220; i++) step(body, built, { x: -dir.ox, y: -dir.oy }, 1 / 60)
+        const dist = distanceToPolygon(poly, body.x, body.y)
+        assert.equal(pointInPolygon(poly, body.x, body.y), false, `${name} pond (${pond.cx},${pond.cy}) from the ${dir.name} is in the water at ${body.x.toFixed(2)},${body.y.toFixed(2)}`)
+        assert.ok(dist <= 0.2, `${name} from the ${dir.name} stopped ${dist.toFixed(3)} tiles from the shore`)
+        assert.ok(dist < before - 0.05, `${name} from the ${dir.name} did not reach the shore (${before.toFixed(3)} to ${dist.toFixed(3)})`)
+      }
+    }
+  }
+})
+
+test('path curves do not kink into notches', () => {
+  for (const built of [map, buildGrove()]) {
+    for (const road of built.roads) {
+      const line = roadLine(road)
+      for (let i = 1; i < line.length - 1; i++) {
+        const ax = line[i].x - line[i - 1].x
+        const ay = line[i].y - line[i - 1].y
+        const bx = line[i + 1].x - line[i].x
+        const by = line[i + 1].y - line[i].y
+        const la = Math.hypot(ax, ay)
+        const lb = Math.hypot(bx, by)
+        if (la < 1e-4 || lb < 1e-4) continue
+        const dot = (ax * bx + ay * by) / (la * lb)
+        assert.ok(dot > 0.8, `road kink ${dot.toFixed(3)}`)
+      }
     }
   }
 })

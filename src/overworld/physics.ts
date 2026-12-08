@@ -1,4 +1,4 @@
-import { isSolidCell, type OverMap } from './map.ts'
+import { distanceToPolygon, isSolidCell, pointInPolygon, pondOutline, type OverMap } from './map.ts'
 
 export const MAX_SPEED = 3.4 // tiles per second
 export const ACCEL = 22
@@ -27,13 +27,76 @@ export function normalise(ix: number, iy: number): { x: number; y: number } {
   return { x: ix * k, y: iy * k }
 }
 
-function overlaps(map: OverMap, x: number, y: number): boolean {
+/** How far the feet stay back from the drawn water line, in tiles. */
+export const SHORE_MARGIN = 0.1
+
+function terrainBlocked(map: OverMap, x: number, y: number): boolean {
   const x0 = Math.floor(x - HALF_W)
   const x1 = Math.floor(x + HALF_W)
   const y0 = Math.floor(y - HALF_H)
   const y1 = Math.floor(y + HALF_H)
-  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (isSolidCell(map, cx, cy)) return true
+  const w = map.w
+  for (let cy = y0; cy <= y1; cy++) {
+    for (let cx = x0; cx <= x1; cx++) {
+      if (cx < 0 || cy < 0 || cx >= map.w || cy >= map.h) return true
+      const i = cy * w + cx
+      if (map.solid[i] && !map.fluid[i]) return true
+    }
+  }
   return false
+}
+
+/** True when the feet are inside the drawn pond or on the thin land margin in front of it. */
+export function shoreHit(map: OverMap, x: number, y: number): boolean {
+  for (const pond of map.ponds) {
+    const dx = x - pond.cx
+    const dy = y - pond.cy
+    const reach = Math.max(pond.rx, pond.ry) * 1.35 + SHORE_MARGIN
+    if (dx * dx + dy * dy > reach * reach) continue
+    const poly = pondOutline(pond)
+    if (pointInPolygon(poly, x, y) || distanceToPolygon(poly, x, y) <= SHORE_MARGIN) return true
+  }
+  return false
+}
+
+export function canStand(map: OverMap, x: number, y: number): boolean {
+  return !terrainBlocked(map, x, y) && !shoreHit(map, x, y)
+}
+
+function shoreNormal(map: OverMap, x: number, y: number): { x: number; y: number } | null {
+  let best = Infinity
+  let nx = 0
+  let ny = 0
+  for (const pond of map.ponds) {
+    const poly = pondOutline(pond)
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const ax = poly[j].x
+      const ay = poly[j].y
+      const bx = poly[i].x
+      const by = poly[i].y
+      const dx = bx - ax
+      const dy = by - ay
+      const l2 = dx * dx + dy * dy || 1
+      let t = ((x - ax) * dx + (y - ay) * dy) / l2
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      const px = ax + dx * t
+      const py = ay + dy * t
+      const d = (x - px) * (x - px) + (y - py) * (y - py)
+      if (d >= best) continue
+      best = d
+      let ox = -(dy / Math.sqrt(l2))
+      let oy = dx / Math.sqrt(l2)
+      if ((x - px) * ox + (y - py) * oy < 0) {
+        ox = -ox
+        oy = -oy
+      }
+      nx = ox
+      ny = oy
+    }
+  }
+  if (best > 1) return null
+  return { x: nx, y: ny }
 }
 
 /** One physics step. Accelerates toward input, stops quickly, slides along walls (axes resolved separately). */
@@ -44,12 +107,34 @@ export function step(body: Body, map: OverMap, input: { x: number; y: number }, 
   body.vx = approach(body.vx, dir.x * MAX_SPEED, rate)
   body.vy = approach(body.vy, dir.y * MAX_SPEED, rate)
 
-  const nx = body.x + body.vx * dt
-  if (!overlaps(map, nx, body.y)) body.x = nx
+  const vx = body.vx
+  const vy = body.vy
+  const nx = body.x + vx * dt
+  const ny = body.y + vy * dt
+  const freeX = canStand(map, nx, body.y)
+  const freeY = canStand(map, body.x, ny)
+  if (freeX) body.x = nx
   else body.vx = 0
-  const ny = body.y + body.vy * dt
-  if (!overlaps(map, body.x, ny)) body.y = ny
+  if (freeY) body.y = ny
   else body.vy = 0
+  if (!freeX && !freeY && shoreHit(map, nx, ny)) {
+    const normal = shoreNormal(map, body.x, body.y)
+    if (normal) {
+      const tx = -normal.y
+      const ty = normal.x
+      const along = vx * tx + vy * ty
+      if (Math.abs(along) > 0.05) {
+        const sx = body.x + tx * along * dt
+        const sy = body.y + ty * along * dt
+        if (canStand(map, sx, sy)) {
+          body.x = sx
+          body.y = sy
+          body.vx = tx * along
+          body.vy = ty * along
+        }
+      }
+    }
+  }
 
   if (moving) {
     if (Math.abs(dir.x) > Math.abs(dir.y)) body.facing = dir.x > 0 ? 'right' : 'left'

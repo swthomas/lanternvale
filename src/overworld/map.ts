@@ -48,7 +48,20 @@ export type Road = {
 }
 
 /** A rounded pond or stone clearing. The shore wobbles with `salt`. */
-export type Pond = { cx: number; cy: number; rx: number; ry: number; salt: number }
+export type Pond = {
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+  salt: number
+  /** Drawn water edge. Collision reads this same array. */
+  outline?: { x: number; y: number }[]
+}
+
+export type Glint = { x: number; y: number; phase: number }
+
+/** Samples around each shore. Drawing and collision both use this. */
+export const SHORE_STEPS = 36
 
 export type OverMap = {
   w: number
@@ -68,6 +81,9 @@ export type OverMap = {
   roads: Road[]
   ponds: Pond[]
   clearings: Pond[]
+  /** Solid tiles whose blocking is the pond outline, not the cell square. */
+  fluid: boolean[]
+  glints: Glint[]
 }
 
 /** A sign on the village path. It stays shut until level 1 is finished. */
@@ -130,35 +146,108 @@ export function insidePond(pond: Pond, x: number, y: number): boolean {
   return dist <= shoreScale(pond, Math.atan2(dy, dx))
 }
 
-/** Smooth centre line of a road, nudged sideways so the edges wander. */
-export function roadLine(road: Road, step = 0.35): { x: number; y: number }[] {
+/** The polygon that is filled as water and tested against the hero's feet. */
+export function pondOutline(pond: Pond): { x: number; y: number }[] {
+  if (pond.outline && pond.outline.length === SHORE_STEPS) return pond.outline
+  const outline: { x: number; y: number }[] = []
+  for (let i = 0; i < SHORE_STEPS; i++) {
+    const angle = (i / SHORE_STEPS) * Math.PI * 2
+    const s = shoreScale(pond, angle)
+    outline.push({
+      x: pond.cx + Math.cos(angle) * pond.rx * s,
+      y: pond.cy + Math.sin(angle) * pond.ry * s,
+    })
+  }
+  pond.outline = outline
+  return outline
+}
+
+export function pointInPolygon(poly: { x: number; y: number }[], x: number, y: number): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const yi = poly[i].y
+    const yj = poly[j].y
+    if ((yi > y) === (yj > y)) continue
+    const xi = poly[i].x
+    const xj = poly[j].x
+    const cross = ((xj - xi) * (y - yi)) / (yj - yi) + xi
+    if (x < cross) inside = !inside
+  }
+  return inside
+}
+
+function distToSegment(ax: number, ay: number, bx: number, by: number, x: number, y: number): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const l2 = dx * dx + dy * dy || 1
+  let t = ((x - ax) * dx + (y - ay) * dy) / l2
+  if (t < 0) t = 0
+  else if (t > 1) t = 1
+  return Math.hypot(x - (ax + dx * t), y - (ay + dy * t))
+}
+
+/** Distance from a point to the drawn shore. */
+export function distanceToPolygon(poly: { x: number; y: number }[], x: number, y: number): number {
+  let best = Infinity
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const d = distToSegment(poly[j].x, poly[j].y, poly[i].x, poly[i].y, x, y)
+    if (d < best) best = d
+  }
+  return best
+}
+
+function catmull(a: number, b: number, c: number, d: number, t: number): number {
+  const t2 = t * t
+  const t3 = t2 * t
+  return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+}
+
+/** Gentle Catmull-Rom centre line. One slow wobble, no per-sample notches. */
+export function roadLine(road: Road): { x: number; y: number }[] {
   const pts = road.points
   if (pts.length === 0) return []
-  const dense: { x: number; y: number }[] = []
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i]
-    const b = pts[i + 1]
-    const dist = Math.hypot(b.x - a.x, b.y - a.y)
-    const n = Math.max(1, Math.ceil(dist / step))
-    for (let s = 0; s < n; s++) {
-      const t = s / n
-      dense.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+  if (pts.length === 1) return [{ x: pts[0].x, y: pts[0].y }]
+  const src = [pts[0], ...pts, pts[pts.length - 1]]
+  const curved: { x: number; y: number }[] = []
+  const steps = 12
+  for (let i = 0; i < src.length - 3; i++) {
+    const p0 = src[i]
+    const p1 = src[i + 1]
+    const p2 = src[i + 2]
+    const p3 = src[i + 3]
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps
+      curved.push({ x: catmull(p0.x, p1.x, p2.x, p3.x, t), y: catmull(p0.y, p1.y, p2.y, p3.y, t) })
     }
   }
-  const last = pts[pts.length - 1]
-  dense.push({ x: last.x, y: last.y })
-  return dense.map((p, i) => {
-    const prev = dense[Math.max(0, i - 1)]
-    const next = dense[Math.min(dense.length - 1, i + 1)]
+  const end = pts[pts.length - 1]
+  curved.push({ x: end.x, y: end.y })
+  const n = curved.length
+  const wobbled = curved.map((p, i) => {
+    const prev = curved[Math.max(0, i - 1)]
+    const next = curved[Math.min(n - 1, i + 1)]
     const tx = next.x - prev.x
     const ty = next.y - prev.y
     const len = Math.hypot(tx, ty) || 1
-    const nx = -ty / len
-    const ny = tx / len
-    const wob = Math.sin(i * 0.85 + road.salt) * 0.28 + Math.sin(i * 0.31 + road.salt * 2.1) * 0.12
-    const edge = Math.min(1, Math.min(i, dense.length - 1 - i) / 2.5)
-    return { x: p.x + nx * wob * edge, y: p.y + ny * wob * edge }
+    const along = i / Math.max(1, n - 1)
+    const wob = Math.sin(along * Math.PI + road.salt) * 0.12 + Math.sin(along * Math.PI * 0.45 + road.salt * 1.2) * 0.05
+    const taper = Math.sin(along * Math.PI)
+    return { x: p.x + (-ty / len) * wob * taper, y: p.y + (tx / len) * wob * taper }
   })
+  // Two corner cuts take the last sharp turns out of the stroke.
+  let smooth = wobbled
+  for (let pass = 0; pass < 2; pass++) {
+    const next = [smooth[0]]
+    for (let i = 0; i < smooth.length - 1; i++) {
+      const a = smooth[i]
+      const b = smooth[i + 1]
+      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 })
+      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 })
+    }
+    next.push(smooth[smooth.length - 1])
+    smooth = next
+  }
+  return smooth
 }
 
 function nearestOnLine(line: { x: number; y: number }[], x: number, y: number): number {
@@ -209,6 +298,111 @@ function shoreLife(ponds: Pond[], decor: OverMap['decor'], solid: boolean[], gro
       decor.push({ x, y, tile: i % 3 === 0 ? 29 : 96 })
     }
   }
+}
+
+function approachLane(pond: Pond, x: number, y: number): boolean {
+  const dx = x + 0.5 - pond.cx
+  const dy = y + 0.5 - pond.cy
+  for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const ox = Math.cos(angle)
+    const oy = Math.sin(angle)
+    const along = dx * ox + dy * oy
+    const side = Math.abs(dx * oy - dy * ox)
+    const shore = Math.hypot(ox * pond.rx, oy * pond.ry) * shoreScale(pond, angle)
+    if (along > shore * 0.85 && along < shore + 1.7 && side < 0.75) return true
+  }
+  return false
+}
+
+function reachableAll(solid: boolean[], w: number, h: number, spawn: { x: number; y: number }, letters: { x: number; y: number }[]): boolean {
+  const seen = new Uint8Array(w * h)
+  const q = [Math.floor(spawn.y) * w + Math.floor(spawn.x)]
+  seen[q[0]] = 1
+  let qi = 0
+  while (qi < q.length) {
+    const cur = q[qi++]
+    const cx = cur % w
+    const cy = (cur / w) | 0
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0)
+      const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0)
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+      const key = ny * w + nx
+      if (seen[key] || solid[key]) continue
+      seen[key] = 1
+      q.push(key)
+    }
+  }
+  for (const cell of letters) if (!seen[cell.y * w + cell.x]) return false
+  return true
+}
+
+/** Drop trees that sit on a shore approach, then plant until the grove or village is full again. */
+function topUpTrees(
+  trees: OverMap['trees'],
+  solid: boolean[],
+  ground: number[],
+  ponds: Pond[],
+  letters: { x: number; y: number }[],
+  spawn: { x: number; y: number },
+  target: number,
+  salt: number,
+): void {
+  const at = (x: number, y: number) => y * MAP_W + x
+  const letter = new Set(letters.map((cell) => `${cell.x},${cell.y}`))
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const tree = trees[i]
+    if (!ponds.some((pond) => approachLane(pond, tree.x, tree.y))) continue
+    solid[at(tree.x, tree.y)] = false
+    trees.splice(i, 1)
+  }
+  const plant = (x: number, y: number) => {
+    if (x < 3 || y < 3 || x >= MAP_W - 3 || y >= MAP_H - 3) return false
+    if (solid[at(x, y)] || letter.has(`${x},${y}`)) return false
+    const gnd = ground[at(x, y)]
+    if (gnd === 39 || gnd === 43) return false
+    for (const cell of letters) if (Math.abs(cell.x - x) <= 1 && Math.abs(cell.y - y) <= 1) return false
+    if (ponds.some((pond) => approachLane(pond, x, y) || insidePond(pond, x + 0.5, y + 0.5))) return false
+    solid[at(x, y)] = true
+    if (!reachableAll(solid, MAP_W, MAP_H, spawn, letters)) {
+      solid[at(x, y)] = false
+      return false
+    }
+    trees.push({ x, y, kind: hash(x, y, salt) < 0.5 ? 'autumn' : 'pine', scale: 0.78 + hash(x, y, salt + 3) * 0.55 })
+    return true
+  }
+  for (let y = 3; y < MAP_H - 3 && trees.length < target; y++) {
+    for (let x = 3; x < MAP_W - 3 && trees.length < target; x++) {
+      if (hash(x, y, salt) > 0.62) continue
+      plant(x, y)
+    }
+  }
+  for (let y = 3; y < MAP_H - 3 && trees.length < target; y++) {
+    for (let x = 3; x < MAP_W - 3 && trees.length < target; x++) plant(x, y)
+  }
+}
+
+function makeFluid(water: { x: number; y: number }[]): boolean[] {
+  const fluid = new Array<boolean>(MAP_W * MAP_H).fill(false)
+  for (const cell of water) fluid[cell.y * MAP_W + cell.x] = true
+  return fluid
+}
+
+function makeGlints(ponds: Pond[]): Glint[] {
+  const glints: Glint[] = []
+  for (const pond of ponds) {
+    pondOutline(pond)
+    for (let i = 0; i < 4; i++) {
+      const angle = pond.salt + i * 1.5
+      const s = shoreScale(pond, angle) * 0.42
+      glints.push({
+        x: pond.cx + Math.cos(angle) * pond.rx * s,
+        y: pond.cy + Math.sin(angle) * pond.ry * s,
+        phase: pond.salt + i * 1.6,
+      })
+    }
+  }
+  return glints
 }
 
 function markBlob(pond: Pond, ground: number[], solid: boolean[] | null, water: { x: number; y: number }[] | null, tile: number, block: boolean, skip: Set<string>): void {
@@ -291,7 +485,7 @@ export function buildMap(): OverMap {
     { cx: 20.2, cy: 12.4, rx: 3.35, ry: 1.8, salt: 0.6 },
     { cx: 20.1, cy: 5.3, rx: 1.7, ry: 1.2, salt: 1.5 },
   ]
-  const ponds: Pond[] = [{ cx: 5.8, cy: 24.05, rx: 2.25, ry: 1.5, salt: 0.85 }]
+  const ponds: Pond[] = [{ cx: 5.9, cy: 22.9, rx: 2.05, ry: 1.28, salt: 0.85 }]
   const keepOpen = new Set<string>([...ALPHABET_CELLS.map((cell) => `${cell.x},${cell.y}`), `${VILLAGE_GATE.x},${VILLAGE_GATE.y}`])
   markRoads(roads, ground)
   for (const clearing of clearings) markBlob(clearing, ground, null, null, 43, false, keepOpen)
@@ -406,6 +600,8 @@ export function buildMap(): OverMap {
     if (ground[at(x, y)] === 39 || ground[at(x, y)] === 43) continue
     decor.push({ x, y, tile })
   }
+  const spawn = { x: 20.5, y: 23 }
+  topUpTrees(trees, solid, ground, ponds, ALPHABET_CELLS, spawn, 26, 40)
 
   return {
     w: MAP_W,
@@ -418,13 +614,15 @@ export function buildMap(): OverMap {
     spots,
     coins,
     letters: ALPHABET_CELLS.map((cell) => ({ ...cell })),
-    spawn: { x: 20.5, y: 23 },
+    spawn,
     decor,
     water,
     signs,
     roads,
     ponds,
     clearings,
+    fluid: makeFluid(water),
+    glints: makeGlints(ponds),
   }
 }
 
@@ -518,6 +716,8 @@ export function buildGrove(): OverMap {
     if (ground[at(x, y)] === 39 || ground[at(x, y)] === 43) continue
     decor.push({ x, y, tile })
   }
+  const spawn = { x: 20.5, y: 22 }
+  topUpTrees(trees, solid, ground, ponds, GROVE_CELLS, spawn, 30, 50)
 
   return {
     w: MAP_W,
@@ -530,13 +730,15 @@ export function buildGrove(): OverMap {
     spots: [],
     coins: [],
     letters: GROVE_CELLS.map((cell) => ({ ...cell })),
-    spawn: { x: 20.5, y: 22 },
+    spawn,
     decor,
     water,
     signs,
     roads,
     ponds,
     clearings,
+    fluid: makeFluid(water),
+    glints: makeGlints(ponds),
   }
 }
 

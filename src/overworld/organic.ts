@@ -1,4 +1,4 @@
-import { hash, roadLine, shoreScale, type OverMap, type Pond, type Road } from './map.ts'
+import { hash, pondOutline, roadLine, shoreScale, type OverMap, type Pond, type Road } from './map.ts'
 
 /** Paint grass, curving roads, and ponds once. Tall sprites stay out of this picture. */
 export function paintOrganicGround(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad: number, theme: 'village' | 'grove'): void {
@@ -32,13 +32,11 @@ export function paintOrganicGround(g: CanvasRenderingContext2D, map: OverMap, tp
 }
 
 function shorePath(g: CanvasRenderingContext2D, pond: Pond, X: (x: number) => number, Y: (y: number) => number, scale: number): void {
-  const steps = 42
+  const src = pondOutline(pond)
   g.beginPath()
-  for (let i = 0; i <= steps; i++) {
-    const angle = (i / steps) * Math.PI * 2
-    const s = shoreScale(pond, angle) * scale
-    const x = pond.cx + Math.cos(angle) * pond.rx * s
-    const y = pond.cy + Math.sin(angle) * pond.ry * s
+  for (let i = 0; i < src.length; i++) {
+    const x = pond.cx + (src[i].x - pond.cx) * scale
+    const y = pond.cy + (src[i].y - pond.cy) * scale
     if (i === 0) g.moveTo(X(x), Y(y))
     else g.lineTo(X(x), Y(y))
   }

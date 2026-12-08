@@ -7,7 +7,7 @@ import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, VILLAG
 import { heroSource, rewardStandOff } from './heroSheet'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
-import { followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
+import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
 import { Sfx } from './sfx'
 import { createReward, type RewardId, type RewardRound } from '../reward/registry'
@@ -676,9 +676,9 @@ export class Overworld {
       this.knockT = Math.max(0, this.knockT - dt)
       const nx = this.body.x + this.knockX * speed * dt
       const ny = this.body.y + this.knockY * speed * dt
-      if (!isSolidCell(this.map, Math.floor(nx), Math.floor(this.body.y))) this.body.x = nx
+      if (canStand(this.map, nx, this.body.y)) this.body.x = nx
       else this.knockT = 0
-      if (this.knockT > 0 && !isSolidCell(this.map, Math.floor(this.body.x), Math.floor(ny))) this.body.y = ny
+      if (this.knockT > 0 && canStand(this.map, this.body.x, ny)) this.body.y = ny
       else this.knockT = 0
       this.body.vx = this.knockX * speed
       this.body.vy = this.knockY * speed
@@ -1023,6 +1023,14 @@ export class Overworld {
     }
     g.imageSmoothingEnabled = true
     paintOrganicGround(g, this.map, tp, pad, this.theme)
+    const art = this.stamps()
+    for (const decor of this.map.decor) {
+      if (decor.tile !== 2 && decor.tile !== 29) continue
+      const picture = decor.tile === 29 ? art.rock : art.flower
+      const dw = decor.tile === 2 ? tp * 1.35 : tp * 0.85
+      const dh = decor.tile === 2 ? tp * 0.95 : tp * 0.7
+      g.drawImage(picture, (decor.x + pad) * tp + tp / 2 - dw / 2, (decor.y + pad) * tp, dw, dh)
+    }
     this.worldLayer = canvas
     return canvas
   }
@@ -1068,7 +1076,7 @@ export class Overworld {
     // Upright things sorted by their base so the hero walks behind and in front of them.
     type Item = { y: number; draw: () => void }
     const items: Item[] = []
-    const inView = (x: number, y: number, pad = 3) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad
+    const inView = (x: number, y: number, pad = 1) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad
     for (const bush of this.map.bushes) {
       if (!inView(bush.x, bush.y)) continue
       const s = 0.82 + ((bush.x * 17 + bush.y * 9) % 5) * 0.08
@@ -1078,7 +1086,7 @@ export class Overworld {
       })
     }
     for (const tree of this.map.trees) {
-      if (!inView(tree.x, tree.y, 4)) continue
+      if (!inView(tree.x, tree.y, 2)) continue
       const picture = tree.kind === 'pine' ? art.pine : art.autumn
       const s = tree.scale
       const w = tp * 1.3 * s
@@ -1089,9 +1097,10 @@ export class Overworld {
       })
     }
     for (const decor of this.map.decor) {
-      if (!inView(decor.x, decor.y)) continue
+      if (decor.tile === 2 || decor.tile === 29) continue
+      if (!inView(decor.x, decor.y, decor.tile === 96 ? 1 : 1)) continue
       const tile = decor.tile
-      const picture = tile === 81 ? art.fence : tile === 95 ? art.post : tile === 29 ? art.rock : tile === 96 ? art.reed : art.flower
+      const picture = tile === 81 ? art.fence : tile === 95 ? art.post : tile === 96 ? art.reed : art.flower
       const dw = tile === 2 ? tp * 1.35 : tile === 96 ? tp * 0.7 : tile === 29 ? tp * 0.85 : tp
       const dh = tile === 95 ? tp * 1.3 : tile === 96 ? tp * 1.15 : tile === 29 ? tp * 0.7 : tile === 2 ? tp * 0.95 : tp
       const lift = tile === 95 ? tp * 0.3 : tile === 96 ? tp * 0.35 : 0
@@ -1210,7 +1219,7 @@ export class Overworld {
     if (this.shake > 0) g.restore()
   }
 
-  /** A few moving highlights on the water. The shore itself stays in the cached ground. */
+  /** A few moving highlights. Their places are chosen once with the ponds. */
   private drawShimmer(x0: number, x1: number, y0: number, y1: number): void {
     const g = this.g
     const tp = this.tilePx
@@ -1218,20 +1227,16 @@ export class Overworld {
     g.lineCap = 'round'
     g.strokeStyle = 'rgba(255,255,255,0.85)'
     g.lineWidth = Math.max(1.25, tp * 0.035)
-    let drawn = 0
-    for (const cell of this.map.water) {
-      if (((cell.x * 3 + cell.y * 5) & 3) !== 0) continue
-      if (cell.x < x0 - 1 || cell.x > x1 + 1 || cell.y < y0 - 1 || cell.y > y1 + 1) continue
-      const phase = this.t * 1.5 + cell.x * 0.7 + cell.y * 0.4
+    for (const glint of this.map.glints) {
+      if (glint.x < x0 - 1 || glint.x > x1 + 1 || glint.y < y0 - 1 || glint.y > y1 + 1) continue
+      const phase = this.t * 1.5 + glint.phase
       g.globalAlpha = 0.22 + 0.18 * Math.sin(phase)
-      const x = this.screenX(cell.x + 0.22)
-      const y = this.screenY(cell.y + 0.48) + Math.sin(phase) * tp * 0.05
+      const x = this.screenX(glint.x)
+      const y = this.screenY(glint.y) + Math.sin(phase) * tp * 0.05
       g.beginPath()
       g.moveTo(x, y)
-      g.quadraticCurveTo(x + tp * 0.26, y - tp * 0.1, x + tp * 0.52, y + Math.sin(phase + 1) * tp * 0.02)
+      g.quadraticCurveTo(x + tp * 0.22, y - tp * 0.08, x + tp * 0.44, y)
       g.stroke()
-      drawn += 1
-      if (drawn >= 14) break
     }
     g.restore()
   }
