@@ -282,6 +282,13 @@ button:focus-visible {
   max-width: calc(100vw - 24px);
 }
 
+#alphabet[hidden],
+#heroes[hidden],
+#letter-strip[hidden],
+#nocap[hidden] {
+  display: none;
+}
+
 #purse {
   margin: 0;
   padding: 2px 10px;

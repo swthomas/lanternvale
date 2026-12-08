@@ -234,7 +234,7 @@ export function createThrows(setup: RewardSetup): RewardRound {
       drawGlyph(g, face(), w / 2, 54, 40)
       for (let i = 0; i < SHOTS; i++) {
         g.beginPath()
-        g.arc(w - 36, 28 + i * 26, 8, 0, Math.PI * 2)
+        g.arc(56, h * 0.22 + i * 28, 9, 0, Math.PI * 2)
         g.fillStyle = i < used ? (i < makes ? '#3e6b4f' : '#c4b8a4') : '#fffaf0'
         g.fill()
         g.strokeStyle = '#24312b'
@@ -245,7 +245,10 @@ export function createThrows(setup: RewardSetup): RewardRound {
         if (ball.held) continue
         const bx = ball.fx * w
         const by = ball.fy * h
-        g.fillStyle = '#e07a3d'
+        const fill = g.createRadialGradient(bx - 8, by - 8, 2, bx, by, 28)
+        fill.addColorStop(0, '#ffd7b0')
+        fill.addColorStop(1, '#e07a3d')
+        g.fillStyle = fill
         g.beginPath()
         g.arc(bx, by, 28, 0, Math.PI * 2)
         g.fill()

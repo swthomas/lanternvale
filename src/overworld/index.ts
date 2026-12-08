@@ -4,6 +4,7 @@ import { drawGlyph } from '../glyphs'
 import type { WorldSave } from '../mastery'
 import { buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
+import { buildStory, groundKind, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
 import { Sfx } from './sfx'
@@ -36,28 +37,7 @@ const KEY_MAP: Record<string, 'left' | 'right' | 'up' | 'down' | 'act'> = {
   KeyE: 'act',
 }
 
-// Ninja Adventure walk sheets: 4 frames across, rows down, left, right, up. Each frame is 16×16.
 const STICKERS = ['lantern', 'spark', 'meadow']
-
-function loadImage(src: string): Promise<HTMLCanvasElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => {
-      const copy = document.createElement('canvas')
-      copy.width = img.width
-      copy.height = img.height
-      const g = copy.getContext('2d')
-      if (!g) {
-        reject(new Error(`Could not copy ${src}`))
-        return
-      }
-      g.drawImage(img, 0, 0)
-      resolve(copy)
-    }
-    img.onerror = () => reject(new Error(`Could not load ${src}`))
-    img.src = src
-  })
-}
 
 type HuntStone = { x: number; y: number; index: number; glyph: string; wobble: number }
 
@@ -86,8 +66,8 @@ export class Overworld {
 
   private readonly canvas: HTMLCanvasElement
   private readonly g: CanvasRenderingContext2D
-  private tiles!: CanvasImageSource
-  private heroSheets!: { boy: CanvasImageSource; girl: CanvasImageSource }
+  private art: StoryArt | null = null
+  private theme: StoryTheme = 'village'
   private hero: Hero = 'boy'
   private cam = { x: 0, y: 0 }
   private keys = { left: false, right: false, up: false, down: false }
@@ -138,13 +118,8 @@ export class Overworld {
   }
 
   static async create(canvas: HTMLCanvasElement, base: string): Promise<Overworld> {
+    void base
     const o = new Overworld(canvas)
-    o.tiles = await loadImage(`${base}art/tiny-town.png`)
-    const [boy, girl] = await Promise.all([
-      loadImage(`${base}art/hero-boy.png`),
-      loadImage(`${base}art/hero-girl.png`),
-    ])
-    o.heroSheets = { boy, girl }
     void o.sfx.load()
     o.bind()
     o.paintPicker()
@@ -152,6 +127,7 @@ export class Overworld {
   }
 
   paintPicker(): void {
+    const portraits = buildStory(48)
     for (const [id, hero] of [
       ['portrait-boy', 'boy'],
       ['portrait-girl', 'girl'],
@@ -160,9 +136,10 @@ export class Overworld {
       if (!canvas) continue
       const g = canvas.getContext('2d')
       if (!g) continue
-      g.imageSmoothingEnabled = false
+      g.imageSmoothingEnabled = true
       g.clearRect(0, 0, canvas.width, canvas.height)
-      g.drawImage(this.heroSheets[hero], 0, 0, 16, 16, 8, 4, 48, 48)
+      const frame = portraits.hero[hero][0][0]
+      g.drawImage(frame, 8, 2, 48, 60)
     }
   }
 
@@ -852,30 +829,30 @@ export class Overworld {
 
   // ---------------------------------------------------------------- draw
   private resize(): void {
-    const dpr = Math.min(1, window.devicePixelRatio || 1)
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
     const cssW = this.canvas.clientWidth || window.innerWidth
     const cssH = this.canvas.clientHeight || window.innerHeight
-    const cap = cssH > 720 ? 720 / cssH : 1
-    const w = Math.max(2, Math.round(cssW * cap * dpr))
-    const h = Math.max(2, Math.round(cssH * cap * dpr))
+    const w = Math.max(2, Math.round(cssW * dpr))
+    const h = Math.max(2, Math.round(cssH * dpr))
     this.canvas.width = w
     this.canvas.height = h
     this.devW = w
     this.devH = h
-    // Integer pixel scale keeps the pixel art crisp. About 13 tiles across.
+    // About 13 tiles across, drawn at the backing-store size so nothing is scaled up.
     const s = Math.max(2, Math.round(w / (TILE * 13)))
-    this.tilePx = TILE * s
+    const next = TILE * s
+    if (next !== this.tilePx) this.art = null
+    this.tilePx = next
     this.clamp()
+  }
+
+  private stamps(): StoryArt {
+    if (!this.art || this.art.tile !== this.tilePx || this.art.theme !== this.theme) this.art = buildStory(this.tilePx, this.theme)
+    return this.art
   }
 
   private clamp(): void {
     clampCamera(this.cam, this.devW / this.tilePx, this.devH / this.tilePx, this.map)
-  }
-
-  private tile(idx: number, dx: number, dy: number): void {
-    const sx = (idx % 12) * TILE
-    const sy = Math.floor(idx / 12) * TILE
-    this.g.drawImage(this.tiles, sx, sy, TILE, TILE, Math.round(dx), Math.round(dy), this.tilePx, this.tilePx)
   }
 
   private screenX(wx: number): number {
@@ -892,38 +869,29 @@ export class Overworld {
       g.save()
       g.translate(Math.sin(this.t * 48) * 7, 0)
     }
-    // WebKit in this test stack crashes if pixelated drawImage runs on the village sheet.
-    const safari = 'GestureEvent' in window
-    g.imageSmoothingEnabled = safari
-    g.fillStyle = '#7ec850'
+    g.imageSmoothingEnabled = true
+    g.fillStyle = this.theme === 'grove' ? '#6eaf62' : '#7dbe6a'
     g.fillRect(0, 0, this.devW, this.devH)
     if ((window as unknown as { __skipDraw?: boolean }).__skipDraw) {
       if (this.shake > 0) g.restore()
       return
     }
     const tp = this.tilePx
+    const art = this.stamps()
     const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
     const x1 = Math.min(this.map.w - 1, Math.ceil(this.cam.x + this.devW / tp / 2) + 1)
     const y0 = Math.max(0, Math.floor(this.cam.y - this.devH / tp / 2) - 1)
     const y1 = Math.min(this.map.h - 1, Math.ceil(this.cam.y + this.devH / tp / 2) + 2)
 
-    // Ground layer.
+    // Ground layer. Stamps are already the tile size, so this is a blit.
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const idx = this.map.ground[y * this.map.w + x]
-        if (idx === 43) this.tile(0, this.screenX(x), this.screenY(y))
-        this.tile(idx, this.screenX(x), this.screenY(y))
+        const kind = groundKind(this.map.ground[y * this.map.w + x])
+        const stamp = kind === 'stone' ? art.stone : kind === 'path' ? art.path : kind === 'grassB' ? art.grassB : art.grass
+        g.drawImage(stamp, this.screenX(x), this.screenY(y), tp, tp)
       }
-    for (const d of this.map.decor) {
-      if (d.x < x0 || d.x > x1 || d.y < y0 || d.y > y1) continue
-      if (d.tile === 2 || d.tile === 29) this.tile(d.tile, this.screenX(d.x), this.screenY(d.y))
-    }
     for (const cell of this.map.water) {
       if (cell.x < x0 || cell.x > x1 || cell.y < y0 || cell.y > y1) continue
-      g.fillStyle = '#3f93c8'
-      g.fillRect(Math.round(this.screenX(cell.x)), Math.round(this.screenY(cell.y)), tp, tp)
-      g.fillStyle = 'rgba(255,255,255,0.35)'
-      const drift = Math.sin(this.t * 2 + cell.x) * tp * 0.08
-      g.fillRect(Math.round(this.screenX(cell.x) + tp * 0.15 + drift), Math.round(this.screenY(cell.y) + tp * 0.28), tp * 0.45, Math.max(2, tp * 0.12))
+      g.drawImage(art.water, this.screenX(cell.x), this.screenY(cell.y), tp, tp)
     }
     this.drawPads()
 
@@ -936,24 +904,27 @@ export class Overworld {
       items.push({
         y: t.y + 1,
         draw: () => {
-          this.tile(t.kind === 'pine' ? 16 : 15, this.screenX(t.x), this.screenY(t.y))
-          this.tile(t.kind === 'pine' ? 4 : 3, this.screenX(t.x), this.screenY(t.y - 1))
+          const stamp = t.kind === 'pine' ? art.pine : art.autumn
+          g.drawImage(stamp, this.screenX(t.x) - tp * 0.15, this.screenY(t.y) - tp * 1.15, tp * 1.3, tp * 2.1)
         },
       })
     }
     for (const b of this.map.bushes) {
       if (!inView(b.x, b.y)) continue
-      items.push({ y: b.y + 1, draw: () => this.tile(5, this.screenX(b.x), this.screenY(b.y)) })
+      items.push({ y: b.y + 1, draw: () => g.drawImage(art.bush, this.screenX(b.x), this.screenY(b.y), tp, tp * 0.8) })
     }
     for (const d of this.map.decor) {
-      if (d.tile === 2 || d.tile === 29 || !inView(d.x, d.y)) continue
+      if (!inView(d.x, d.y)) continue
       items.push({
         y: d.y + 1,
         draw: () => {
-          this.tile(d.tile, this.screenX(d.x), this.screenY(d.y))
+          const stamp = d.tile === 81 ? art.fence : d.tile === 95 ? art.post : art.flower
+          g.drawImage(stamp, this.screenX(d.x), this.screenY(d.y) - (d.tile === 95 ? tp * 0.3 : 0), tp, d.tile === 95 ? tp * 1.3 : tp)
           if (d.tile === 95 && !this.meadowReady()) {
-            g.fillStyle = 'rgba(40,40,60,0.45)'
-            g.fillRect(Math.round(this.screenX(d.x)), Math.round(this.screenY(d.y)), tp, tp)
+            g.fillStyle = 'rgba(40,40,60,0.28)'
+            g.beginPath()
+            g.arc(this.screenX(d.x + 0.5), this.screenY(d.y + 0.2), tp * 0.28, 0, Math.PI * 2)
+            g.fill()
           }
         },
       })
@@ -971,10 +942,7 @@ export class Overworld {
           const born = (i + 1) * 0.7
           const fade = Math.min(1, Math.max(0, (this.guideAge - born) / 0.35 + 1))
           g.globalAlpha = fade
-          g.fillStyle = '#ffe066'
-          g.beginPath()
-          g.arc(this.screenX(coin.x), this.screenY(coin.y), tp * 0.16, 0, Math.PI * 2)
-          g.fill()
+          g.drawImage(art.coin, this.screenX(coin.x) - tp * 0.22, this.screenY(coin.y) - tp * 0.28, tp * 0.55, tp * 0.55)
           g.globalAlpha = 1
         },
       })
@@ -984,10 +952,7 @@ export class Overworld {
         y: bit.y,
         draw: () => {
           g.globalAlpha = Math.max(0, bit.life)
-          g.fillStyle = '#ffe066'
-          g.beginPath()
-          g.arc(this.screenX(bit.x), this.screenY(bit.y), tp * 0.14, 0, Math.PI * 2)
-          g.fill()
+          g.drawImage(art.coin, this.screenX(bit.x) - tp * 0.18, this.screenY(bit.y) - tp * 0.18, tp * 0.4, tp * 0.4)
           g.globalAlpha = 1
         },
       })
@@ -1006,10 +971,7 @@ export class Overworld {
       items.push({
         y: sign.y + 1,
         draw: () => {
-          g.fillStyle = '#6b5344'
-          g.fillRect(Math.round(this.screenX(sign.x) + tp * 0.42), Math.round(this.screenY(sign.y) + tp * 0.35), Math.max(3, tp * 0.12), tp * 0.65)
-          g.fillStyle = '#f4e2b0'
-          g.fillRect(Math.round(this.screenX(sign.x) + tp * 0.18), Math.round(this.screenY(sign.y) + tp * 0.12), tp * 0.64, tp * 0.36)
+          g.drawImage(art.sign, this.screenX(sign.x), this.screenY(sign.y) - tp * 0.2, tp, tp * 1.2)
         },
       })
     }
@@ -1049,7 +1011,9 @@ export class Overworld {
       g.globalAlpha = Math.max(0, Math.min(1, p.life / 0.4))
       g.fillStyle = p.color
       const s = p.size * (tp / 16)
-      g.fillRect(Math.round(this.screenX(p.x) - s / 2), Math.round(this.screenY(p.y) - s / 2), Math.ceil(s), Math.ceil(s))
+      g.beginPath()
+      g.arc(this.screenX(p.x), this.screenY(p.y), Math.max(2, s), 0, Math.PI * 2)
+      g.fill()
     }
     g.globalAlpha = 1
 
@@ -1062,9 +1026,9 @@ export class Overworld {
   }
 
   private drawHouse(h: { x: number; y: number; roof: 'red' | 'blue'; spot: SpotId | null }): void {
-    const red = h.roof === 'red'
-    const rows = red ? [[52, 53, 54], [64, 65, 66], [84, 85, 84]] : [[48, 49, 50], [60, 61, 62], [88, 89, 88]]
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) this.tile(rows[r][c], this.screenX(h.x + c), this.screenY(h.y + r))
+    const art = this.stamps()
+    const stamp = h.roof === 'red' ? art.houseRed : art.houseBlue
+    this.g.drawImage(stamp, this.screenX(h.x), this.screenY(h.y) - this.tilePx * 0.15, this.tilePx * 3, this.tilePx * 3.1)
     if (h.spot && this.progress.lit[h.spot] > 0) {
       // Lit lanterns glow above the door.
       const n = Math.min(3, this.progress.lit[h.spot])
@@ -1138,49 +1102,33 @@ export class Overworld {
 
   private drawLumi(): void {
     const g = this.g
+    const art = this.stamps()
     const x = this.screenX(this.lumi.x)
     const y = this.screenY(this.lumi.y + Math.sin(this.t * 4) * 0.08)
-    g.fillStyle = 'rgba(255, 214, 90, 0.35)'
-    g.beginPath()
-    g.arc(x, y, this.tilePx * 0.28, 0, 7)
-    g.fill()
-    g.fillStyle = '#fff6c2'
-    g.beginPath()
-    g.arc(x, y, this.tilePx * 0.1, 0, 7)
-    g.fill()
+    const s = this.tilePx * 0.7
+    g.drawImage(art.lumi, x - s / 2, y - s / 2, s, s)
   }
 
   private drawCritter(x: number, y: number): void {
-    const g = this.g
-    const sx = this.screenX(x)
-    const sy = this.screenY(y)
-    g.fillStyle = '#f4efe4'
-    g.beginPath()
-    g.arc(sx, sy, this.tilePx * 0.12, 0, 7)
-    g.fill()
-    g.fillStyle = '#e7c56a'
-    g.beginPath()
-    g.arc(sx - 4, sy - 6, 3, 0, 7)
-    g.arc(sx + 4, sy - 6, 3, 0, 7)
-    g.fill()
+    const art = this.stamps()
+    const s = this.tilePx * 0.55
+    this.g.drawImage(art.critter, this.screenX(x) - s / 2, this.screenY(y) - s / 2, s, s * 0.8)
   }
 
   private drawHero(): void {
     const g = this.g
-    const s = this.tilePx / TILE
+    const art = this.stamps()
     const frame = this.body.walkClock > 0 ? Math.floor(this.body.walkClock) % 4 : 0
     const src = heroSource(this.body.facing, frame)
-    const sx = src.sx
-    const sy = src.sy
+    const who: StoryWho = this.hero
+    const picture = art.hero[who][src.sx / 16][src.sy / 16]
     const fx = this.screenX(this.body.x)
     const fy = this.screenY(this.body.y)
-    g.fillStyle = 'rgba(0,0,0,0.2)'
-    g.beginPath()
-    g.arc(fx, fy, 5 * s, 0, 7)
-    g.fill()
-    const bob = this.reduced || this.body.walkClock <= 0 ? 0 : Math.abs(Math.sin((this.body.walkClock * Math.PI) / 2)) * -1 * s
+    const bob = this.reduced || this.body.walkClock <= 0 ? 0 : Math.abs(Math.sin((this.body.walkClock * Math.PI) / 2)) * -this.tilePx * 0.06
     const hop = this.hop > 0 ? -Math.sin((1 - this.hop / 0.55) * Math.PI) * this.tilePx * 0.45 : 0
-    g.drawImage(this.heroSheets[this.hero], sx, sy, 16, 16, Math.round(fx - 8 * s), Math.round(fy - 15 * s + bob + hop), 16 * s, 16 * s)
+    const w = this.tilePx
+    const h = this.tilePx * 1.45
+    g.drawImage(picture, fx - w / 2, fy - h + this.tilePx * 0.15 + bob + hop, w, h)
   }
 
   private drawLetter(letter: string, x: number, y: number, found: boolean, tp: number): void {

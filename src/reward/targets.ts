@@ -89,11 +89,14 @@ export function createTargets(setup: RewardSetup): RewardRound {
       g.fillRect(0, 0, w, h)
       bubbles.forEach((bubble, index) => {
         const wob = bubble.wobble > 0 ? Math.sin(t * 30) * 8 : 0
-        g.fillStyle = COLORS[index % COLORS.length]
+        const fill = g.createRadialGradient(bubble.x + wob - bubble.r * 0.3, bubble.y - bubble.r * 0.3, 4, bubble.x + wob, bubble.y, bubble.r)
+        fill.addColorStop(0, '#fff6ea')
+        fill.addColorStop(1, COLORS[index % COLORS.length])
+        g.fillStyle = fill
         g.beginPath()
         g.ellipse(bubble.x + wob, bubble.y, bubble.r, bubble.r * 1.15, 0, 0, Math.PI * 2)
         g.fill()
-        g.strokeStyle = 'rgba(255,255,255,0.8)'
+        g.strokeStyle = 'rgba(255,255,255,0.85)'
         g.lineWidth = 3
         g.stroke()
         paintLetter(g, bubble.letter, bubble.x + wob, bubble.y, bubble.r)
