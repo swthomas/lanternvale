@@ -3,9 +3,12 @@ import { describe, it } from 'node:test'
 import {
   dayKey,
   emptyProgress,
+  clearTodayTimer,
   emptySave,
+  isCapDisabled,
   isHardStopped,
   loadSave,
+  sessionBlocked,
   recordAnswer,
   STREAK_TO_MASTER,
 } from '../src/mastery.ts'
@@ -41,6 +44,43 @@ describe('mastery', () => {
     assert.equal(save.numbers.answered, 0)
     assert.equal(loadSave('not json').sessionMinutes, 10)
     assert.equal(loadSave('{"sessionMinutes":4}').sessionMinutes, 10)
+  })
+
+  it("clears today's timer and keeps progress", () => {
+    const save = emptySave()
+    save.stoppedOn = '2026-12-08'
+    save.sessionStartedAt = 1_700_000_000_000
+    save.sessionMinutes = 10
+    save.letters.correct = 3
+    save.world.stars = 2
+    const next = clearTodayTimer(save)
+    const later = new Date(2026, 11, 8, 15, 0, 0)
+    assert.equal(next.stoppedOn, null)
+    assert.equal(next.sessionStartedAt, null)
+    assert.equal(next.letters.correct, 3)
+    assert.equal(next.world.stars, 2)
+    assert.equal(next.sessionMinutes, 10)
+    assert.equal(isHardStopped(next, later), false)
+    assert.equal(sessionBlocked(next, later, false), false)
+    assert.equal(sessionBlocked(save, later, false), true)
+  })
+
+  it('turns the cap off only for nocap=1', () => {
+    const now = new Date(2026, 11, 8, 12, 0, 0)
+    const stopped = emptySave()
+    stopped.stoppedOn = dayKey(now)
+    const expired = emptySave()
+    expired.sessionMinutes = 10
+    expired.sessionStartedAt = now.getTime() - 11 * 60_000
+    assert.equal(isCapDisabled(null), false)
+    assert.equal(isCapDisabled(''), false)
+    assert.equal(isCapDisabled('0'), false)
+    assert.equal(isCapDisabled('1'), true)
+    assert.equal(sessionBlocked(stopped, now, false), true)
+    assert.equal(sessionBlocked(stopped, now, true), false)
+    assert.equal(sessionBlocked(expired, now, false), true)
+    assert.equal(sessionBlocked(expired, now, true), false)
+    assert.equal(sessionBlocked(emptySave(), now, false), false)
   })
 
   it('stops on the saved day only', () => {

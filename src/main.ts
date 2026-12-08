@@ -21,7 +21,9 @@ import {
 import {
   dayKey,
   emptySave,
-  isHardStopped,
+  clearTodayTimer,
+  isCapDisabled,
+  sessionBlocked,
   isSessionChoice,
   loadSave,
   recordAnswer,
@@ -43,6 +45,7 @@ const world2 = params.get('world') !== '1'
 const ROUND_LENGTH = 3
 const stopInRaw = params.get('stopIn')
 const stopInMs = testMode && stopInRaw ? Number(stopInRaw) : null
+const noCap = isCapDisabled(params.get('nocap'))
 
 const view = document.querySelector<HTMLCanvasElement>('#view')
 const startScreen = mustGet('start')
@@ -341,7 +344,7 @@ function finishStop(): void {
 }
 
 function tick(): void {
-  if (phase === 'boot' || phase === 'stopped' || sessionAnchor == null) return
+  if (noCap || phase === 'boot' || phase === 'stopped' || sessionAnchor == null) return
   const end = deadline()
   if (end == null || Date.now() < end) return
   if (busy) {
@@ -647,6 +650,26 @@ function bindChrome(): void {
     persist()
     paintParent()
   })
+  mustGet<HTMLButtonElement>('reset-today').addEventListener('click', () => {
+    save = clearTodayTimer(save)
+    sessionAnchor = Date.now()
+    save.sessionStartedAt = sessionAnchor
+    pausedAccum = 0
+    pauseBegan = null
+    stopPending = false
+    persist()
+    parentScreen.hidden = true
+    stoppedScreen.hidden = true
+    startScreen.hidden = true
+    if (world2 && overworld) {
+      startExplore(null)
+      return
+    }
+    phase = 'walk'
+    showHud(true)
+    mark('')
+    spoken('Tap the ground where you want to walk.')
+  })
   againButton.addEventListener('click', () => {
     save.stoppedOn = null
     save.sessionStartedAt = null
@@ -785,10 +808,9 @@ async function main(): Promise<void> {
         }
       : undefined,
   }
-  const alreadyStopped =
-    !testMode &&
-    (isHardStopped(save, new Date()) ||
-      (save.sessionStartedAt != null && Date.now() >= save.sessionStartedAt + save.sessionMinutes * 60_000))
+  const capBadge = document.getElementById('nocap')
+  if (capBadge) capBadge.hidden = !noCap
+  const alreadyStopped = !testMode && sessionBlocked(save, new Date(), noCap)
   if (alreadyStopped) {
     if (!save.stoppedOn) {
       save.stoppedOn = dayKey(new Date())

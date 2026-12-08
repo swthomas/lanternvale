@@ -76,6 +76,28 @@ export function isHardStopped(save: SaveData, now: Date): boolean {
   return save.stoppedOn === dayKey(now)
 }
 
+/** Clears today's stop and the clock. Progress, stars, and the chosen length stay. */
+export function clearTodayTimer(save: SaveData): SaveData {
+  return {
+    ...save,
+    stoppedOn: null,
+    sessionStartedAt: null,
+  }
+}
+
+/** `?nocap=1` turns the daily cap off for this page load. Anything else leaves it on. */
+export function isCapDisabled(flag: string | null): boolean {
+  return flag === '1'
+}
+
+/** True when the child should see the end screen. A disabled cap never blocks. */
+export function sessionBlocked(save: SaveData, now: Date, capDisabled: boolean): boolean {
+  if (capDisabled) return false
+  if (isHardStopped(save, now)) return true
+  if (save.sessionStartedAt == null) return false
+  return now.getTime() >= save.sessionStartedAt + save.sessionMinutes * 60_000
+}
+
 export function isSessionChoice(value: number): value is SessionMinutes {
   return value === 5 || value === 10 || value === 15
 }
