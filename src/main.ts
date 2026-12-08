@@ -38,8 +38,8 @@ type Phase = 'boot' | 'walk' | 'explore' | 'hunt' | 'letters' | 'numbers' | 'sto
 
 const params = new URLSearchParams(location.search)
 const testMode = params.get('test') === '1'
-// ?world=2 turns on the top-down overworld (keyboard, tap and d-pad). Without it the original first-person walk runs.
-const world2 = params.get('world') === '2'
+// The top-down overworld (keyboard, tap and d-pad) is the default. ?world=1 opens the original first-person walk instead.
+const world2 = params.get('world') !== '1'
 const ROUND_LENGTH = 3
 const stopInRaw = params.get('stopIn')
 const stopInMs = testMode && stopInRaw ? Number(stopInRaw) : null
