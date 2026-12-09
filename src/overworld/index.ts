@@ -1335,8 +1335,8 @@ export class Overworld {
     const poly = this.map.island
     for (let i = 0; i < poly.length; i++) {
       const p = poly[i]
-      const dx = p.x - 28
-      const dy = p.y - 13.9
+      const dx = p.x - 30
+      const dy = p.y - 18
       const len = Math.hypot(dx, dy) || 1
       const wave = Math.sin(i * 0.85 + this.t * 1.6) * 0.12
       const x = this.screenX(p.x + (dx / len) * (0.18 + wave))
@@ -1395,13 +1395,21 @@ export class Overworld {
       const cy = this.screenY(s.y + 0.55)
       const pulse = 1 + Math.sin(this.t * 3) * 0.06
       const locked = s.id === 'reward' && !this.meadowReady()
-      g.fillStyle = locked ? 'rgba(150,150,170,0.55)' : 'rgba(255,214,90,0.6)'
-      g.beginPath()
-      g.arc(cx, cy, this.tilePx * 0.38 * pulse, 0, 7)
-      g.fill()
-      g.strokeStyle = locked ? 'rgba(110,110,130,0.9)' : 'rgba(255,255,255,0.95)'
-      g.lineWidth = Math.max(2, this.tilePx / 24)
-      g.stroke()
+      const art = this.stamps()
+      const tp = this.tilePx
+      if (!locked) {
+        g.fillStyle = `rgba(255, 214, 90, ${0.35 * pulse})`
+        g.beginPath()
+        g.arc(cx, cy, tp * 0.42, 0, Math.PI * 2)
+        g.fill()
+      }
+      g.drawImage(art.sign, cx - tp * 0.42, cy - tp * 0.85, tp * 0.84, tp * 1.05)
+      g.fillStyle = '#24312b'
+      g.font = `700 ${Math.round(tp * 0.28)}px Palatino, serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(locked ? '…' : 'Aa', cx, cy - tp * 0.42)
+      if (locked) g.drawImage(art.fence, cx - tp * 0.48, cy - tp * 0.05, tp * 0.96, tp * 0.62)
       if (this.dw.id === s.id && this.dw.t > 0) {
         g.strokeStyle = '#3e6b4f'
         g.lineWidth = Math.max(4, this.tilePx / 10)
@@ -1476,16 +1484,23 @@ export class Overworld {
       g.drawImage(picture, cx - tp * 0.8 * scale, footY - tp * 1.35 * scale, tp * 1.6 * scale, tp * 1.35 * scale)
     }
     if (!found) {
-      g.fillStyle = theme.patch
-      g.beginPath()
-      g.arc(cx, footY - tp * 0.58, tp * 0.58, 0, Math.PI * 2)
-      g.fill()
-      g.strokeStyle = '#6b3a1f'
-      g.lineWidth = Math.max(3, tp * 0.09)
-      g.stroke()
       const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.06 : 0
-      g.fillStyle = theme.ink
-      drawGlyph(g, letter, cx + shake, footY - tp * 0.58, tp * theme.letter)
+      const ly = footY - tp * 0.55
+      if (theme.contrast === 'light-on-dark') {
+        const shade = g.createRadialGradient(cx, ly, tp * 0.04, cx, ly, tp * 0.5)
+        shade.addColorStop(0, 'rgba(48, 24, 10, 0.5)')
+        shade.addColorStop(1, 'rgba(48, 24, 10, 0)')
+        g.fillStyle = shade
+        g.beginPath()
+        g.arc(cx, ly, tp * 0.5, 0, Math.PI * 2)
+        g.fill()
+      }
+      drawGlyph(g, letter, cx + shake, ly, tp * theme.letter, {
+        fill: theme.ink,
+        stroke: theme.stroke,
+        strokeWidth: Math.max(2, tp * 0.032),
+        shadow: theme.contrast === 'light-on-dark',
+      })
     }
   }
 

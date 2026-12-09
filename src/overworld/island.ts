@@ -8,7 +8,7 @@ import { insidePond, roadLine } from './map.ts'
  */
 
 const W = 56
-const H = 28
+const H = 40
 
 type Mode = 'beach' | 'jungle'
 
@@ -30,7 +30,7 @@ const JUNGLE_NODES: PathNode[] = [
   { id: 'j1', x: 40.0, y: 17.4 },
   { id: 'j2', x: 32.0, y: 13.2 },
   { id: 'light', x: 16.4, y: 9.2 },
-  { id: 'tree', x: 24.6, y: 8.2 },
+  { id: 'tree', x: 15.2, y: 6.4 },
   { id: 'huts', x: 46.4, y: 14.6 },
   { id: 'dock', x: 51.6, y: 17.2 },
   { id: 'lagoonNear', x: 28.4, y: 16.6 },
@@ -60,40 +60,57 @@ function nodeById(nodes: PathNode[], id: string): PathNode {
   return found
 }
 
-export const ISLAND_CX = 28
-export const ISLAND_CY = 13.9
+export const ISLAND_CX = 30
+export const ISLAND_CY = 18
+
+function angDist(a: number, b: number): number {
+  let d = Math.abs(a - b)
+  if (d > Math.PI) d = Math.PI * 2 - d
+  return d
+}
+
+function bump(angle: number, center: number, width: number): number {
+  const d = angDist(angle, center)
+  if (d > width * 3) return 0
+  return Math.exp(-(d * d) / (width * width))
+}
 
 function islandPoint(angle: number, salt: number): { x: number; y: number } {
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
-  const wobble = 0.93 + Math.sin(angle * 2 + salt) * 0.06 + Math.sin(angle * 5 + salt * 1.7) * 0.03
-  const rx = 22.4 * wobble
-  const ry = 11.05 * wobble
-  return { x: ISLAND_CX + c * rx, y: ISLAND_CY + s * ry }
+  const wrap = (a: number) => (a < 0 ? a + Math.PI * 2 : a)
+  const cove = wrap(Math.atan2(19 - ISLAND_CY, 7.5 - ISLAND_CX))
+  const head = wrap(Math.atan2(7.5 - ISLAND_CY, 13 - ISLAND_CX))
+  const north = wrap(Math.atan2(3.5 - ISLAND_CY, 26 - ISLAND_CX))
+  const south = wrap(Math.atan2(34 - ISLAND_CY, 42 - ISLAND_CX))
+  let scale = 1
+  scale += Math.sin(angle * 2 + salt) * 0.035
+  scale += Math.sin(angle * 3 + salt * 1.2) * 0.028
+  scale -= bump(angle, cove, 0.22) * 0.18
+  scale += bump(angle, head, 0.34) * 0.12
+  const rx = 20.4 * scale
+  const ry = 8.35 * scale
+  let x = ISLAND_CX + Math.cos(angle) * rx
+  let y = ISLAND_CY + Math.sin(angle) * ry
+  const northPull = bump(angle, north, 0.55)
+  y -= northPull * 8.5
+  x += northPull * Math.sin(angle * 2) * 1.4
+  const southPull = bump(angle, south, 0.42)
+  y += southPull * 11
+  x += southPull * 3.2
+  return { x, y }
 }
 
 function islandOutline(salt: number): { x: number; y: number }[] {
   const pts: { x: number; y: number }[] = []
-  let target = Math.atan2(2.5 - ISLAND_CY, 10.5 - ISLAND_CX)
+  let target = Math.atan2(3.2 - ISLAND_CY, 10.5 - ISLAND_CX)
   if (target < 0) target += Math.PI * 2
-  for (let i = 0; i < 64; i++) {
-    const angle = (i / 64) * Math.PI * 2
+  for (let i = 0; i < 72; i++) {
+    const angle = (i / 72) * Math.PI * 2
     const p = islandPoint(angle, salt)
-    let d = Math.abs(angle - target)
-    if (d > Math.PI) d = Math.PI * 2 - d
-    if (d < 0.55) {
-      const k = 1 - d / 0.55
-      p.x += (10.5 - p.x) * k
-      p.y += (1.5 - p.y) * k
-    }
-    let south = Math.atan2(23.6 - ISLAND_CY, 20.2 - ISLAND_CX)
-    if (south < 0) south += Math.PI * 2
-    let sd = Math.abs(angle - south)
-    if (sd > Math.PI) sd = Math.PI * 2 - sd
-    if (sd < 0.7) {
-      const k = (1 - sd / 0.7) * 0.85
-      p.x += (20.8 - p.x) * k
-      p.y += (24.2 - p.y) * k
+    const d = angDist(angle, target)
+    if (d < 0.42) {
+      const k = 1 - d / 0.42
+      p.x += (10.8 - p.x) * k * 0.85
+      p.y += (2.6 - p.y) * k * 0.85
     }
     pts.push(p)
   }
@@ -151,7 +168,7 @@ export function buildIsland(mode: Mode): OverMap {
   const lagoon: Pond =
     mode === 'jungle'
       ? { cx: 24.5, cy: 17.9, rx: 3.15, ry: 2.15, salt: 1.7 }
-      : { cx: 38.3, cy: 15.3, rx: 2.15, ry: 1.9, salt: 0.8 }
+      : { cx: 38.3, cy: 15.3, rx: 2.7, ry: 2.45, salt: 0.8 }
   const graph = { nodes, edges: EDGES.map((edge) => ({ ...edge })) }
   const roads: Road[] = graph.edges.map((edge, index) => {
     const a = nodeById(nodes, edge.a)
@@ -181,7 +198,7 @@ export function buildIsland(mode: Mode): OverMap {
   const onBridgeCell = (x: number, y: number) => {
     const cx = x + 0.5
     const cy = y + 0.5
-    return bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, cx, cy) <= 0.62)
+    return bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, cx, cy) <= 0.85)
   }
   const onPath = (x: number, y: number) => {
     const cx = x + 0.5
@@ -253,7 +270,7 @@ export function buildIsland(mode: Mode): OverMap {
       const oy = Math.sin(angle)
       const along = dx * ox + dy * oy
       const side = Math.abs(dx * oy - dy * ox)
-      if (along > 0.4 && along < 3.2 && side < 0.85) return true
+      if (along > 0.3 && along < 5.4 && side < 0.9) return true
     }
     return false
   }
@@ -261,14 +278,15 @@ export function buildIsland(mode: Mode): OverMap {
     for (let x = 2; x < W - 2; x++) {
       if (solid[at(x, y)] || ground[at(x, y)] === 39 || reserved.has(`${x},${y}`)) continue
       if (bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x + 0.5, y + 0.5) < 1)) continue
-      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < 1.65)) continue
-      if (blockedLane(x, y)) continue
-      if (x >= 18 && x <= 26 && y >= 18 && y <= 22) continue
       const r = hash(x, y, mode === 'jungle' ? 9 : 4)
       const gate = mode === 'jungle' ? 0.18 : 0.14
       if (r > gate) continue
-      if (y <= 4 && x >= 8 && x <= 18) continue
       const kind = r < gate * 0.45 ? 'palm' : 'leaf'
+      const gap = kind === 'palm' ? 2.35 : 2.1
+      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < gap)) continue
+      if (blockedLane(x, y)) continue
+      if (x >= 18 && x <= 26 && y >= 18 && y <= 22) continue
+      if (y <= 4 && x >= 8 && x <= 18) continue
       trees.push({ x, y, kind, scale: 0.78 + hash(x, y, 6) * 0.55 })
       solid[at(x, y)] = true
     }
@@ -279,11 +297,13 @@ export function buildIsland(mode: Mode): OverMap {
       if (solid[at(x, y)] || ground[at(x, y)] === 39) continue
       if (bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x + 0.5, y + 0.5) < 1)) continue
       if (!inPoly(island, x + 0.5, y + 0.5) || insidePond(lagoon, x + 0.5, y + 0.5)) continue
-      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < 1.65)) continue
+      const kind = hash(x, y, 3) < 0.45 ? 'palm' : 'leaf'
+      const gap = kind === 'palm' ? 2.35 : 2.1
+      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < gap)) continue
       if (x >= 18 && x <= 26 && y >= 17 && y <= 22) continue
       if (y <= 4 && x >= 8 && x <= 18) continue
       if (hash(x, y, 8) > 0.82) continue
-      trees.push({ x, y, kind: hash(x, y, 3) < 0.5 ? 'palm' : 'leaf', scale: 0.8 + hash(x, y, 2) * 0.4 })
+      trees.push({ x, y, kind, scale: 0.8 + hash(x, y, 2) * 0.4 })
       solid[at(x, y)] = true
     }
   }
@@ -292,24 +312,24 @@ export function buildIsland(mode: Mode): OverMap {
   const tree = nodeById(nodes, 'tree')
   const dock = nodeById(nodes, 'dock')
   const far = nodeById(nodes, 'lagoonFar')
-  const clearSpot = (x: number, y: number) => {
+  const clearSpot = (x: number, y: number, gap: number) => {
     let px = x
     let py = y
-    for (let n = 0; n < 8; n++) {
-      const near = letters.find((cell) => Math.hypot(cell.x + 0.5 - px, cell.y + 0.5 - py) < 1.7)
+    for (let n = 0; n < 14; n++) {
+      const near = letters.find((cell) => Math.hypot(cell.x + 0.5 - px, cell.y + 0.5 - py) < gap)
       if (!near) break
       const ang = Math.atan2(py - (near.y + 0.5), px - (near.x + 0.5)) || n
-      px += Math.cos(ang) * 0.6
-      py += Math.sin(ang) * 0.6
+      px += Math.cos(ang) * 0.45
+      py += Math.sin(ang) * 0.45
     }
     return { x: px, y: py }
   }
   const hutNode = nodeById(nodes, 'huts')
-  const gazebo = clearSpot(hutNode.x + 1.8, hutNode.y - 1.6)
+  const gazebo = clearSpot(hutNode.x + 1.8, hutNode.y - 1.6, 2.15)
   const props: Prop[] = [
-    { ...clearSpot(light.x, light.y - 0.2), kind: 'lighthouse', scale: 1.15 },
-    { ...clearSpot(tree.x, tree.y - 0.3), kind: 'treehouse', scale: 1.2 },
-    { ...clearSpot(far.x + 0.2, far.y - 0.6), kind: 'falls', scale: 1.25 },
+    { ...clearSpot(light.x, light.y - 0.2, 2.15), kind: 'lighthouse', scale: 1 },
+    { ...clearSpot(tree.x, tree.y - 0.3, 2.85), kind: 'treehouse', scale: 1 },
+    { ...clearSpot(far.x + 0.2, far.y - 0.6, 2.4), kind: 'falls', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1.1 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     { x: dock.x - 1.4, y: dock.y - 1.6, kind: 'boat', scale: 1 },
@@ -325,7 +345,8 @@ export function buildIsland(mode: Mode): OverMap {
     for (let x = 3; x < W - 3 && bushes.length < 24; x++) {
       if (solid[at(x, y)] || ground[at(x, y)] === 39) continue
       if (!inPoly(island, x + 0.5, y + 0.5) || insidePond(lagoon, x + 0.5, y + 0.5)) continue
-      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < 1.65)) continue
+      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < 1.75)) continue
+      if (blockedLane(x, y)) continue
       if (bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x + 0.5, y + 0.5) < 1)) continue
       if (hash(x, y, 11) > 0.16) continue
       bushes.push({ x, y })
@@ -343,19 +364,22 @@ export function buildIsland(mode: Mode): OverMap {
     const y = Math.round(p.y - Math.sin(angle) * (shore ? 0.2 : 1.35))
     if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue
     if (!shore && (solid[at(x, y)] || ground[at(x, y)] === 39)) continue
-    if (letters.some((cell) => Math.hypot(cell.x - x, cell.y - y) < 1.65)) continue
+    const tile = decorTiles[i % decorTiles.length]
+    const decorGap = tile === 2 ? 1.5 : tile === 33 ? 1.55 : 1.7
+    if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < decorGap)) continue
     if (Math.hypot(x - tree.x, y - tree.y) < 2.4) continue
-    decor.push({ x, y, tile: decorTiles[i % decorTiles.length] })
+    decor.push({ x, y, tile })
   }
 
-  const spots = mode === 'beach' ? [{ id: 'reward' as const, x: 17, y: 16, icon: 'Aa' }] : []
+  const spots = mode === 'beach' ? [{ id: 'reward' as const, x: 30, y: 16, icon: 'Aa' }] : []
   if (spots[0]) solid[at(spots[0].x, spots[0].y)] = false
   if (mode === 'beach') solid[at(15, 18)] = true
   repairLetters(letters, island, lagoon, solid)
   for (const cell of letters) {
     if (!inPoly(island, cell.x + 0.5, cell.y + 0.5) || insidePond(lagoon, cell.x + 0.5, cell.y + 0.5)) continue
     for (let i = trees.length - 1; i >= 0; i--) {
-      if (Math.hypot(trees[i].x + 0.5 - (cell.x + 0.5), trees[i].y + 0.5 - (cell.y + 0.5)) < 1.65) trees.splice(i, 1)
+      const gap = trees[i].kind === 'palm' ? 2.35 : 2.1
+      if (Math.hypot(trees[i].x + 0.5 - (cell.x + 0.5), trees[i].y + 0.5 - (cell.y + 0.5)) < gap) trees.splice(i, 1)
     }
     solid[at(cell.x, cell.y)] = false
     fluid[at(cell.x, cell.y)] = false
@@ -394,7 +418,10 @@ export function buildIsland(mode: Mode): OverMap {
     signs: mode === 'beach' ? [{ x: 15, y: 18 }] : [{ x: 15, y: 18 }],
     roads,
     ponds: [lagoon],
-    clearings: [],
+    clearings: [
+      { cx: 8.4, cy: 23.2, rx: 1.5, ry: 0.7, salt: 0.4 },
+      { cx: 52.2, cy: 22.6, rx: 1.7, ry: 0.75, salt: -0.5 },
+    ],
     fluid,
     glints: foamGlints(island, lagoon),
     island,
@@ -447,17 +474,17 @@ function repairLetters(
 }
 
 const BEACH_LETTERS: [number, number][] = [
-  [18, 22], [14, 18], [9, 15], [8, 9], [9, 4], [11, 7], [11, 12], [15, 8],
-  [13, 4], [17, 4], [18, 10], [15, 13], [18, 18], [22, 22], [28, 23], [34, 23],
-  [39, 22], [44, 20], [48, 16], [48, 12], [45, 9], [45, 14], [41, 18], [42, 12],
-  [42, 7], [37, 5],
+  [18, 22], [23, 25], [29, 25], [34, 28], [39, 31], [44, 34], [48, 30], [49, 25],
+  [50, 20], [48, 16], [42, 16], [42, 22], [42, 28], [37, 25], [37, 19], [31, 19],
+  [31, 13], [31, 7], [25, 7], [19, 7], [16, 11], [11, 13], [16, 16], [22, 14],
+  [27, 15], [27, 21],
 ]
 
 const JUNGLE_LETTERS: [number, number][] = [
-  [27, 23], [21, 23], [16, 22], [11, 19], [7, 15], [7, 9], [10, 4], [11, 10],
-  [11, 15], [14, 12], [13, 6], [17, 5], [16, 9], [16, 15], [19, 20], [20, 14],
-  [20, 8], [22, 4], [28, 4], [34, 4], [39, 5], [44, 7], [48, 11], [47, 16],
-  [44, 11], [43, 17],
+  [18, 4], [22, 4], [26, 4], [30, 4], [34, 8], [29, 10], [26, 8], [22, 8],
+  [26, 12], [22, 12], [18, 8], [18, 12], [19, 18], [22, 20], [18, 24], [22, 24],
+  [26, 24], [30, 24], [34, 28], [38, 28], [42, 32], [46, 32], [46, 28], [42, 28],
+  [46, 24], [44, 21],
 ]
 
 function placeLetters(mode: Mode): LetterSpot[] {

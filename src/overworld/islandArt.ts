@@ -36,11 +36,11 @@ type Spec = {
 }
 
 const SPECS: Record<IslandSpriteName, Spec> = {
-  lighthouse: { tiles: 4, anchor: [12, 34] },
-  treehouse: { tiles: 4.7, anchor: [2, 26] },
-  waterfall_cliff: { tiles: 3.6, anchor: [10, 32] },
-  hut_a: { tiles: 2.7, anchor: [-8, 9] },
-  hut_b: { tiles: 3.05, anchor: [-16, 18] },
+  lighthouse: { tiles: 6, anchor: [12, 34] },
+  treehouse: { tiles: 5.4, anchor: [2, 26] },
+  waterfall_cliff: { tiles: 3.8, anchor: [10, 32] },
+  hut_a: { tiles: 3.05, anchor: [-8, 9] },
+  hut_b: { tiles: 3.2, anchor: [-16, 18] },
   gazebo: { tiles: 2.5, anchor: [-10, 32] },
   dock: { tiles: 3.6, wide: true, anchor: [-2, 54] },
   sailboat: { tiles: 2.35, anchor: [69, 27] },

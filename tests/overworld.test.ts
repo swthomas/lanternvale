@@ -4,7 +4,7 @@ import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
 import { meadowOpen } from '../src/alphabet.ts'
 import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
-import { listThemes, MIN_HIT, MIN_LETTER, READABLE_INK, READABLE_PATCH } from '../src/overworld/letterThemes.ts'
+import { isDarkInk, isLightInk, listThemes, MIN_HIT, MIN_LETTER } from '../src/overworld/letterThemes.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
@@ -231,24 +231,40 @@ test('letter holders stay 3.5 tiles apart and decor stays off their plaques', ()
         assert.ok(d >= 3.5, `${name} ${letters[i].letter} and ${letters[j].letter} are ${d.toFixed(2)} apart`)
       }
     }
+    const reach = (kind: string) => {
+      if (kind === 'palm') return 1.45
+      if (kind === 'leaf') return 1.2
+      if (kind === 'bush') return 0.85
+      if (kind === 'lighthouse') return 1.2
+      if (kind === 'treehouse') return 1.9
+      if (kind === 'falls') return 1.45
+      if (kind === 'gazebo') return 1.2
+      if (kind === 'hut') return 1.35
+      if (kind === 'flowers') return 0.55
+      if (kind === 'shell') return 0.6
+      return 0.75
+    }
+    const decorKind = (tile: number) => (tile === 2 ? 'flowers' : tile === 33 ? 'shell' : tile === 32 ? 'coral' : 'rock')
     const props = [
-      ...built.trees.map((tree) => ({ x: tree.x + 0.5, y: tree.y + 0.5, kind: 'tree' })),
+      ...built.trees.map((tree) => ({ x: tree.x + 0.5, y: tree.y + 0.5, kind: tree.kind })),
       ...built.bushes.map((bush) => ({ x: bush.x + 0.5, y: bush.y + 0.5, kind: 'bush' })),
-      ...built.decor.map((decor) => ({ x: decor.x + 0.5, y: decor.y + 0.5, kind: 'decor' })),
+      ...built.decor.map((decor) => ({ x: decor.x + 0.5, y: decor.y + 0.5, kind: decorKind(decor.tile) })),
+      ...built.houses.map((house) => ({ x: house.x + 1.5, y: house.y + 1.5, kind: 'hut' })),
       ...built.props
         .filter((prop) => prop.kind !== 'boat' && prop.kind !== 'dock')
         .map((prop) => ({ x: prop.x, y: prop.y, kind: prop.kind })),
     ]
     for (const prop of props) {
+      const need = reach(prop.kind) + 0.85
       for (const cell of letters) {
         const d = Math.hypot(prop.x - (cell.x + 0.5), prop.y - (cell.y + 0.5))
-        assert.ok(d >= 1.5, `${name} ${prop.kind} at ${prop.x.toFixed(1)},${prop.y.toFixed(1)} is ${d.toFixed(2)} from ${cell.letter}`)
+        assert.ok(d >= need, `${name} ${prop.kind} at ${prop.x.toFixed(1)},${prop.y.toFixed(1)} is ${d.toFixed(2)} from ${cell.letter}, need ${need.toFixed(2)}`)
       }
     }
   }
 })
 
-test('every letter theme uses the shared readable plaque', () => {
+test('every letter theme is large enough to read on its holder', () => {
   const themes = listThemes()
   assert.ok(themes.length >= 2)
   const ids = new Set<string>()
@@ -256,8 +272,13 @@ test('every letter theme uses the shared readable plaque', () => {
     assert.equal(theme.readable, true)
     assert.ok(theme.letter >= MIN_LETTER)
     assert.ok(theme.hit >= MIN_HIT)
-    assert.equal(theme.patch, READABLE_PATCH)
-    assert.equal(theme.ink, READABLE_INK)
+    if (theme.contrast === 'light-on-dark') {
+      assert.ok(isLightInk(theme.ink), `${theme.id} letter should be light`)
+      assert.ok(isDarkInk(theme.stroke), `${theme.id} stroke should be dark`)
+    } else {
+      assert.ok(isDarkInk(theme.ink), `${theme.id} letter should be dark`)
+      assert.ok(isLightInk(theme.stroke), `${theme.id} stroke should be light`)
+    }
     ids.add(theme.id)
   }
   assert.ok(ids.has('coconut'))

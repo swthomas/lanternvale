@@ -54,9 +54,47 @@ export function paintTexturedIsland(
 
   g.fillStyle = deepPat
   g.fillRect(0, 0, g.canvas.width, g.canvas.height)
-  fill(scalePoly(map.island, 1.16), shallowPat)
-  fill(scalePoly(map.island, 1.04), sandPat)
+  const sea = g.createRadialGradient(X(ISLAND_CX), Y(ISLAND_CY), tp * 8, X(ISLAND_CX), Y(ISLAND_CY), Math.max(g.canvas.width, g.canvas.height) * 0.65)
+  sea.addColorStop(0, 'rgba(46, 168, 196, 0.18)')
+  sea.addColorStop(0.55, 'rgba(14, 90, 150, 0.12)')
+  sea.addColorStop(1, 'rgba(6, 48, 110, 0.45)')
+  g.fillStyle = sea
+  g.fillRect(0, 0, g.canvas.width, g.canvas.height)
+  const band = document.createElement('canvas')
+  band.width = g.canvas.width
+  band.height = g.canvas.height
+  const bg = band.getContext('2d')
+  if (bg) {
+    bg.imageSmoothingEnabled = true
+    bg.fillStyle = shallowPat
+    bg.fillRect(0, 0, band.width, band.height)
+    bg.globalCompositeOperation = 'destination-in'
+    bg.filter = 'blur(14px)'
+    bg.fillStyle = '#fff'
+    bg.beginPath()
+    scalePoly(map.island, 1.2).forEach((p, i) => (i === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
+    bg.closePath()
+    bg.fill()
+    bg.filter = 'none'
+    bg.globalCompositeOperation = 'destination-out'
+    bg.beginPath()
+    map.island.forEach((p, i) => (i === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
+    bg.closePath()
+    bg.fill()
+    g.drawImage(band, 0, 0)
+  }
+  fill(scalePoly(map.island, 1.05), sandPat)
   fill(map.island, sandPat)
+  for (const bar of map.clearings) {
+    g.save()
+    g.translate(X(bar.cx), Y(bar.cy))
+    g.rotate(bar.salt)
+    g.fillStyle = sandPat
+    g.beginPath()
+    g.ellipse(0, 0, bar.rx * tp, bar.ry * tp, 0, 0, Math.PI * 2)
+    g.fill()
+    g.restore()
+  }
   g.strokeStyle = 'rgba(176, 132, 78, 0.9)'
   g.lineWidth = Math.max(2, tp * 0.28)
   trace(map.island)
@@ -173,6 +211,29 @@ export function paintTexturedIsland(
       drawing = true
     }
     g.stroke()
+  }
+  for (const node of map.graph.nodes) {
+    if ((degree.get(node.id) ?? 0) !== 1) continue
+    if (node.id === 'dock' || node.id === 'light' || node.id === 'tree') continue
+    const edge = map.graph.edges.find((item) => item.a === node.id || item.b === node.id)
+    const otherId = edge ? (edge.a === node.id ? edge.b : edge.a) : ''
+    const other = otherId ? nodeAt(otherId) : undefined
+    if (!other) continue
+    const dx = node.x - other.x
+    const dy = node.y - other.y
+    const len = Math.hypot(dx, dy) || 1
+    const ang = Math.atan2(dy, dx)
+    for (let step = 0; step < 3; step++) {
+      const along = 0.55 + step * 0.42
+      g.save()
+      g.translate(X(node.x + (dx / len) * along), Y(node.y + (dy / len) * along))
+      g.rotate(ang)
+      g.fillStyle = '#6b4a30'
+      g.fillRect(-tp * 0.22, -tp * (0.55 - step * 0.08), tp * 0.44, tp * (1.1 - step * 0.16))
+      g.fillStyle = plankPat
+      g.fillRect(-tp * 0.16, -tp * (0.42 - step * 0.07), tp * 0.32, tp * (0.84 - step * 0.14))
+      g.restore()
+    }
   }
   return true
 }

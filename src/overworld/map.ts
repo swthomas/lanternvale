@@ -2,7 +2,7 @@
 import { buildIsland } from './island.ts'
 export const TILE = 16
 export const MAP_W = 56
-export const MAP_H = 28
+export const MAP_H = 40
 
 export type SpotId = 'letters' | 'numbers' | 'reward' | 'hunt'
 export type Spot = { id: SpotId; x: number; y: number; icon: string }
