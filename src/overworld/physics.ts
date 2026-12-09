@@ -63,8 +63,9 @@ function onBridge(map: OverMap, x: number, y: number): boolean {
 export function shoreHit(map: OverMap, x: number, y: number): boolean {
   if (onBridge(map, x, y)) return false
   if (map.island.length > 0) {
-    const onLand = pointInPolygon(map.island, x, y)
-    if (!onLand || distanceToPolygon(map.island, x, y) <= SHORE_MARGIN) return true
+    const shelf = y >= 2 && Math.hypot(x - 10.5, y - 3.1) < 1.7
+    const onLand = shelf || pointInPolygon(map.island, x, y)
+    if (!onLand || (!shelf && distanceToPolygon(map.island, x, y) <= SHORE_MARGIN)) return true
   }
   for (const pond of map.ponds) {
     const dx = x - pond.cx

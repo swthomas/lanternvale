@@ -1368,8 +1368,8 @@ export class Overworld {
     const bob = this.reduced ? 0 : Math.sin(this.t * (theme.motion === 'shimmer' ? 2.4 : 2) + x) * tp * 0.06
     const pop = this.letterPop[letter] ?? 0
     const scale = 1 + (pop > 0 ? Math.sin((1 - pop / 0.45) * Math.PI) * 0.18 : 0)
-    const w = tp * 1.15 * scale
-    const h = tp * 1.05 * scale
+    const w = tp * 1.4 * scale
+    const h = tp * 1.28 * scale
     const top = this.screenY(y + 0.15) + bob - h * 0.15
     if (found && pop > 0) {
       g.fillStyle = `rgba(255, 230, 120, ${pop})`

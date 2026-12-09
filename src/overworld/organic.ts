@@ -39,7 +39,10 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
   const X = (x: number) => (x + pad) * tp
   const Y = (y: number) => (y + pad) * tp
   const scalePoly = (poly: { x: number; y: number }[], scale: number) =>
-    poly.map((p) => ({ x: 20 + (p.x - 20) * scale, y: 14 + (p.y - 14) * scale }))
+    poly.map((p, i) => {
+      const wobble = scale + Math.sin(i * 0.55 + 1.2) * 0.045
+      return { x: 20 + (p.x - 20) * wobble, y: 16.6 + (p.y - 16.6) * wobble }
+    })
   const fillPoly = (poly: { x: number; y: number }[], color: string) => {
     g.beginPath()
     poly.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
@@ -84,40 +87,40 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
     g.moveTo(X(line[0].x), Y(line[0].y))
     for (let i = 1; i < line.length; i++) g.lineTo(X(line[i].x), Y(line[i].y))
   }
-  g.lineCap = 'butt'
+  g.lineCap = 'round'
   g.lineJoin = 'round'
   for (const road of map.roads) {
-    const raw = roadLine(road)
-    const aId = map.graph.edges[map.roads.indexOf(road)]?.a
-    const bId = map.graph.edges[map.roads.indexOf(road)]?.b
-    const trimA = (degree.get(aId) ?? 0) >= 2 ? road.half : 0
-    const trimB = (degree.get(bId) ?? 0) >= 2 ? road.half : 0
-    const line = trimLine(raw, trimA, trimB)
-    const wood = road.bridge ? '#a67c52' : '#c4a06a'
-    const plank = road.bridge ? '#e4c79a' : '#f0d7b0'
-    g.strokeStyle = '#8a6244'
-    g.lineWidth = (road.half * 2 + 0.18) * tp
+    const line = roadLine(road)
+    g.strokeStyle = 'rgba(90, 60, 30, 0.22)'
+    g.lineWidth = (road.half * 2 + 0.28) * tp
+    trace(line.map((p) => ({ x: p.x + 0.06, y: p.y + 0.1 })))
+    g.stroke()
+    g.strokeStyle = road.bridge ? '#7a5338' : '#8d6244'
+    g.lineWidth = (road.half * 2 + 0.16) * tp
     trace(line)
     g.stroke()
-    g.strokeStyle = wood
+    g.strokeStyle = road.bridge ? '#c9956a' : '#e2c08a'
     g.lineWidth = road.half * 2 * tp
     trace(line)
     g.stroke()
-    g.strokeStyle = plank
-    g.lineWidth = road.half * 1.15 * tp
-    trace(line)
-    g.stroke()
+    g.strokeStyle = 'rgba(120, 78, 42, 0.45)'
+    g.lineWidth = Math.max(1.25, tp * 0.035)
+    for (let i = 2; i < line.length; i += 3) {
+      const p = line[i]
+      const prev = line[i - 1]
+      const dx = p.x - prev.x
+      const dy = p.y - prev.y
+      const len = Math.hypot(dx, dy) || 1
+      const nx = -dy / len
+      const ny = dx / len
+      const span = road.half * 0.92
+      g.beginPath()
+      g.moveTo(X(p.x + nx * span), Y(p.y + ny * span))
+      g.lineTo(X(p.x - nx * span), Y(p.y - ny * span))
+      g.stroke()
+    }
   }
-  for (const node of map.graph.nodes) {
-    if ((degree.get(node.id) ?? 0) < 2) continue
-    g.fillStyle = '#e7cba4'
-    g.beginPath()
-    g.arc(X(node.x), Y(node.y), 0.46 * tp, 0, Math.PI * 2)
-    g.fill()
-    g.strokeStyle = '#8a6244'
-    g.lineWidth = Math.max(2, tp * 0.04)
-    g.stroke()
-  }
+  void degree
   g.strokeStyle = 'rgba(255,255,255,0.75)'
   g.lineWidth = Math.max(1.5, tp * 0.045)
   g.lineCap = 'round'
@@ -131,23 +134,6 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
     g.quadraticCurveTo(X(mx), Y(my - 0.15), X(b.x * 0.2 + mx * 0.8), Y(b.y * 0.2 + my * 0.8))
     g.stroke()
   }
-}
-
-function trimLine(line: { x: number; y: number }[], trimStart: number, trimEnd: number): { x: number; y: number }[] {
-  if (line.length < 3) return line
-  let start = 0
-  let walked = 0
-  while (start < line.length - 2 && walked < trimStart) {
-    walked += Math.hypot(line[start + 1].x - line[start].x, line[start + 1].y - line[start].y)
-    start += 1
-  }
-  let end = line.length - 1
-  walked = 0
-  while (end > start + 1 && walked < trimEnd) {
-    walked += Math.hypot(line[end].x - line[end - 1].x, line[end].y - line[end - 1].y)
-    end -= 1
-  }
-  return line.slice(start, end + 1)
 }
 
 function shorePath(g: CanvasRenderingContext2D, pond: Pond, X: (x: number) => number, Y: (y: number) => number, scale: number): void {
