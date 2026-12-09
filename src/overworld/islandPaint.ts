@@ -60,25 +60,28 @@ export function paintTexturedIsland(
   sea.addColorStop(1, 'rgba(6, 48, 110, 0.45)')
   g.fillStyle = sea
   g.fillRect(0, 0, g.canvas.width, g.canvas.height)
+  const coast = smoothRing(map.island, 3)
   const band = document.createElement('canvas')
   band.width = g.canvas.width
   band.height = g.canvas.height
   const bg = band.getContext('2d')
   if (bg) {
     bg.imageSmoothingEnabled = true
-    bg.fillStyle = shallowPat
-    bg.fillRect(0, 0, band.width, band.height)
-    bg.globalCompositeOperation = 'destination-in'
-    bg.filter = 'blur(14px)'
-    bg.fillStyle = '#fff'
-    bg.beginPath()
-    scalePoly(map.island, 1.2).forEach((p, i) => (i === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
-    bg.closePath()
-    bg.fill()
-    bg.filter = 'none'
+    const rings = 28
+    for (let i = rings; i >= 1; i--) {
+      const t = i / rings
+      const fade = (1 - t) * (1 - t)
+      bg.globalAlpha = 0.05 + fade * 0.9
+      bg.fillStyle = i % 2 === 0 ? shallowPat : 'rgba(110, 214, 226, 0.9)'
+      bg.beginPath()
+      offsetRing(coast, 0.15 + t * 3.4).forEach((p, index) => (index === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
+      bg.closePath()
+      bg.fill()
+    }
+    bg.globalAlpha = 1
     bg.globalCompositeOperation = 'destination-out'
     bg.beginPath()
-    map.island.forEach((p, i) => (i === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
+    coast.forEach((p, index) => (index === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
     bg.closePath()
     bg.fill()
     g.drawImage(band, 0, 0)
@@ -236,4 +239,28 @@ export function paintTexturedIsland(
     }
   }
   return true
+}
+
+function smoothRing(poly: { x: number; y: number }[], passes: number): { x: number; y: number }[] {
+  let cur = poly
+  for (let pass = 0; pass < passes; pass++) {
+    const next: { x: number; y: number }[] = []
+    for (let i = 0; i < cur.length; i++) {
+      const a = cur[i]
+      const b = cur[(i + 1) % cur.length]
+      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 })
+      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 })
+    }
+    cur = next
+  }
+  return cur
+}
+
+function offsetRing(poly: { x: number; y: number }[], dist: number): { x: number; y: number }[] {
+  return poly.map((point) => {
+    const dx = point.x - ISLAND_CX
+    const dy = point.y - ISLAND_CY
+    const len = Math.hypot(dx, dy) || 1
+    return { x: point.x + (dx / len) * dist, y: point.y + (dy / len) * dist }
+  })
 }

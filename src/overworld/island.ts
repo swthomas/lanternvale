@@ -332,10 +332,7 @@ export function buildIsland(mode: Mode): OverMap {
     { ...clearSpot(far.x + 0.2, far.y - 0.6, 2.4), kind: 'falls', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1.1 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
-    { x: dock.x - 1.4, y: dock.y - 1.6, kind: 'boat', scale: 1 },
-    { x: dock.x - 1.1, y: dock.y + 1.3, kind: 'boat', scale: 0.9 },
-    { x: dock.x + 1.6, y: dock.y + 0.2, kind: 'boat', scale: 0.85 },
-    { x: 30.5, y: 22.4, kind: 'boat', scale: 1 },
+    ...placeSailboats(island, lagoon, dock),
   ]
   solid[at(Math.floor(light.x), Math.floor(light.y) - 1)] = true
   solid[at(Math.floor(tree.x), Math.floor(tree.y) - 1)] = true
@@ -486,6 +483,87 @@ const JUNGLE_LETTERS: [number, number][] = [
   [26, 24], [30, 24], [34, 28], [38, 28], [42, 32], [46, 32], [46, 28], [42, 28],
   [46, 24], [44, 21],
 ]
+
+/** Half-size of a sailboat's hull, in tiles, before the prop scale. */
+export const SAIL_HALF_W = 0.37
+export const SAIL_HALF_H = 0.17
+
+function shoreDistance(poly: { x: number; y: number }[], x: number, y: number): number {
+  let best = Infinity
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const d = distSeg(poly[j].x, poly[j].y, poly[i].x, poly[i].y, x, y)
+    if (d < best) best = d
+  }
+  return best
+}
+
+/** True when the whole hull is in the sea and at least 1 tile from land. */
+export function sailboatInSea(
+  island: { x: number; y: number }[],
+  ponds: Pond[],
+  x: number,
+  y: number,
+  scale: number,
+): boolean {
+  const hw = SAIL_HALF_W * scale
+  const hh = SAIL_HALF_H * scale
+  const samples: [number, number][] = [
+    [0, 0],
+    [hw, 0],
+    [-hw, 0],
+    [0, hh],
+    [0, -hh],
+    [hw * 0.7, hh * 0.7],
+    [hw * 0.7, -hh * 0.7],
+    [-hw * 0.7, hh * 0.7],
+    [-hw * 0.7, -hh * 0.7],
+  ]
+  return samples.every(([dx, dy]) => {
+    const px = x + dx
+    const py = y + dy
+    if (inPoly(island, px, py)) return false
+    if (ponds.some((pond) => insidePond(pond, px, py))) return false
+    return shoreDistance(island, px, py) >= 1
+  })
+}
+
+function placeSailboats(
+  island: { x: number; y: number }[],
+  lagoon: Pond,
+  dock: PathNode,
+): Prop[] {
+  const seeds = [0, 1, 2, 3, 4, 5].map((i) => {
+    const angle = (i / 6) * Math.PI * 2 + 0.4
+    return { x: dock.x + Math.cos(angle) * 3.2, y: dock.y + Math.sin(angle) * 3.2, scale: 0.85 + (i % 3) * 0.08 }
+  })
+  seeds.push({ x: 8, y: 30, scale: 1 }, { x: 48, y: 34, scale: 0.95 })
+  const placed: Prop[] = []
+  for (const seed of seeds) {
+    if (placed.length >= 4) break
+    let x = seed.x
+    let y = seed.y
+    for (let n = 0; n < 28 && !sailboatInSea(island, [lagoon], x, y, seed.scale); n++) {
+      let near = island[0]
+      let best = Infinity
+      for (const point of island) {
+        const d = Math.hypot(point.x - x, point.y - y)
+        if (d < best) {
+          best = d
+          near = point
+        }
+      }
+      const dx = x - near.x
+      const dy = y - near.y
+      const len = Math.hypot(dx, dy) || 1
+      x += (dx / len) * 0.45
+      y += (dy / len) * 0.45
+    }
+    if (placed.some((boat) => Math.hypot(boat.x - x, boat.y - y) < 1.8)) continue
+    if (!sailboatInSea(island, [lagoon], x, y, seed.scale)) continue
+    placed.push({ x, y, kind: 'boat', scale: seed.scale })
+  }
+  return placed
+}
 
 function placeLetters(mode: Mode): LetterSpot[] {
   const theme = mode === 'jungle' ? 'shell' : 'coconut'

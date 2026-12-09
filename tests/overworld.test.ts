@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
 import { meadowOpen } from '../src/alphabet.ts'
+import { sailboatInSea } from '../src/overworld/island.ts'
 import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
 import { isDarkInk, isLightInk, listThemes, MIN_HIT, MIN_LETTER } from '../src/overworld/letterThemes.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
@@ -215,6 +216,23 @@ test('the boardwalk is one connected graph and bridges can be crossed', () => {
       }
       assert.equal(crossed, true, 'a span of the bridge is walkable with water on both sides')
       assert.ok(findPath(built, { x: bridge.x1, y: bridge.y1 }, { x: bridge.x2, y: bridge.y2 }).length > 0, 'can walk across the bridge')
+    }
+  }
+})
+
+test('every sailboat floats in the sea, a tile clear of land', () => {
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    const boats = built.props.filter((prop) => prop.kind === 'boat')
+    assert.ok(boats.length >= 3, `${name} has sailboats`)
+    for (const boat of boats) {
+      assert.equal(
+        sailboatInSea(built.island, built.ponds, boat.x, boat.y, boat.scale),
+        true,
+        `${name} boat at ${boat.x.toFixed(1)},${boat.y.toFixed(1)} is on the land`,
+      )
     }
   }
 })
