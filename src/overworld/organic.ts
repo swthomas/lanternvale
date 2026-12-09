@@ -81,46 +81,117 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
     degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1)
     degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1)
   }
+  const nodeAt = (id: string) => map.graph.nodes.find((node) => node.id === id)
   const trace = (line: { x: number; y: number }[]) => {
     if (line.length < 2) return
     g.beginPath()
     g.moveTo(X(line[0].x), Y(line[0].y))
     for (let i = 1; i < line.length; i++) g.lineTo(X(line[i].x), Y(line[i].y))
   }
-  g.lineCap = 'round'
+  const deck = 0.92
+  const cutJunction = (line: { x: number; y: number }[], id: string | undefined, reach: number) => {
+    const node = id ? nodeAt(id) : undefined
+    if (!node || (degree.get(id ?? '') ?? 0) < 3) return line
+    const keep = line.filter((p) => Math.hypot(p.x - node.x, p.y - node.y) >= reach)
+    return keep.length >= 2 ? keep : line
+  }
+  g.lineCap = 'butt'
   g.lineJoin = 'round'
-  for (const road of map.roads) {
-    const line = roadLine(road)
-    g.strokeStyle = 'rgba(90, 60, 30, 0.22)'
-    g.lineWidth = (road.half * 2 + 0.28) * tp
-    trace(line.map((p) => ({ x: p.x + 0.06, y: p.y + 0.1 })))
+  for (let r = 0; r < map.roads.length; r++) {
+    const road = map.roads[r]
+    const edge = map.graph.edges[r]
+    const full = roadLine(road)
+    let rails = cutJunction(full, edge?.a, deck * 0.72)
+    rails = cutJunction(rails, edge?.b, deck * 0.72)
+    let fill = cutJunction(full, edge?.a, deck * 0.35)
+    fill = cutJunction(fill, edge?.b, deck * 0.35)
+    if (rails.length < 2 || fill.length < 2) continue
+    g.strokeStyle = 'rgba(90, 60, 30, 0.2)'
+    g.lineWidth = (road.half * 2 + 0.22) * tp
+    trace(rails.map((p) => ({ x: p.x + 0.05, y: p.y + 0.08 })))
     g.stroke()
-    g.strokeStyle = road.bridge ? '#7a5338' : '#8d6244'
-    g.lineWidth = (road.half * 2 + 0.16) * tp
-    trace(line)
+    g.strokeStyle = road.bridge ? '#6e4c32' : '#7d5a3c'
+    g.lineWidth = (road.half * 2 + 0.14) * tp
+    trace(rails)
     g.stroke()
-    g.strokeStyle = road.bridge ? '#c9956a' : '#e2c08a'
-    g.lineWidth = road.half * 2 * tp
-    trace(line)
+    g.strokeStyle = road.bridge ? '#d7b07a' : '#e7c79a'
+    g.lineWidth = road.half * 1.7 * tp
+    trace(fill)
     g.stroke()
-    g.strokeStyle = 'rgba(120, 78, 42, 0.45)'
-    g.lineWidth = Math.max(1.25, tp * 0.035)
-    for (let i = 2; i < line.length; i += 3) {
-      const p = line[i]
-      const prev = line[i - 1]
+    g.strokeStyle = 'rgba(110, 72, 40, 0.4)'
+    g.lineWidth = Math.max(1, tp * 0.03)
+    for (let i = 2; i < rails.length; i += 4) {
+      const p = rails[i]
+      const nearJoin = map.graph.nodes.some((node) => (degree.get(node.id) ?? 0) >= 3 && Math.hypot(p.x - node.x, p.y - node.y) < deck * 2.1)
+      if (nearJoin) continue
+      const prev = rails[Math.max(0, i - 1)]
       const dx = p.x - prev.x
       const dy = p.y - prev.y
       const len = Math.hypot(dx, dy) || 1
       const nx = -dy / len
       const ny = dx / len
-      const span = road.half * 0.92
+      const span = road.half * 0.78
       g.beginPath()
       g.moveTo(X(p.x + nx * span), Y(p.y + ny * span))
       g.lineTo(X(p.x - nx * span), Y(p.y - ny * span))
       g.stroke()
     }
   }
-  void degree
+  for (const node of map.graph.nodes) {
+    if ((degree.get(node.id) ?? 0) < 3) continue
+    const radius = deck * tp
+    const openings: number[] = []
+    for (const edge of map.graph.edges) {
+      const otherId = edge.a === node.id ? edge.b : edge.b === node.id ? edge.a : ''
+      const other = otherId ? nodeAt(otherId) : undefined
+      if (other) openings.push(Math.atan2(other.y - node.y, other.x - node.x))
+    }
+    g.fillStyle = 'rgba(90, 60, 30, 0.18)'
+    g.beginPath()
+    g.ellipse(X(node.x) + tp * 0.05, Y(node.y) + tp * 0.08, radius, radius * 0.92, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#e7c79a'
+    g.beginPath()
+    g.ellipse(X(node.x), Y(node.y), radius, radius * 0.92, 0, 0, Math.PI * 2)
+    g.fill()
+    g.save()
+    g.beginPath()
+    g.ellipse(X(node.x), Y(node.y), radius * 0.96, radius * 0.88, 0, 0, Math.PI * 2)
+    g.clip()
+    g.strokeStyle = 'rgba(120, 78, 42, 0.35)'
+    g.lineWidth = Math.max(1, tp * 0.035)
+    for (let i = -4; i <= 4; i++) {
+      g.beginPath()
+      g.moveTo(X(node.x) - radius, Y(node.y) + i * tp * 0.16)
+      g.lineTo(X(node.x) + radius, Y(node.y) + i * tp * 0.16)
+      g.stroke()
+    }
+    g.restore()
+    g.strokeStyle = '#7d5a3c'
+    g.lineWidth = Math.max(2, tp * 0.05)
+    g.beginPath()
+    const steps = 56
+    let drawing = false
+    for (let i = 0; i <= steps; i++) {
+      const angle = (i / steps) * Math.PI * 2
+      let open = false
+      for (const mouth of openings) {
+        let gap = Math.abs(angle - mouth)
+        if (gap > Math.PI) gap = Math.PI * 2 - gap
+        if (gap < 0.9) open = true
+      }
+      const px = X(node.x) + Math.cos(angle) * radius
+      const py = Y(node.y) + Math.sin(angle) * radius * 0.92
+      if (open) {
+        drawing = false
+        continue
+      }
+      if (!drawing) g.moveTo(px, py)
+      else g.lineTo(px, py)
+      drawing = true
+    }
+    g.stroke()
+  }
   g.strokeStyle = 'rgba(255,255,255,0.75)'
   g.lineWidth = Math.max(1.5, tp * 0.045)
   g.lineCap = 'round'

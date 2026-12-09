@@ -510,39 +510,47 @@ export function buildStory(tile: number, theme: StoryTheme = 'village'): StoryAr
       g.lineTo(w * 0.72, h * 0.1)
       g.fill()
     }),
-    treehouse: makeCanvas(t * 2.4, t * 2.6, (g, w, h) => {
-      g.fillStyle = 'rgba(40,70,30,0.2)'
+    treehouse: makeCanvas(t * 2.4, t * 4.1, (g, w, h) => {
+      g.fillStyle = 'rgba(50,40,20,0.22)'
       g.beginPath()
-      g.ellipse(w * 0.5, h * 0.9, w * 0.32, h * 0.05, 0, 0, Math.PI * 2)
+      g.ellipse(w * 0.48, h * 0.94, w * 0.22, h * 0.03, 0, 0, Math.PI * 2)
       g.fill()
-      const canopy = g.createRadialGradient(w * 0.45, h * 0.4, w * 0.05, w * 0.5, h * 0.48, w * 0.42)
-      canopy.addColorStop(0, '#9ed48a')
-      canopy.addColorStop(0.6, '#2f7a45')
-      canopy.addColorStop(1, '#1a5a30')
+      const bark = g.createLinearGradient(w * 0.3, 0, w * 0.7, 0)
+      bark.addColorStop(0, '#5c3a24')
+      bark.addColorStop(0.45, '#c48a52')
+      bark.addColorStop(1, '#5c3a24')
+      g.fillStyle = bark
+      roundRect(g, w * 0.4, h * 0.48, w * 0.2, h * 0.46, w * 0.06)
+      g.fill()
+      const canopy = g.createRadialGradient(w * 0.42, h * 0.28, w * 0.04, w * 0.5, h * 0.32, w * 0.48)
+      canopy.addColorStop(0, '#b6e29a')
+      canopy.addColorStop(0.55, '#3e9454')
+      canopy.addColorStop(1, '#1a5c32')
       g.fillStyle = canopy
       g.beginPath()
-      g.arc(w * 0.5, h * 0.48, w * 0.38, 0, Math.PI * 2)
+      g.arc(w * 0.5, h * 0.3, w * 0.42, 0, Math.PI * 2)
       g.fill()
-      g.fillStyle = '#e2c27a'
+      g.fillStyle = '#e7c98a'
       g.beginPath()
-      g.moveTo(w * 0.22, h * 0.42)
-      g.lineTo(w * 0.5, h * 0.22)
-      g.lineTo(w * 0.78, h * 0.42)
+      g.moveTo(w * 0.18, h * 0.34)
+      g.quadraticCurveTo(w * 0.5, h * 0.12, w * 0.82, h * 0.34)
+      g.lineTo(w * 0.74, h * 0.38)
+      g.lineTo(w * 0.26, h * 0.38)
       g.fill()
-      g.fillStyle = '#c9956a'
-      roundRect(g, w * 0.32, h * 0.4, w * 0.36, h * 0.16, 3)
+      g.fillStyle = '#d7b07a'
+      roundRect(g, w * 0.28, h * 0.34, w * 0.44, h * 0.14, 4)
       g.fill()
-      g.fillStyle = '#6b4328'
-      g.fillRect(w * 0.46, h * 0.56, w * 0.08, h * 0.28)
+      g.fillStyle = '#8a6244'
+      g.fillRect(w * 0.44, h * 0.4, w * 0.12, h * 0.08)
       g.strokeStyle = '#5c4030'
       g.lineWidth = Math.max(2, t * 0.035)
       g.beginPath()
-      g.moveTo(w * 0.66, h * 0.5)
-      g.lineTo(w * 0.82, h * 0.86)
-      for (let i = 0; i < 4; i++) {
-        const y = h * (0.56 + i * 0.07)
-        g.moveTo(w * 0.66, y)
-        g.lineTo(w * 0.8, y + h * 0.05)
+      g.moveTo(w * 0.7, h * 0.46)
+      g.lineTo(w * 0.78, h * 0.9)
+      for (let i = 0; i < 5; i++) {
+        const y = h * (0.52 + i * 0.07)
+        g.moveTo(w * 0.68, y)
+        g.lineTo(w * 0.8, y + h * 0.04)
       }
       g.stroke()
     }),
@@ -574,36 +582,44 @@ export function buildStory(tile: number, theme: StoryTheme = 'village'): StoryAr
       g.fillRect(0, h * 0.15, w, h * 0.12)
       g.fillRect(0, h * 0.7, w, h * 0.1)
     }),
-    falls: makeCanvas(t * 2.1, t * 2.2, (g, w, h) => {
-      const rock = g.createLinearGradient(0, 0, w, h)
-      rock.addColorStop(0, '#d5d0c6')
-      rock.addColorStop(0.5, '#8d8a84')
-      rock.addColorStop(1, '#5e5c58')
-      g.fillStyle = rock
-      g.beginPath()
-      g.moveTo(w * 0.05, h * 0.18)
-      g.lineTo(w * 0.5, h * 0.02)
-      g.lineTo(w * 0.95, h * 0.2)
-      g.lineTo(w * 0.78, h * 0.95)
-      g.lineTo(w * 0.22, h * 0.88)
-      g.fill()
-      g.strokeStyle = '#3d3c3a'
-      g.lineWidth = Math.max(2, t * 0.04)
-      g.stroke()
-      const water = g.createLinearGradient(0, h * 0.2, 0, h)
+    falls: makeCanvas(t * 2.2, t * 2.4, (g, w, h) => {
+      const blob = (x: number, y: number, rx: number, ry: number, color: string) => {
+        g.fillStyle = color
+        g.beginPath()
+        g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+        g.fill()
+        g.strokeStyle = 'rgba(70, 64, 58, 0.45)'
+        g.lineWidth = Math.max(1.5, t * 0.03)
+        g.stroke()
+      }
+      blob(w * 0.18, h * 0.78, w * 0.16, h * 0.12, '#8a847c')
+      blob(w * 0.84, h * 0.74, w * 0.16, h * 0.13, '#6a645e')
+      blob(w * 0.5, h * 0.58, w * 0.18, h * 0.12, '#c4beb4')
+      blob(w * 0.28, h * 0.36, w * 0.15, h * 0.1, '#d9d4ca')
+      blob(w * 0.72, h * 0.32, w * 0.14, h * 0.1, '#9c968c')
+      g.fillStyle = '#6aaa58'
+      blob(w * 0.3, h * 0.62, w * 0.08, h * 0.04, '#6aaa58')
+      blob(w * 0.68, h * 0.56, w * 0.07, h * 0.035, '#3e9454')
+      const water = g.createLinearGradient(0, h * 0.22, 0, h * 0.92)
       water.addColorStop(0, 'rgba(255,255,255,0.95)')
-      water.addColorStop(0.4, 'rgba(180,230,255,0.85)')
-      water.addColorStop(1, 'rgba(120,200,230,0.2)')
+      water.addColorStop(0.35, 'rgba(186, 230, 255, 0.9)')
+      water.addColorStop(1, 'rgba(120, 200, 235, 0.35)')
       g.fillStyle = water
       g.beginPath()
-      g.moveTo(w * 0.4, h * 0.22)
-      g.quadraticCurveTo(w * 0.46, h * 0.55, w * 0.38, h * 0.9)
-      g.lineTo(w * 0.58, h * 0.92)
-      g.quadraticCurveTo(w * 0.62, h * 0.5, w * 0.55, h * 0.2)
+      g.moveTo(w * 0.38, h * 0.2)
+      g.quadraticCurveTo(w * 0.42, h * 0.55, w * 0.36, h * 0.88)
+      g.lineTo(w * 0.64, h * 0.9)
+      g.quadraticCurveTo(w * 0.62, h * 0.5, w * 0.6, h * 0.18)
       g.fill()
-      g.fillStyle = 'rgba(255,255,255,0.8)'
+      g.strokeStyle = 'rgba(255,255,255,0.85)'
+      g.lineWidth = Math.max(2, t * 0.04)
       g.beginPath()
-      g.ellipse(w * 0.48, h * 0.9, w * 0.22, h * 0.06, 0, 0, Math.PI * 2)
+      g.moveTo(w * 0.48, h * 0.26)
+      g.quadraticCurveTo(w * 0.5, h * 0.55, w * 0.47, h * 0.84)
+      g.stroke()
+      g.fillStyle = 'rgba(255,255,255,0.7)'
+      g.beginPath()
+      g.ellipse(w * 0.5, h * 0.9, w * 0.22, h * 0.055, 0, 0, Math.PI * 2)
       g.fill()
     }),
     gazebo: makeCanvas(t * 1.5, t * 1.4, (g, w, h) => {

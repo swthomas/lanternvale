@@ -31,7 +31,7 @@ const JUNGLE_NODES: PathNode[] = [
   { id: 'light', x: 23.6, y: 14.2 },
   { id: 'tree', x: 14.8, y: 14.4 },
   { id: 'huts', x: 17.0, y: 21.8 },
-  { id: 'dock', x: 14.2, y: 23.6 },
+  { id: 'dock', x: 12.2, y: 25.2 },
   { id: 'lagoonNear', x: 20.2, y: 18.6 },
   { id: 'lagoonFar', x: 25.6, y: 14.6 },
 ]
@@ -244,6 +244,7 @@ export function buildIsland(mode: Mode): OverMap {
   for (let y = 2; y < H - 2; y++) {
     for (let x = 2; x < W - 2; x++) {
       if (solid[at(x, y)] || ground[at(x, y)] === 39 || reserved.has(`${x},${y}`)) continue
+      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < 1.5)) continue
       if (blockedLane(x, y)) continue
       if (x >= 18 && x <= 26 && y >= 18 && y <= 22) continue
       const r = hash(x, y, mode === 'jungle' ? 9 : 4)
@@ -252,6 +253,19 @@ export function buildIsland(mode: Mode): OverMap {
       if (y <= 4 && x >= 8 && x <= 18) continue
       const kind = r < gate * 0.45 ? 'palm' : 'leaf'
       trees.push({ x, y, kind, scale: 0.78 + hash(x, y, 6) * 0.55 })
+      solid[at(x, y)] = true
+    }
+  }
+  const treeGoal = mode === 'jungle' ? 32 : 28
+  for (let y = 3; y < H - 3 && trees.length < treeGoal; y++) {
+    for (let x = 3; x < W - 3 && trees.length < treeGoal; x++) {
+      if (solid[at(x, y)] || ground[at(x, y)] === 39) continue
+      if (!inPoly(island, x + 0.5, y + 0.5) || insidePond(lagoon, x + 0.5, y + 0.5)) continue
+      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (x + 0.5), cell.y + 0.5 - (y + 0.5)) < 1.5)) continue
+      if (x >= 18 && x <= 26 && y >= 17 && y <= 22) continue
+      if (y <= 4 && x >= 8 && x <= 18) continue
+      if (hash(x, y, 8) > 0.55) continue
+      trees.push({ x, y, kind: hash(x, y, 3) < 0.5 ? 'palm' : 'leaf', scale: 0.8 + hash(x, y, 2) * 0.4 })
       solid[at(x, y)] = true
     }
   }
@@ -282,17 +296,18 @@ export function buildIsland(mode: Mode): OverMap {
     const y = Math.round(p.y - Math.sin(angle) * 1.1)
     if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue
     if (solid[at(x, y)] || reserved.has(`${x},${y}`)) continue
+    if (Math.hypot(x - tree.x, y - tree.y) < 2.4) continue
     decor.push({ x, y, tile: i % 4 === 0 ? 29 : 2 })
   }
 
-  const spots = mode === 'beach' ? [{ id: 'reward' as const, x: 22, y: 13, icon: 'Aa' }] : []
+  const spots = mode === 'beach' ? [{ id: 'reward' as const, x: 17, y: 16, icon: 'Aa' }] : []
   if (spots[0]) solid[at(spots[0].x, spots[0].y)] = false
   if (mode === 'beach') solid[at(15, 18)] = true
   repairLetters(letters, island, lagoon, solid)
   for (const cell of letters) {
     if (!inPoly(island, cell.x + 0.5, cell.y + 0.5) || insidePond(lagoon, cell.x + 0.5, cell.y + 0.5)) continue
     for (let i = trees.length - 1; i >= 0; i--) {
-      if (trees[i].x === cell.x && trees[i].y === cell.y) trees.splice(i, 1)
+      if (Math.hypot(trees[i].x + 0.5 - (cell.x + 0.5), trees[i].y + 0.5 - (cell.y + 0.5)) < 1.5) trees.splice(i, 1)
     }
     solid[at(cell.x, cell.y)] = false
     fluid[at(cell.x, cell.y)] = false
@@ -375,16 +390,16 @@ function repairLetters(
 }
 
 const BEACH_LETTERS: [number, number][] = [
-  [18, 22], [21, 21], [23, 19], [25, 17], [26, 15], [24, 13], [21, 14], [18, 13],
-  [16, 14], [12, 16], [12, 18], [15, 22], [16, 23], [19, 24], [22, 23], [25, 22],
-  [27, 20], [28, 17], [27, 14], [24, 12], [29, 15], [30, 18], [29, 21], [26, 24],
-  [23, 25], [26, 22],
+  [18, 22], [21, 21], [23, 19], [25, 17], [23, 17], [23, 13], [21, 14], [18, 13],
+  [16, 14], [12, 16], [12, 18], [15, 22], [17, 20], [19, 20], [22, 23], [24, 22],
+  [27, 19], [28, 17], [27, 14], [25, 13], [30, 16], [30, 18], [28, 21], [24, 24],
+  [20, 24], [26, 22],
 ]
 
 const JUNGLE_LETTERS: [number, number][] = [
-  [22, 22], [20, 21], [18, 22], [16, 21], [15, 18], [17, 16], [19, 15], [21, 14],
-  [23, 15], [25, 16], [26, 18], [25, 21], [23, 23], [21, 24], [18, 24], [15, 23],
-  [13, 21], [12, 18], [13, 15], [15, 13], [18, 12], [21, 12], [24, 13], [27, 15],
+  [22, 20], [20, 21], [18, 22], [16, 21], [14, 17], [17, 16], [19, 15], [21, 14],
+  [19, 13], [24, 15], [25, 17], [25, 21], [23, 22], [20, 23], [18, 24], [15, 23],
+  [13, 21], [12, 18], [13, 15], [15, 13], [17, 11], [21, 12], [24, 13], [27, 15],
   [28, 18], [27, 21],
 ]
 

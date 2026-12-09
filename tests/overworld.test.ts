@@ -219,6 +219,27 @@ test('the boardwalk is one connected graph and bridges can be crossed', () => {
   }
 })
 
+test('letter holders stay 1.5 tiles apart and trees stay off their plaques', () => {
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    const letters = built.letters
+    for (let i = 0; i < letters.length; i++) {
+      for (let j = i + 1; j < letters.length; j++) {
+        const d = Math.hypot(letters[i].x - letters[j].x, letters[j].y - letters[i].y)
+        assert.ok(d >= 1.5, `${name} ${letters[i].letter} and ${letters[j].letter} are ${d.toFixed(2)} apart`)
+      }
+    }
+    for (const tree of built.trees) {
+      for (const cell of letters) {
+        const d = Math.hypot(tree.x + 0.5 - (cell.x + 0.5), tree.y + 0.5 - (cell.y + 0.5))
+        assert.ok(d >= 1, `${name} tree at ${tree.x},${tree.y} is ${d.toFixed(2)} from ${cell.letter}`)
+      }
+    }
+  }
+})
+
 test('every letter theme uses the shared readable plaque', () => {
   const themes = listThemes()
   assert.ok(themes.length >= 2)

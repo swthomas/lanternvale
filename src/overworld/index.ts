@@ -1094,17 +1094,13 @@ export class Overworld {
       const s = tree.scale
       const w = tp * (tree.kind === 'leaf' ? 1.5 : 1.35) * s
       const h = tp * (tree.kind === 'palm' ? 2.2 : 1.9) * s
-      const sway = tree.kind === 'palm' && !this.reduced ? Math.sin(this.t * 1.4 + tree.x) * 0.06 : 0
+      const sway = tree.kind === 'palm' && !this.reduced ? Math.sin(this.t * 1.4 + tree.x) * tp * 0.08 : 0
       items.push({
-        y: tree.y + 1,
+        y: tree.y + 0.95,
         draw: () => {
           const cx = this.screenX(tree.x + 0.5)
-          const base = this.screenY(tree.y) + tp * 0.95
-          g.save()
-          g.translate(cx, base)
-          g.rotate(sway)
-          g.drawImage(picture, -w / 2, -h, w, h)
-          g.restore()
+          const base = this.screenY(tree.y + 0.95)
+          g.drawImage(picture, cx - w / 2 + sway, base - h, w, h)
         },
       })
     }
@@ -1122,31 +1118,39 @@ export class Overworld {
                 : prop.kind === 'falls'
                   ? art.falls
                   : art.gazebo
-      const w = tp * (prop.kind === 'treehouse' || prop.kind === 'lighthouse' ? 1.8 : 1.4) * prop.scale
-      const h = tp * (prop.kind === 'lighthouse' ? 2.4 : prop.kind === 'dock' ? 0.7 : 1.6) * prop.scale
+      const tall = prop.kind === 'treehouse' ? 3.8 : prop.kind === 'lighthouse' ? 3.4 : prop.kind === 'falls' ? 2.6 : prop.kind === 'dock' ? 0.7 : 1.5
+      const wide = prop.kind === 'treehouse' ? 2.2 : prop.kind === 'lighthouse' ? 1.6 : prop.kind === 'falls' ? 2.2 : 1.4
+      const w = tp * wide * prop.scale
+      const h = tp * tall * prop.scale
+      const foot = prop.y + (prop.kind === 'boat' ? 0.15 : 0.35)
+      const baseFrac = prop.kind === 'lighthouse' ? 0.86 : prop.kind === 'treehouse' ? 0.94 : prop.kind === 'falls' ? 0.92 : 1
       const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.06 : 0
       items.push({
-        y: prop.y + (prop.kind === 'boat' || prop.kind === 'dock' ? 0.3 : 1.2),
+        y: foot - (1 - baseFrac) * tall * prop.scale,
         draw: () => {
           const x = this.screenX(prop.x) - w / 2
-          const y = this.screenY(prop.y) - h * 0.75 + bob
+          const y = this.screenY(foot) - h + bob
           g.drawImage(picture, x, y, w, h)
           if (prop.kind === 'lighthouse' && !this.reduced) {
             g.save()
-            g.translate(this.screenX(prop.x), y + h * 0.2)
+            g.translate(this.screenX(prop.x), y + h * 0.16)
             g.rotate(this.t * 0.6)
             g.fillStyle = 'rgba(255, 236, 150, 0.28)'
             g.beginPath()
             g.moveTo(0, 0)
-            g.lineTo(tp * 1.4, tp * 0.18)
-            g.lineTo(tp * 1.4, -tp * 0.18)
+            g.lineTo(tp * 1.3, tp * 0.16)
+            g.lineTo(tp * 1.3, -tp * 0.16)
             g.fill()
             g.restore()
           }
           if (prop.kind === 'falls' && !this.reduced) {
+            const along = (this.t * 0.7) % 1
             g.fillStyle = 'rgba(255,255,255,0.55)'
-            const drop = ((this.t * 40) % (h * 0.45))
-            g.fillRect(this.screenX(prop.x) - tp * 0.08, y + h * 0.25 + drop, tp * 0.08, tp * 0.18)
+            g.fillRect(this.screenX(prop.x) - tp * 0.08, y + h * (0.3 + along * 0.5), tp * 0.16, tp * 0.22)
+            g.fillStyle = 'rgba(255,255,255,0.4)'
+            g.beginPath()
+            g.ellipse(this.screenX(prop.x), this.screenY(foot) - tp * 0.06, tp * (0.28 + along * 0.08), tp * 0.09, 0, 0, Math.PI * 2)
+            g.fill()
           }
         },
       })
@@ -1168,7 +1172,7 @@ export class Overworld {
       if (!inView(house.x + 1, house.y + 1, 2)) continue
       const picture = house.roof === 'red' ? art.houseRed : art.houseBlue
       items.push({
-        y: house.y + 3,
+        y: house.y + 2.95,
         draw: () => g.drawImage(picture, this.screenX(house.x), this.screenY(house.y) - tp * 0.15, tp * 3, tp * 3.1),
       })
     }
