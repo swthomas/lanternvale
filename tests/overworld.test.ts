@@ -4,6 +4,7 @@ import { heroSource, rewardStandOff } from '../src/overworld/heroSheet.ts'
 import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld/hunt.ts'
 import { meadowOpen } from '../src/alphabet.ts'
 import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
+import { listThemes, MIN_HIT, MIN_LETTER, READABLE_INK, READABLE_PATCH } from '../src/overworld/letterThemes.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
@@ -145,6 +146,95 @@ test('the hero stops on land, just outside every pond, from the north south east
       }
     }
   }
+})
+
+test('the sea shore stops the hero on the sand', () => {
+  const body = newBody(map.spawn.x, map.spawn.y)
+  for (let i = 0; i < 260; i++) step(body, map, { x: 0, y: 1 }, 1 / 60)
+  assert.equal(pointInPolygon(map.island, body.x, body.y), true, 'still on the island')
+  const dist = distanceToPolygon(map.island, body.x, body.y)
+  assert.ok(dist <= 0.2, `stopped ${dist.toFixed(3)} from the sea`)
+})
+
+test('the boardwalk is one connected graph and bridges can be crossed', () => {
+  for (const built of [map, buildGrove()]) {
+    const ids = new Set(built.graph.nodes.map((node) => node.id))
+    const seen = new Set<string>([built.graph.nodes[0].id])
+    const queue = [built.graph.nodes[0].id]
+    while (queue.length) {
+      const id = queue.shift() as string
+      for (const edge of built.graph.edges) {
+        const next = edge.a === id ? edge.b : edge.b === id ? edge.a : ''
+        if (!next || seen.has(next)) continue
+        seen.add(next)
+        queue.push(next)
+      }
+    }
+    assert.equal(seen.size, ids.size, 'one connected path network')
+    const at = (id: string) => built.graph.nodes.find((node) => node.id === id) as { x: number; y: number }
+    const segDist = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, d: { x: number; y: number }) => {
+      let best = Infinity
+      for (let i = 0; i <= 8; i++) {
+        const p = { x: a.x + (b.x - a.x) * (i / 8), y: a.y + (b.y - a.y) * (i / 8) }
+        const dx = d.x - c.x
+        const dy = d.y - c.y
+        const l2 = dx * dx + dy * dy || 1
+        let t = ((p.x - c.x) * dx + (p.y - c.y) * dy) / l2
+        if (t < 0) t = 0
+        else if (t > 1) t = 1
+        best = Math.min(best, Math.hypot(p.x - (c.x + dx * t), p.y - (c.y + dy * t)))
+      }
+      return best
+    }
+    for (let i = 0; i < built.graph.edges.length; i++) {
+      for (let j = i + 1; j < built.graph.edges.length; j++) {
+        const e1 = built.graph.edges[i]
+        const e2 = built.graph.edges[j]
+        const share = e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b
+        const d = segDist(at(e1.a), at(e1.b), at(e2.a), at(e2.b))
+        if (share) assert.ok(d < 0.05, 'edges meet at their shared junction')
+        else assert.ok(d > 0.9, `paths overlap (${e1.a}-${e1.b} and ${e2.a}-${e2.b} are ${d.toFixed(2)} apart)`)
+      }
+    }
+    assert.ok(built.bridges.length >= 1)
+    for (const bridge of built.bridges) {
+      const dx = bridge.x2 - bridge.x1
+      const dy = bridge.y2 - bridge.y1
+      const len = Math.hypot(dx, dy) || 1
+      const nx = -dy / len
+      const ny = dx / len
+      let crossed = false
+      for (let i = 2; i <= 19; i++) {
+        const t = i / 20
+        const x = bridge.x1 + dx * t
+        const y = bridge.y1 + dy * t
+        const deck = canStand(built, x, y)
+        const left = canStand(built, x + nx * 1.15, y + ny * 1.15)
+        const right = canStand(built, x - nx * 1.15, y - ny * 1.15)
+        if (deck && !left && !right) crossed = true
+      }
+      assert.equal(crossed, true, 'a span of the bridge is walkable with water on both sides')
+      assert.ok(findPath(built, { x: bridge.x1, y: bridge.y1 }, { x: bridge.x2, y: bridge.y2 }).length > 0, 'can walk across the bridge')
+    }
+  }
+})
+
+test('every letter theme uses the shared readable plaque', () => {
+  const themes = listThemes()
+  assert.ok(themes.length >= 2)
+  const ids = new Set<string>()
+  for (const theme of themes) {
+    assert.equal(theme.readable, true)
+    assert.ok(theme.letter >= MIN_LETTER)
+    assert.ok(theme.hit >= MIN_HIT)
+    assert.equal(theme.patch, READABLE_PATCH)
+    assert.equal(theme.ink, READABLE_INK)
+    ids.add(theme.id)
+  }
+  assert.ok(ids.has('coconut'))
+  assert.ok(ids.has('shell'))
+  for (const cell of map.letters) assert.equal(cell.theme, 'coconut')
+  for (const cell of buildGrove().letters) assert.equal(cell.theme, 'shell')
 })
 
 test('path curves do not kink into notches', () => {

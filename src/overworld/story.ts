@@ -26,6 +26,18 @@ export type StoryArt = {
   post: HTMLCanvasElement
   lumi: HTMLCanvasElement
   critter: HTMLCanvasElement
+  palm: HTMLCanvasElement
+  leaf: HTMLCanvasElement
+  lighthouse: HTMLCanvasElement
+  treehouse: HTMLCanvasElement
+  boat: HTMLCanvasElement
+  dock: HTMLCanvasElement
+  falls: HTMLCanvasElement
+  gazebo: HTMLCanvasElement
+  coconut: HTMLCanvasElement
+  coconutOpen: HTMLCanvasElement
+  shell: HTMLCanvasElement
+  shellOpen: HTMLCanvasElement
   /** [column down,left,right,up][walk frame] */
   hero: Record<StoryWho, HTMLCanvasElement[][]>
 }
@@ -143,6 +155,14 @@ function paintHero(
     g.arc(cx, h * 0.26, w * 0.24, Math.PI, Math.PI * 2)
     g.fill()
   }
+  g.fillStyle = '#6b3f22'
+  g.beginPath()
+  g.ellipse(cx, h * 0.18, w * 0.2, h * 0.09, 0, Math.PI, 0)
+  g.fill()
+  g.fillStyle = '#8a5a32'
+  g.beginPath()
+  g.ellipse(cx, h * 0.2, w * 0.34, h * 0.045, 0, 0, Math.PI * 2)
+  g.fill()
   if (facing !== 'up') {
     const look = facing === 'left' ? -0.06 : facing === 'right' ? 0.06 : 0
     g.fillStyle = '#24312b'
@@ -159,20 +179,17 @@ function paintHero(
 }
 
 function paintHouse(g: CanvasRenderingContext2D, w: number, h: number, roof: string, wall: string): void {
-  g.fillStyle = 'rgba(70,50,30,0.15)'
-  g.beginPath()
-  g.ellipse(w / 2, h * 0.9, w * 0.36, h * 0.06, 0, 0, Math.PI * 2)
-  g.fill()
+  g.fillStyle = '#8a6244'
+  g.fillRect(w * 0.28, h * 0.62, w * 0.06, h * 0.28)
+  g.fillRect(w * 0.66, h * 0.62, w * 0.06, h * 0.28)
   g.fillStyle = wall
-  roundRect(g, w * 0.18, h * 0.42, w * 0.64, h * 0.42, w * 0.06)
+  roundRect(g, w * 0.16, h * 0.4, w * 0.68, h * 0.28, w * 0.08)
   g.fill()
   g.fillStyle = roof
   g.beginPath()
-  g.moveTo(w * 0.08, h * 0.48)
-  g.lineTo(w * 0.5, h * 0.12)
-  g.lineTo(w * 0.92, h * 0.48)
-  g.closePath()
+  g.ellipse(w * 0.5, h * 0.4, w * 0.46, h * 0.2, 0, Math.PI, 0)
   g.fill()
+  g.fillStyle = '#f4e2b0'
   g.fillStyle = '#f4e2b0'
   roundRect(g, w * 0.42, h * 0.58, w * 0.16, h * 0.26, w * 0.04)
   g.fill()
@@ -327,8 +344,8 @@ export function buildStory(tile: number, theme: StoryTheme = 'village'): StoryAr
       g.arc(w * 0.66, h * 0.34, w * 0.14, 0, Math.PI * 2)
       g.fill()
     }),
-    houseRed: makeCanvas(t * 3, t * 3.1, (g, w, h) => paintHouse(g, w, h, '#d4534a', '#f4e7cf')),
-    houseBlue: makeCanvas(t * 3, t * 3.1, (g, w, h) => paintHouse(g, w, h, '#4f86c6', '#f7f1e4')),
+    houseRed: makeCanvas(t * 3, t * 3.1, (g, w, h) => paintHouse(g, w, h, '#e2c27a', '#f7f1e4')),
+    houseBlue: makeCanvas(t * 3, t * 3.1, (g, w, h) => paintHouse(g, w, h, '#c9a86a', '#fff8ea')),
     coin: makeCanvas(t * 0.7, t * 0.7, (g, w, h) => {
       const fill = g.createRadialGradient(w * 0.35, h * 0.35, 2, w * 0.5, h * 0.5, w * 0.5)
       fill.addColorStop(0, '#fff1a8')
@@ -380,6 +397,173 @@ export function buildStory(tile: number, theme: StoryTheme = 'village'): StoryAr
       g.beginPath()
       g.ellipse(w * 0.6, h * 0.18, w * 0.06, h * 0.12, -0.4, 0, Math.PI * 2)
       g.ellipse(w * 0.76, h * 0.18, w * 0.06, h * 0.12, 0.4, 0, Math.PI * 2)
+      g.fill()
+    }),
+    palm: makeCanvas(t * 1.4, t * 2.2, (g, w, h) => {
+      g.strokeStyle = '#8a5a32'
+      g.lineWidth = Math.max(3, t * 0.08)
+      g.lineCap = 'round'
+      g.beginPath()
+      g.moveTo(w * 0.45, h * 0.95)
+      g.quadraticCurveTo(w * 0.2, h * 0.55, w * 0.55, h * 0.28)
+      g.stroke()
+      g.fillStyle = '#2f8a45'
+      for (const [dx, dy, rot] of [
+        [0.55, 0.28, -0.4],
+        [0.7, 0.22, 0.5],
+        [0.4, 0.18, -1.2],
+        [0.62, 0.12, 1.1],
+      ] as const) {
+        g.beginPath()
+        g.ellipse(w * dx, h * dy, w * 0.28, h * 0.08, rot, 0, Math.PI * 2)
+        g.fill()
+      }
+    }),
+    leaf: makeCanvas(t * 1.5, t * 1.8, (g, w, h) => {
+      g.fillStyle = '#6b4a32'
+      g.fillRect(w * 0.46, h * 0.62, w * 0.08, h * 0.28)
+      g.fillStyle = '#3e9454'
+      g.beginPath()
+      g.arc(w * 0.5, h * 0.4, w * 0.32, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#67b85a'
+      g.beginPath()
+      g.arc(w * 0.34, h * 0.46, w * 0.16, 0, Math.PI * 2)
+      g.arc(w * 0.66, h * 0.38, w * 0.14, 0, Math.PI * 2)
+      g.fill()
+    }),
+    lighthouse: makeCanvas(t * 1.6, t * 2.6, (g, w, h) => {
+      g.fillStyle = '#d7d2c8'
+      g.fillRect(w * 0.18, h * 0.78, w * 0.64, h * 0.12)
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = i % 2 === 0 ? '#f7f4ee' : '#d4534a'
+        g.fillRect(w * 0.32, h * (0.28 + i * 0.1), w * 0.36, h * 0.1)
+      }
+      g.fillStyle = '#f4e27a'
+      g.beginPath()
+      g.arc(w * 0.5, h * 0.22, w * 0.12, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = '#8a6244'
+      g.strokeRect(w * 0.3, h * 0.14, w * 0.4, h * 0.12)
+    }),
+    treehouse: makeCanvas(t * 2.2, t * 2.4, (g, w, h) => {
+      g.fillStyle = '#3e9454'
+      g.beginPath()
+      g.arc(w * 0.5, h * 0.42, w * 0.36, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#c4a06a'
+      roundRect(g, w * 0.34, h * 0.28, w * 0.32, h * 0.18, 4)
+      g.fill()
+      g.fillStyle = '#8a6244'
+      g.fillRect(w * 0.46, h * 0.46, w * 0.08, h * 0.4)
+      g.strokeStyle = '#6b4a32'
+      g.lineWidth = Math.max(2, t * 0.04)
+      g.beginPath()
+      g.moveTo(w * 0.62, h * 0.5)
+      g.lineTo(w * 0.78, h * 0.86)
+      g.moveTo(w * 0.7, h * 0.58)
+      g.lineTo(w * 0.86, h * 0.8)
+      g.stroke()
+    }),
+    boat: makeCanvas(t * 1.6, t * 1.5, (g, w, h) => {
+      g.fillStyle = '#c4a06a'
+      g.beginPath()
+      g.moveTo(w * 0.12, h * 0.62)
+      g.quadraticCurveTo(w * 0.5, h * 0.95, w * 0.88, h * 0.62)
+      g.lineTo(w * 0.75, h * 0.62)
+      g.lineTo(w * 0.25, h * 0.62)
+      g.fill()
+      g.strokeStyle = '#8a6244'
+      g.lineWidth = Math.max(2, t * 0.04)
+      g.beginPath()
+      g.moveTo(w * 0.5, h * 0.62)
+      g.lineTo(w * 0.5, h * 0.16)
+      g.stroke()
+      g.fillStyle = '#fffaf0'
+      g.beginPath()
+      g.moveTo(w * 0.52, h * 0.2)
+      g.lineTo(w * 0.86, h * 0.48)
+      g.lineTo(w * 0.52, h * 0.55)
+      g.fill()
+    }),
+    dock: makeCanvas(t * 1.8, t * 0.7, (g, w, h) => {
+      g.fillStyle = '#c4a06a'
+      for (let i = 0; i < 4; i++) g.fillRect(w * (0.08 + i * 0.22), h * 0.2, w * 0.16, h * 0.55)
+      g.fillStyle = '#8a6244'
+      g.fillRect(0, h * 0.15, w, h * 0.12)
+      g.fillRect(0, h * 0.7, w, h * 0.1)
+    }),
+    falls: makeCanvas(t * 1.8, t * 1.6, (g, w, h) => {
+      g.fillStyle = '#b7b1a6'
+      g.beginPath()
+      g.moveTo(0, h * 0.2)
+      g.lineTo(w, h * 0.05)
+      g.lineTo(w * 0.8, h)
+      g.lineTo(w * 0.15, h * 0.85)
+      g.fill()
+      g.fillStyle = 'rgba(220,245,255,0.85)'
+      g.fillRect(w * 0.38, h * 0.22, w * 0.16, h * 0.7)
+    }),
+    gazebo: makeCanvas(t * 1.5, t * 1.4, (g, w, h) => {
+      g.fillStyle = '#e2c27a'
+      g.beginPath()
+      g.moveTo(w * 0.08, h * 0.45)
+      g.lineTo(w * 0.5, h * 0.12)
+      g.lineTo(w * 0.92, h * 0.45)
+      g.fill()
+      g.strokeStyle = '#8a6244'
+      g.lineWidth = Math.max(2, t * 0.05)
+      g.beginPath()
+      g.moveTo(w * 0.22, h * 0.45)
+      g.lineTo(w * 0.22, h * 0.9)
+      g.moveTo(w * 0.78, h * 0.45)
+      g.lineTo(w * 0.78, h * 0.9)
+      g.stroke()
+    }),
+    coconut: makeCanvas(t * 1.15, t * 1.05, (g, w, h) => {
+      g.fillStyle = '#8a5a32'
+      g.beginPath()
+      g.ellipse(w * 0.5, h * 0.55, w * 0.4, h * 0.36, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#fff6d8'
+      g.beginPath()
+      g.ellipse(w * 0.5, h * 0.52, w * 0.24, h * 0.22, 0, 0, Math.PI * 2)
+      g.fill()
+    }),
+    coconutOpen: makeCanvas(t * 1.2, t * 1.05, (g, w, h) => {
+      g.fillStyle = '#6b3f22'
+      g.beginPath()
+      g.ellipse(w * 0.38, h * 0.58, w * 0.28, h * 0.24, -0.4, 0, Math.PI * 2)
+      g.ellipse(w * 0.64, h * 0.56, w * 0.26, h * 0.22, 0.5, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#fff6d8'
+      g.beginPath()
+      g.ellipse(w * 0.4, h * 0.56, w * 0.12, h * 0.1, -0.4, 0, Math.PI * 2)
+      g.ellipse(w * 0.62, h * 0.54, w * 0.11, h * 0.09, 0.5, 0, Math.PI * 2)
+      g.fill()
+    }),
+    shell: makeCanvas(t * 1.2, t * 1.05, (g, w, h) => {
+      g.fillStyle = '#f4c9a8'
+      g.beginPath()
+      g.moveTo(w * 0.5, h * 0.82)
+      g.quadraticCurveTo(w * 0.08, h * 0.5, w * 0.22, h * 0.22)
+      g.quadraticCurveTo(w * 0.5, h * 0.08, w * 0.78, h * 0.22)
+      g.quadraticCurveTo(w * 0.92, h * 0.5, w * 0.5, h * 0.82)
+      g.fill()
+      g.fillStyle = '#fff6d8'
+      g.beginPath()
+      g.ellipse(w * 0.5, h * 0.46, w * 0.18, h * 0.16, 0, 0, Math.PI * 2)
+      g.fill()
+    }),
+    shellOpen: makeCanvas(t * 1.3, t * 1.05, (g, w, h) => {
+      g.fillStyle = '#f4c9a8'
+      g.beginPath()
+      g.ellipse(w * 0.36, h * 0.55, w * 0.24, h * 0.2, -0.6, 0, Math.PI * 2)
+      g.ellipse(w * 0.66, h * 0.52, w * 0.22, h * 0.18, 0.7, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#fff6d8'
+      g.beginPath()
+      g.ellipse(w * 0.36, h * 0.54, w * 0.1, h * 0.08, -0.6, 0, Math.PI * 2)
       g.fill()
     }),
     hero,

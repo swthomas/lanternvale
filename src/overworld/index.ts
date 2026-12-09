@@ -3,12 +3,13 @@ import { LEVEL1_HINT_AFTER_MISSES, listenTarget, newListen, pickListenRound, tic
 import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoins } from '../guide.ts'
 import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
-import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, isSolidCell, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
+import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
+import { themeById } from './letterThemes'
 import { Sfx } from './sfx'
 import { createReward, type RewardId, type RewardRound } from '../reward/registry'
 
@@ -103,14 +104,11 @@ export class Overworld {
   private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean; pending: number | null; cell: string } | null = null
   private rewardBlock = 0
   private lumi = { x: 20, y: 22 }
-  private critters = [
-    { x: 16.2, y: 15.4, vx: 0.35, vy: 0.2 },
-    { x: 26.4, y: 18.2, vx: -0.28, vy: 0.22 },
-  ]
   private round: RewardRound | null = null
   private alpha: Alpha = newAlpha()
   private hop = 0
   private letterShake: Record<string, number> = {}
+  private letterPop: Record<string, number> = {}
   private guide: { x: number; y: number }[] = []
   private guideShown = 0
   private guideAge = 0
@@ -306,6 +304,7 @@ export class Overworld {
     this.guide = []
     this.demos = []
     this.letterShake = {}
+    this.letterPop = {}
     this.level1Done = false
     this.enterLevel(1)
   }
@@ -719,12 +718,14 @@ export class Overworld {
     for (const key of Object.keys(this.letterShake)) {
       this.letterShake[key] = Math.max(0, this.letterShake[key] - dt)
     }
+    for (const key of Object.keys(this.letterPop)) {
+      this.letterPop[key] = Math.max(0, this.letterPop[key] - dt)
+    }
 
     if (this.mode === 'hunt') this.stepHunt(dt)
 
     // Stops: standing on one for a moment opens it. Not during a mini-game.
     if (this.rewardBlock > 0) this.rewardBlock = Math.max(0, this.rewardBlock - dt)
-    this.stepCritters(dt)
     this.stepLumi(dt)
     if (this.mode === 'roam') {
       const under = spotUnderfoot(this.map, this.body)
@@ -836,7 +837,7 @@ export class Overworld {
     if (!target) return
     const found = new Set(this.listen.order.slice(0, this.listen.index))
     let best: { letter: string; x: number; y: number } | null = null
-    let bestD = 0.62
+    let bestD = 0.72
     for (const cell of this.map.letters) {
       if (found.has(cell.letter)) continue
       const d = Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y)
@@ -864,6 +865,7 @@ export class Overworld {
     this.purse += 3
     this.levelCoins += 3
     this.hop = 0.55
+    this.letterPop[best.letter] = 0.45
     this.burst(best.x + 0.5, best.y + 0.4, 24, ['#ffd84a', '#fff6c2', '#ff9bb4'])
     this.sfx.chime()
     this.sfx.cheer()
@@ -914,7 +916,7 @@ export class Overworld {
         })
       }
     }
-    const cell = letterUnderfoot(this.map.letters, this.body.x, this.body.y, this.alpha.found)
+    const cell = letterUnderfoot(this.map.letters, this.body.x, this.body.y, this.alpha.found, 0.72)
     if (!cell) return
     const outcome = touchAlpha(this.alpha, cell.letter)
     if (outcome.kind === 'ignore' || outcome.kind === 'done') return
@@ -935,6 +937,7 @@ export class Overworld {
     }
     this.misses = 0
     this.hop = 0.55
+    this.letterPop[cell.letter] = 0.45
     this.progress.lit.letters = this.alpha.found
     this.levelCoins += 1
     this.burst(cell.x + 0.5, cell.y + 0.4, this.reduced ? 6 : 28, ['#ffd84a', '#fff6c2', '#ff9bb4', '#8fe3ff'])
@@ -1087,13 +1090,65 @@ export class Overworld {
     }
     for (const tree of this.map.trees) {
       if (!inView(tree.x, tree.y, 2)) continue
-      const picture = tree.kind === 'pine' ? art.pine : art.autumn
+      const picture = tree.kind === 'palm' ? art.palm : tree.kind === 'leaf' ? art.leaf : tree.kind === 'pine' ? art.pine : art.autumn
       const s = tree.scale
-      const w = tp * 1.3 * s
-      const h = tp * 2.1 * s
+      const w = tp * (tree.kind === 'leaf' ? 1.5 : 1.35) * s
+      const h = tp * (tree.kind === 'palm' ? 2.2 : 1.9) * s
+      const sway = tree.kind === 'palm' && !this.reduced ? Math.sin(this.t * 1.4 + tree.x) * 0.06 : 0
       items.push({
         y: tree.y + 1,
-        draw: () => g.drawImage(picture, this.screenX(tree.x + 0.5) - w / 2, this.screenY(tree.y) + tp * 0.95 - h, w, h),
+        draw: () => {
+          const cx = this.screenX(tree.x + 0.5)
+          const base = this.screenY(tree.y) + tp * 0.95
+          g.save()
+          g.translate(cx, base)
+          g.rotate(sway)
+          g.drawImage(picture, -w / 2, -h, w, h)
+          g.restore()
+        },
+      })
+    }
+    for (const prop of this.map.props) {
+      if (!inView(prop.x, prop.y, 2)) continue
+      const picture =
+        prop.kind === 'lighthouse'
+          ? art.lighthouse
+          : prop.kind === 'treehouse'
+            ? art.treehouse
+            : prop.kind === 'boat'
+              ? art.boat
+              : prop.kind === 'dock'
+                ? art.dock
+                : prop.kind === 'falls'
+                  ? art.falls
+                  : art.gazebo
+      const w = tp * (prop.kind === 'treehouse' || prop.kind === 'lighthouse' ? 1.8 : 1.4) * prop.scale
+      const h = tp * (prop.kind === 'lighthouse' ? 2.4 : prop.kind === 'dock' ? 0.7 : 1.6) * prop.scale
+      const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.06 : 0
+      items.push({
+        y: prop.y + (prop.kind === 'boat' || prop.kind === 'dock' ? 0.3 : 1.2),
+        draw: () => {
+          const x = this.screenX(prop.x) - w / 2
+          const y = this.screenY(prop.y) - h * 0.75 + bob
+          g.drawImage(picture, x, y, w, h)
+          if (prop.kind === 'lighthouse' && !this.reduced) {
+            g.save()
+            g.translate(this.screenX(prop.x), y + h * 0.2)
+            g.rotate(this.t * 0.6)
+            g.fillStyle = 'rgba(255, 236, 150, 0.28)'
+            g.beginPath()
+            g.moveTo(0, 0)
+            g.lineTo(tp * 1.4, tp * 0.18)
+            g.lineTo(tp * 1.4, -tp * 0.18)
+            g.fill()
+            g.restore()
+          }
+          if (prop.kind === 'falls' && !this.reduced) {
+            g.fillStyle = 'rgba(255,255,255,0.55)'
+            const drop = ((this.t * 40) % (h * 0.45))
+            g.fillRect(this.screenX(prop.x) - tp * 0.08, y + h * 0.25 + drop, tp * 0.08, tp * 0.18)
+          }
+        },
       })
     }
     for (const decor of this.map.decor) {
@@ -1166,7 +1221,7 @@ export class Overworld {
         : cell.letter.charCodeAt(0) - 65 < this.alpha.found
       items.push({
         y: cell.y + 0.6,
-        draw: () => this.drawLetter(cell.letter, cell.x, cell.y, found, tp),
+        draw: () => this.drawLetter(cell.letter, cell.x, cell.y, found, tp, cell.theme),
       })
     }
     const hunt = this.hunt
@@ -1193,9 +1248,6 @@ export class Overworld {
       }
     }
     items.push({ y: this.lumi.y, draw: () => this.drawLumi() })
-    for (const critter of this.critters) {
-      items.push({ y: critter.y, draw: () => this.drawCritter(critter.x, critter.y) })
-    }
     items.push({ y: this.body.y, draw: () => this.drawHero() })
     items.sort((a, b) => a.y - b.y)
     for (const it of items) it.draw()
@@ -1265,18 +1317,6 @@ export class Overworld {
     }
   }
 
-  private stepCritters(dt: number): void {
-    if (this.mode !== 'roam') return
-    for (const critter of this.critters) {
-      const nx = critter.x + critter.vx * dt
-      const ny = critter.y + critter.vy * dt
-      if (isSolidCell(this.map, Math.floor(nx), Math.floor(critter.y))) critter.vx *= -1
-      else critter.x = nx
-      if (isSolidCell(this.map, Math.floor(critter.x), Math.floor(ny))) critter.vy *= -1
-      else critter.y = ny
-    }
-  }
-
   private stepLumi(dt: number): void {
     const goal = this.errandPoint()
     const k = 1 - Math.exp(-3.5 * dt)
@@ -1302,12 +1342,6 @@ export class Overworld {
     g.drawImage(art.lumi, x - s / 2, y - s / 2, s, s)
   }
 
-  private drawCritter(x: number, y: number): void {
-    const art = this.stamps()
-    const s = this.tilePx * 0.55
-    this.g.drawImage(art.critter, this.screenX(x) - s / 2, this.screenY(y) - s / 2, s, s * 0.8)
-  }
-
   private drawHero(): void {
     const g = this.g
     const art = this.stamps()
@@ -1324,46 +1358,31 @@ export class Overworld {
     g.drawImage(picture, fx - w / 2, fy - h + this.tilePx * 0.15 + bob + hop, w, h)
   }
 
-  private drawLetter(letter: string, x: number, y: number, found: boolean, tp: number): void {
+  private drawLetter(letter: string, x: number, y: number, found: boolean, tp: number, themeId = 'coconut'): void {
     const g = this.g
+    const theme = themeById(themeId)
+    const art = this.stamps()
+    const open = found
+    const picture = theme.id === 'shell' ? (open ? art.shellOpen : art.shell) : open ? art.coconutOpen : art.coconut
     const cx = this.screenX(x + 0.5)
-    const cy = this.screenY(y + 0.45)
-    if (found) {
-      const pulse = 0.85 + Math.sin(this.t * 3 + x) * 0.15
-      const glow = g.createRadialGradient(cx, cy, 0, cx, cy, tp * 0.55 * pulse)
-      glow.addColorStop(0, 'rgba(255, 216, 74, 0.95)')
-      glow.addColorStop(1, 'rgba(255, 216, 74, 0)')
-      g.fillStyle = glow
+    const bob = this.reduced ? 0 : Math.sin(this.t * (theme.motion === 'shimmer' ? 2.4 : 2) + x) * tp * 0.06
+    const pop = this.letterPop[letter] ?? 0
+    const scale = 1 + (pop > 0 ? Math.sin((1 - pop / 0.45) * Math.PI) * 0.18 : 0)
+    const w = tp * 1.15 * scale
+    const h = tp * 1.05 * scale
+    const top = this.screenY(y + 0.15) + bob - h * 0.15
+    if (found && pop > 0) {
+      g.fillStyle = `rgba(255, 230, 120, ${pop})`
       g.beginPath()
-      g.arc(cx, cy, tp * 0.55, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#ffd84a'
-      g.fillRect(cx - tp * 0.08, cy - tp * 0.16, tp * 0.16, tp * 0.28)
-      return
-    }
-    const target = letter === letterOf(this.alpha.found)
-    const bob = Math.sin(this.t * 3 + x) * tp * 0.06
-    const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.08 : 0
-    const hint = this.level === 1 && target && this.alpha.hint
-    if (hint) {
-      g.fillStyle = `rgba(255, 220, 80, ${0.35 + Math.sin(this.t * 6) * 0.25})`
-      g.beginPath()
-      g.arc(cx, cy + bob, tp * 0.62, 0, Math.PI * 2)
+      g.arc(cx, top + h * 0.5, tp * 0.55, 0, Math.PI * 2)
       g.fill()
     }
-    g.fillStyle = 'rgba(0,0,0,0.16)'
-    g.beginPath()
-    g.ellipse(cx, this.screenY(y + 0.9), tp * 0.22, tp * 0.08, 0, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = hint ? '#fff4b0' : '#fffaf0'
-    g.strokeStyle = hint ? '#e0a800' : '#3e6b4f'
-    g.lineWidth = Math.max(3, tp / 14)
-    g.beginPath()
-    g.arc(cx + shake, cy + bob, tp * 0.38, 0, Math.PI * 2)
-    g.fill()
-    g.stroke()
-    g.fillStyle = '#24312b'
-    drawGlyph(g, letter, cx + shake, cy + bob, tp * 0.5)
+    g.drawImage(picture, cx - w / 2, top, w, h)
+    if (!found) {
+      const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.06 : 0
+      g.fillStyle = theme.ink
+      drawGlyph(g, letter, cx + shake, top + h * 0.5, tp * theme.letter)
+    }
   }
 
   private drawHintArrow(): void {

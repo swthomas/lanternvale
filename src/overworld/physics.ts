@@ -46,8 +46,26 @@ function terrainBlocked(map: OverMap, x: number, y: number): boolean {
   return false
 }
 
-/** True when the feet are inside the drawn pond or on the thin land margin in front of it. */
+function onBridge(map: OverMap, x: number, y: number): boolean {
+  for (const bridge of map.bridges) {
+    const dx = bridge.x2 - bridge.x1
+    const dy = bridge.y2 - bridge.y1
+    const l2 = dx * dx + dy * dy || 1
+    let t = ((x - bridge.x1) * dx + (y - bridge.y1) * dy) / l2
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    if (Math.hypot(x - (bridge.x1 + dx * t), y - (bridge.y1 + dy * t)) <= bridge.half) return true
+  }
+  return false
+}
+
+/** True when the feet are in the sea, the lagoon, or the thin strip of sand at the water line. Bridges stay open. */
 export function shoreHit(map: OverMap, x: number, y: number): boolean {
+  if (onBridge(map, x, y)) return false
+  if (map.island.length > 0) {
+    const onLand = pointInPolygon(map.island, x, y)
+    if (!onLand || distanceToPolygon(map.island, x, y) <= SHORE_MARGIN) return true
+  }
   for (const pond of map.ponds) {
     const dx = x - pond.cx
     const dy = y - pond.cy
@@ -67,8 +85,8 @@ function shoreNormal(map: OverMap, x: number, y: number): { x: number; y: number
   let best = Infinity
   let nx = 0
   let ny = 0
-  for (const pond of map.ponds) {
-    const poly = pondOutline(pond)
+  const shores = [...map.ponds.map((pond) => pondOutline(pond)), map.island]
+  for (const poly of shores) {
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       const ax = poly[j].x
       const ay = poly[j].y

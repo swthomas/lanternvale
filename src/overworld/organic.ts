@@ -2,6 +2,10 @@ import { hash, pondOutline, roadLine, shoreScale, type OverMap, type Pond, type 
 
 /** Paint grass, curving roads, and ponds once. Tall sprites stay out of this picture. */
 export function paintOrganicGround(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad: number, theme: 'village' | 'grove'): void {
+  if (map.island.length > 0) {
+    paintIsland(g, map, tp, pad, theme)
+    return
+  }
   const X = (x: number) => (x + pad) * tp
   const Y = (y: number) => (y + pad) * tp
   const grass = theme === 'grove' ? '#74b568' : '#86c478'
@@ -29,6 +33,121 @@ export function paintOrganicGround(g: CanvasRenderingContext2D, map: OverMap, tp
   const rim = theme === 'grove' ? '#c9a56e' : '#c4a06a'
   for (const road of map.roads) paintRoad(g, road, X, Y, tp, fill, rim)
   for (const pond of map.ponds) paintPond(g, pond, X, Y, tp)
+}
+
+function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad: number, theme: 'village' | 'grove'): void {
+  const X = (x: number) => (x + pad) * tp
+  const Y = (y: number) => (y + pad) * tp
+  const scalePoly = (poly: { x: number; y: number }[], scale: number) =>
+    poly.map((p) => ({ x: 20 + (p.x - 20) * scale, y: 14 + (p.y - 14) * scale }))
+  const fillPoly = (poly: { x: number; y: number }[], color: string) => {
+    g.beginPath()
+    poly.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+    g.closePath()
+    g.fillStyle = color
+    g.fill()
+  }
+  g.fillStyle = '#146ea8'
+  g.fillRect(0, 0, g.canvas.width, g.canvas.height)
+  fillPoly(scalePoly(map.island, 1.18), '#2f9ec4')
+  fillPoly(scalePoly(map.island, 1.05), '#67d4dc')
+  fillPoly(map.island, '#f2d39a')
+  fillPoly(scalePoly(map.island, theme === 'grove' ? 0.8 : 0.78), theme === 'grove' ? '#63a85c' : '#7cbe68')
+  for (let i = 0; i < 70; i++) {
+    const x = hash(i, 4, 2) * map.w
+    const y = hash(i, 5, 3) * map.h
+    g.fillStyle = 'rgba(255,255,255,0.16)'
+    g.beginPath()
+    g.ellipse(X(x), Y(y), tp * 0.05, tp * 0.03, hash(i, 6, 1), 0, Math.PI * 2)
+    g.fill()
+  }
+  for (const pond of map.ponds) {
+    fillShore(g, pond, X, Y, 1.15, '#d7c49a')
+    fillShore(g, pond, X, Y, 1, '#3aa4d4')
+    fillShore(g, pond, X, Y, 0.62, '#1d7eae')
+    g.fillStyle = '#8fd18a'
+    for (let i = 0; i < 3; i++) {
+      const angle = pond.salt + i * 2
+      g.beginPath()
+      g.ellipse(X(pond.cx + Math.cos(angle) * pond.rx * 0.35), Y(pond.cy + Math.sin(angle) * pond.ry * 0.3), tp * 0.22, tp * 0.12, angle, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
+  const degree = new Map<string, number>()
+  for (const edge of map.graph.edges) {
+    degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1)
+    degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1)
+  }
+  const trace = (line: { x: number; y: number }[]) => {
+    if (line.length < 2) return
+    g.beginPath()
+    g.moveTo(X(line[0].x), Y(line[0].y))
+    for (let i = 1; i < line.length; i++) g.lineTo(X(line[i].x), Y(line[i].y))
+  }
+  g.lineCap = 'butt'
+  g.lineJoin = 'round'
+  for (const road of map.roads) {
+    const raw = roadLine(road)
+    const aId = map.graph.edges[map.roads.indexOf(road)]?.a
+    const bId = map.graph.edges[map.roads.indexOf(road)]?.b
+    const trimA = (degree.get(aId) ?? 0) >= 2 ? road.half : 0
+    const trimB = (degree.get(bId) ?? 0) >= 2 ? road.half : 0
+    const line = trimLine(raw, trimA, trimB)
+    const wood = road.bridge ? '#a67c52' : '#c4a06a'
+    const plank = road.bridge ? '#e4c79a' : '#f0d7b0'
+    g.strokeStyle = '#8a6244'
+    g.lineWidth = (road.half * 2 + 0.18) * tp
+    trace(line)
+    g.stroke()
+    g.strokeStyle = wood
+    g.lineWidth = road.half * 2 * tp
+    trace(line)
+    g.stroke()
+    g.strokeStyle = plank
+    g.lineWidth = road.half * 1.15 * tp
+    trace(line)
+    g.stroke()
+  }
+  for (const node of map.graph.nodes) {
+    if ((degree.get(node.id) ?? 0) < 2) continue
+    g.fillStyle = '#e7cba4'
+    g.beginPath()
+    g.arc(X(node.x), Y(node.y), 0.46 * tp, 0, Math.PI * 2)
+    g.fill()
+    g.strokeStyle = '#8a6244'
+    g.lineWidth = Math.max(2, tp * 0.04)
+    g.stroke()
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.75)'
+  g.lineWidth = Math.max(1.5, tp * 0.045)
+  g.lineCap = 'round'
+  for (let i = 0; i < map.island.length; i += 3) {
+    const a = map.island[i]
+    const b = map.island[(i + 2) % map.island.length]
+    const mx = 20 + ((a.x + b.x) / 2 - 20) * 1.03
+    const my = 14 + ((a.y + b.y) / 2 - 14) * 1.03
+    g.beginPath()
+    g.moveTo(X(a.x * 0.2 + mx * 0.8), Y(a.y * 0.2 + my * 0.8))
+    g.quadraticCurveTo(X(mx), Y(my - 0.15), X(b.x * 0.2 + mx * 0.8), Y(b.y * 0.2 + my * 0.8))
+    g.stroke()
+  }
+}
+
+function trimLine(line: { x: number; y: number }[], trimStart: number, trimEnd: number): { x: number; y: number }[] {
+  if (line.length < 3) return line
+  let start = 0
+  let walked = 0
+  while (start < line.length - 2 && walked < trimStart) {
+    walked += Math.hypot(line[start + 1].x - line[start].x, line[start + 1].y - line[start].y)
+    start += 1
+  }
+  let end = line.length - 1
+  walked = 0
+  while (end > start + 1 && walked < trimEnd) {
+    walked += Math.hypot(line[end].x - line[end - 1].x, line[end].y - line[end - 1].y)
+    end -= 1
+  }
+  return line.slice(start, end + 1)
 }
 
 function shorePath(g: CanvasRenderingContext2D, pond: Pond, X: (x: number) => number, Y: (y: number) => number, scale: number): void {
