@@ -239,11 +239,11 @@ export function buildIsland(mode: Mode): OverMap {
   const houses: House[] =
     mode === 'jungle'
       ? [
-          { x: 15, y: 18, roof: 'red', spot: null },
-          { x: 24, y: 18, roof: 'blue', spot: null },
+          { x: 11, y: 8, roof: 'red', spot: null },
+          { x: 35, y: 9, roof: 'blue', spot: null },
         ]
       : [
-          { x: 13, y: 14, roof: 'red', spot: null },
+          { x: 11, y: 6, roof: 'red', spot: null },
           { x: 12, y: 19, roof: 'blue', spot: null },
         ]
   for (const house of houses) {
@@ -261,6 +261,7 @@ export function buildIsland(mode: Mode): OverMap {
     '22,13',
     '20,18',
     '21,18',
+    ...houses.flatMap((house) => [0, 1, 2].flatMap((dx) => [`${house.x + dx},${house.y + 3}`, `${house.x + dx},${house.y + 4}`])),
   ])
   const blockedLane = (x: number, y: number) => {
     const dx = x + 0.5 - lagoon.cx
@@ -312,24 +313,47 @@ export function buildIsland(mode: Mode): OverMap {
   const tree = nodeById(nodes, 'tree')
   const dock = nodeById(nodes, 'dock')
   const far = nodeById(nodes, 'lagoonFar')
-  const clearSpot = (x: number, y: number, gap: number) => {
-    let px = x
-    let py = y
-    for (let n = 0; n < 14; n++) {
-      const near = letters.find((cell) => Math.hypot(cell.x + 0.5 - px, cell.y + 0.5 - py) < gap)
-      if (!near) break
-      const ang = Math.atan2(py - (near.y + 0.5), px - (near.x + 0.5)) || n
-      px += Math.cos(ang) * 0.45
-      py += Math.sin(ang) * 0.45
+  const centreClear = (x: number, y: number) => {
+    let best = Infinity
+    for (const road of roads) {
+      const line = roadLine(road)
+      for (let i = 0; i < line.length - 1; i++) {
+        best = Math.min(best, distSeg(line[i].x, line[i].y, line[i + 1].x, line[i + 1].y, x, y))
+      }
     }
-    return { x: px, y: py }
+    for (const bridge of bridges) best = Math.min(best, distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y))
+    return best
+  }
+  const seat = (node: PathNode, halfFoot: number, letterGap: number) => {
+    const edge = EDGES.find((item) => item.a === node.id || item.b === node.id)
+    const otherId = edge ? (edge.a === node.id ? edge.b : edge.a) : ''
+    const other = otherId ? nodeById(nodes, otherId) : undefined
+    let nx = 0
+    let ny = -1
+    if (other) {
+      const len = Math.hypot(node.x - other.x, node.y - other.y) || 1
+      nx = -(node.y - other.y) / len
+      ny = (node.x - other.x) / len
+    }
+    const need = 0.55 + halfFoot
+    for (const sign of [1, -1]) {
+      for (let dist = need; dist <= need + 3; dist += 0.25) {
+        const x = node.x + nx * sign * dist
+        const y = node.y + ny * sign * dist
+        if (!inPoly(island, x, y) || insidePond(lagoon, x, y)) continue
+        if (centreClear(x, y) < need) continue
+        if (letters.some((cell) => Math.hypot(cell.x + 0.5 - x, cell.y + 0.5 - y) < letterGap)) continue
+        return { x, y }
+      }
+    }
+    return { x: node.x, y: node.y }
   }
   const hutNode = nodeById(nodes, 'huts')
-  const gazebo = clearSpot(hutNode.x + 1.8, hutNode.y - 1.6, 2.15)
+  const gazebo = seat(hutNode, 0.45, 2.15)
   const props: Prop[] = [
-    { ...clearSpot(light.x, light.y - 0.2, 2.15), kind: 'lighthouse', scale: 1 },
-    { ...clearSpot(tree.x, tree.y - 0.3, 2.85), kind: 'treehouse', scale: 1 },
-    { ...clearSpot(far.x + 0.2, far.y - 0.6, 2.4), kind: 'falls', scale: 1 },
+    { ...seat(light, 0.85, 2.15), kind: 'lighthouse', scale: 1 },
+    { ...seat(tree, 0.55, 2.85), kind: 'treehouse', scale: 1 },
+    { ...seat(far, 0.62, 2.4), kind: 'falls', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1.1 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     ...placeSailboats(island, lagoon, dock),

@@ -220,6 +220,101 @@ test('the boardwalk is one connected graph and bridges can be crossed', () => {
   }
 })
 
+test('buildings stay off the water and off the boardwalk', () => {
+  const distLine = (ax: number, ay: number, bx: number, by: number, x: number, y: number) => {
+    const dx = bx - ax
+    const dy = by - ay
+    const l2 = dx * dx + dy * dy || 1
+    let t = ((x - ax) * dx + (y - ay) * dy) / l2
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    return Math.hypot(x - (ax + dx * t), y - (ay + dy * t))
+  }
+  const centreDist = (built: ReturnType<typeof buildMap>, x: number, y: number) => {
+    let best = Infinity
+    for (const road of built.roads) {
+      const line = roadLine(road)
+      for (let i = 0; i < line.length - 1; i++) {
+        const d = distLine(line[i].x, line[i].y, line[i + 1].x, line[i + 1].y, x, y)
+        if (d < road.half) best = Math.min(best, d)
+        else best = Math.min(best, d)
+        if (d < road.half + 1e-6) return d
+      }
+    }
+    for (const bridge of built.bridges) {
+      const d = distLine(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y)
+      if (d < bridge.half + 1e-6) return d
+      best = Math.min(best, d)
+    }
+    return best
+  }
+  const wet = (built: ReturnType<typeof buildMap>, x: number, y: number) =>
+    !pointInPolygon(built.island, x, y) || built.ponds.some((pond) => insidePond(pond, x, y))
+  const footprint: Record<string, [number, number]> = {
+    lighthouse: [0.83, 0.37],
+    treehouse: [0.54, 0.24],
+    falls: [0.6, 0.27],
+    gazebo: [0.41, 0.18],
+  }
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    for (const house of built.houses) {
+      for (let dy = 0; dy < 3; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const x = house.x + dx + 0.5
+          const y = house.y + dy + 0.5
+          assert.equal(wet(built, x, y), false, `${name} hut at ${house.x},${house.y} sits in the water`)
+          const along = centreDist(built, x, y)
+          assert.ok(along >= 0.5, `${name} hut at ${house.x},${house.y} is ${along.toFixed(2)} from a path centre`)
+        }
+      }
+    }
+    for (const prop of built.props) {
+      const size = footprint[prop.kind]
+      if (!size) continue
+      const [hw, hh] = size
+      const samples: [number, number][] = [
+        [0, 0],
+        [hw, 0],
+        [-hw, 0],
+        [0, hh],
+        [0, -hh],
+      ]
+      for (const [dx, dy] of samples) {
+        const x = prop.x + dx
+        const y = prop.y + dy
+        assert.equal(wet(built, x, y), false, `${name} ${prop.kind} footprint is in the water`)
+        const along = centreDist(built, x, y)
+        assert.ok(along >= 0.5, `${name} ${prop.kind} is ${along.toFixed(2)} from a path centre`)
+      }
+    }
+  }
+})
+
+test('the hero can walk each bridge end to end in one direction', () => {
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    for (const bridge of built.bridges) {
+      const dx = bridge.x2 - bridge.x1
+      const dy = bridge.y2 - bridge.y1
+      const len = Math.hypot(dx, dy) || 1
+      const body = newBody(bridge.x1, bridge.y1)
+      let best = 0
+      const frames = Math.ceil((len / MAX_SPEED) * 60 * 2.2)
+      for (let i = 0; i < frames; i++) {
+        step(body, built, { x: dx / len, y: dy / len }, 1 / 60)
+        const t = ((body.x - bridge.x1) * dx + (body.y - bridge.y1) * dy) / (len * len)
+        if (t > best) best = t
+      }
+      assert.ok(best > 0.92, `${name} bridge ${bridge.x1.toFixed(1)},${bridge.y1.toFixed(1)} only reached ${best.toFixed(2)}`)
+    }
+  }
+})
+
 test('every sailboat floats in the sea, a tile clear of land', () => {
   for (const [name, built] of [
     ['village', map],

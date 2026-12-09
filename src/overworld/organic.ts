@@ -78,35 +78,19 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
       g.fill()
     }
   }
-  const degree = new Map<string, number>()
-  for (const edge of map.graph.edges) {
-    degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1)
-    degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1)
-  }
-  const nodeAt = (id: string) => map.graph.nodes.find((node) => node.id === id)
   const trace = (line: { x: number; y: number }[]) => {
     if (line.length < 2) return
     g.beginPath()
     g.moveTo(X(line[0].x), Y(line[0].y))
     for (let i = 1; i < line.length; i++) g.lineTo(X(line[i].x), Y(line[i].y))
   }
-  const deck = 0.92
-  const cutJunction = (line: { x: number; y: number }[], id: string | undefined, reach: number) => {
-    const node = id ? nodeAt(id) : undefined
-    if (!node || (degree.get(id ?? '') ?? 0) < 3) return line
-    const keep = line.filter((p) => Math.hypot(p.x - node.x, p.y - node.y) >= reach)
-    return keep.length >= 2 ? keep : line
-  }
-  g.lineCap = 'butt'
+  g.lineCap = 'round'
   g.lineJoin = 'round'
   for (let r = 0; r < map.roads.length; r++) {
     const road = map.roads[r]
-    const edge = map.graph.edges[r]
     const full = roadLine(road)
-    let rails = cutJunction(full, edge?.a, deck * 0.72)
-    rails = cutJunction(rails, edge?.b, deck * 0.72)
-    let fill = cutJunction(full, edge?.a, deck * 0.35)
-    fill = cutJunction(fill, edge?.b, deck * 0.35)
+    const rails = full
+    const fill = full
     if (rails.length < 2 || fill.length < 2) continue
     g.strokeStyle = 'rgba(90, 60, 30, 0.2)'
     g.lineWidth = (road.half * 2 + 0.22) * tp
@@ -124,8 +108,6 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
     g.lineWidth = Math.max(1, tp * 0.03)
     for (let i = 2; i < rails.length; i += 4) {
       const p = rails[i]
-      const nearJoin = map.graph.nodes.some((node) => (degree.get(node.id) ?? 0) >= 3 && Math.hypot(p.x - node.x, p.y - node.y) < deck * 2.1)
-      if (nearJoin) continue
       const prev = rails[Math.max(0, i - 1)]
       const dx = p.x - prev.x
       const dy = p.y - prev.y
@@ -138,61 +120,6 @@ function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad:
       g.lineTo(X(p.x - nx * span), Y(p.y - ny * span))
       g.stroke()
     }
-  }
-  for (const node of map.graph.nodes) {
-    if ((degree.get(node.id) ?? 0) < 3) continue
-    const radius = deck * tp
-    const openings: number[] = []
-    for (const edge of map.graph.edges) {
-      const otherId = edge.a === node.id ? edge.b : edge.b === node.id ? edge.a : ''
-      const other = otherId ? nodeAt(otherId) : undefined
-      if (other) openings.push(Math.atan2(other.y - node.y, other.x - node.x))
-    }
-    g.fillStyle = 'rgba(90, 60, 30, 0.18)'
-    g.beginPath()
-    g.ellipse(X(node.x) + tp * 0.05, Y(node.y) + tp * 0.08, radius, radius * 0.92, 0, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = '#e7c79a'
-    g.beginPath()
-    g.ellipse(X(node.x), Y(node.y), radius, radius * 0.92, 0, 0, Math.PI * 2)
-    g.fill()
-    g.save()
-    g.beginPath()
-    g.ellipse(X(node.x), Y(node.y), radius * 0.96, radius * 0.88, 0, 0, Math.PI * 2)
-    g.clip()
-    g.strokeStyle = 'rgba(120, 78, 42, 0.35)'
-    g.lineWidth = Math.max(1, tp * 0.035)
-    for (let i = -4; i <= 4; i++) {
-      g.beginPath()
-      g.moveTo(X(node.x) - radius, Y(node.y) + i * tp * 0.16)
-      g.lineTo(X(node.x) + radius, Y(node.y) + i * tp * 0.16)
-      g.stroke()
-    }
-    g.restore()
-    g.strokeStyle = '#7d5a3c'
-    g.lineWidth = Math.max(2, tp * 0.05)
-    g.beginPath()
-    const steps = 56
-    let drawing = false
-    for (let i = 0; i <= steps; i++) {
-      const angle = (i / steps) * Math.PI * 2
-      let open = false
-      for (const mouth of openings) {
-        let gap = Math.abs(angle - mouth)
-        if (gap > Math.PI) gap = Math.PI * 2 - gap
-        if (gap < 0.9) open = true
-      }
-      const px = X(node.x) + Math.cos(angle) * radius
-      const py = Y(node.y) + Math.sin(angle) * radius * 0.92
-      if (open) {
-        drawing = false
-        continue
-      }
-      if (!drawing) g.moveTo(px, py)
-      else g.lineTo(px, py)
-      drawing = true
-    }
-    g.stroke()
   }
   g.strokeStyle = 'rgba(255,255,255,0.75)'
   g.lineWidth = Math.max(1.5, tp * 0.045)

@@ -1,6 +1,6 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
-import { pondOutline, roadLine, type OverMap } from './map.ts'
+import { distanceToPolygon, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -130,112 +130,242 @@ export function paintTexturedIsland(
     degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1)
     degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1)
   }
-  const nodeAt = (id: string) => map.graph.nodes.find((node) => node.id === id)
-  const deck = 1.05
-  const inDeck = (x: number, y: number) =>
-    map.graph.nodes.some((node) => (degree.get(node.id) ?? 0) >= 3 && Math.hypot(x - node.x, y - node.y) < deck)
-
-  for (let r = 0; r < map.roads.length; r++) {
-    const road = map.roads[r]
-    const line = roadLine(road)
-    for (let i = 0; i < line.length - 1; i++) {
-      const a = line[i]
-      const b = line[i + 1]
-      const mx = (a.x + b.x) / 2
-      const my = (a.y + b.y) / 2
-      if (inDeck(mx, my)) continue
-      const dx = b.x - a.x
-      const dy = b.y - a.y
-      const len = Math.hypot(dx, dy)
-      if (len < 0.015) continue
-      const ang = Math.atan2(dy, dx)
-      const half = (road.half + 0.06) * tp
-      const span = len * tp + tp * 0.08
-      g.save()
-      g.translate(X(mx) + tp * 0.05, Y(my) + tp * 0.07)
-      g.rotate(ang)
-      g.fillStyle = 'rgba(70, 46, 24, 0.28)'
-      g.fillRect(-span / 2, -half, span, half * 2)
-      g.restore()
-      g.save()
-      g.translate(X(mx), Y(my))
-      g.rotate(ang)
-      g.fillStyle = road.bridge ? '#5c4030' : '#6b4a30'
-      g.fillRect(-span / 2, -half - tp * 0.05, span, half * 2 + tp * 0.1)
-      g.fillStyle = plankPat
-      g.fillRect(-span / 2, -half + tp * 0.05, span, half * 2 - tp * 0.1)
-      g.restore()
+  const halfW = 0.52
+  const railPx = Math.max(2, tp * 0.07)
+  const rail = '#6b4a30'
+  const bridgeRail = '#5c4030'
+  type Pt = { x: number; y: number }
+  const unit = (x: number, y: number) => {
+    const len = Math.hypot(x, y) || 1
+    return { x: x / len, y: y / len }
+  }
+  const sidesOf = (pts: Pt[]) => {
+    const left: Pt[] = []
+    const right: Pt[] = []
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[Math.max(0, i - 1)]
+      const next = pts[Math.min(pts.length - 1, i + 1)]
+      let nx = -(next.y - prev.y)
+      let ny = next.x - prev.x
+      let nl = Math.hypot(nx, ny) || 1
+      nx /= nl
+      ny /= nl
+      if (i > 0 && i < pts.length - 1) {
+        const a = unit(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        const b = unit(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
+        const n1x = -a.y
+        const n1y = a.x
+        const n2x = -b.y
+        const n2y = b.x
+        nx = n1x + n2x
+        ny = n1y + n2y
+        nl = Math.hypot(nx, ny) || 1
+        nx /= nl
+        ny /= nl
+        const dot = nx * n1x + ny * n1y
+        const scale = Math.min(1.7, 1 / Math.max(0.5, dot))
+        nx *= scale
+        ny *= scale
+      }
+      left.push({ x: pts[i].x + nx * halfW, y: pts[i].y + ny * halfW })
+      right.push({ x: pts[i].x - nx * halfW, y: pts[i].y - ny * halfW })
+    }
+    return { left, right }
+  }
+  const roadPolys = map.roads.map((road) => ({ road, line: roadLine(road), ...sidesOf(roadLine(road)) }))
+  const fillQuad = (l0: Pt, l1: Pt, r1: Pt, r0: Pt, style: string | CanvasPattern, ang: number, shift: Pt) => {
+    const mx = (l0.x + l1.x + r0.x + r1.x) / 4 + shift.x
+    const my = (l0.y + l1.y + r0.y + r1.y) / 4 + shift.y
+    const span = Math.hypot(l1.x - l0.x, l1.y - l0.y) * tp + tp * 2
+    g.save()
+    g.beginPath()
+    g.moveTo(X(l0.x + shift.x), Y(l0.y + shift.y))
+    g.lineTo(X(l1.x + shift.x), Y(l1.y + shift.y))
+    g.lineTo(X(r1.x + shift.x), Y(r1.y + shift.y))
+    g.lineTo(X(r0.x + shift.x), Y(r0.y + shift.y))
+    g.closePath()
+    g.clip()
+    g.translate(X(mx), Y(my))
+    g.rotate(ang)
+    g.fillStyle = style
+    g.fillRect(-span / 2, -halfW * tp * 2.2, span, halfW * tp * 4.4)
+    g.restore()
+  }
+  const strokePoly = (pts: Pt[], color: string) => {
+    if (pts.length < 2) return
+    g.beginPath()
+    g.moveTo(X(pts[0].x), Y(pts[0].y))
+    for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i].x), Y(pts[i].y))
+    g.strokeStyle = color
+    g.lineWidth = railPx
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    g.stroke()
+  }
+  const reach = 0.62
+  const walkOut = (line: Pt[], atStart: boolean, dist: number) => {
+    const seq = atStart ? line : [...line].reverse()
+    let acc = 0
+    for (let i = 1; i < seq.length; i++) {
+      const step = Math.hypot(seq[i].x - seq[i - 1].x, seq[i].y - seq[i - 1].y)
+      if (acc + step >= dist || i === seq.length - 1) {
+        const t = step === 0 ? 0 : Math.min(1, Math.max(0, (dist - acc) / step))
+        return {
+          x: seq[i - 1].x + (seq[i].x - seq[i - 1].x) * t,
+          y: seq[i - 1].y + (seq[i].y - seq[i - 1].y) * t,
+          dir: unit(seq[i].x - seq[i - 1].x, seq[i].y - seq[i - 1].y),
+        }
+      }
+      acc += step
+    }
+    return { x: seq[0].x, y: seq[0].y, dir: { x: 1, y: 0 } }
+  }
+  type Arm = { angle: number; left: Pt; right: Pt; leftTip: Pt; rightTip: Pt }
+  const armsAt = (node: { id: string; x: number; y: number }): Arm[] => {
+    const arms: Arm[] = []
+    for (let e = 0; e < map.graph.edges.length; e++) {
+      const edge = map.graph.edges[e]
+      if (edge.a !== node.id && edge.b !== node.id) continue
+      const poly = roadPolys[e]
+      const line = poly.line
+      const atStart = Math.hypot(line[0].x - node.x, line[0].y - node.y) <= Math.hypot(line[line.length - 1].x - node.x, line[line.length - 1].y - node.y)
+      const hit = walkOut(line, atStart, reach)
+      const lx = -hit.dir.y
+      const ly = hit.dir.x
+      const left = atStart ? poly.left[0] : poly.right[poly.right.length - 1]
+      const right = atStart ? poly.right[0] : poly.left[poly.left.length - 1]
+      arms.push({
+        angle: Math.atan2(hit.dir.y, hit.dir.x),
+        left,
+        right,
+        leftTip: { x: hit.x + lx * halfW, y: hit.y + ly * halfW },
+        rightTip: { x: hit.x - lx * halfW, y: hit.y - ly * halfW },
+      })
+    }
+    arms.sort((a, b) => a.angle - b.angle)
+    return arms
+  }
+  const fillets: { node: { x: number; y: number }; p0: Pt; p1: Pt; ctrl: Pt; back0: Pt; back1: Pt }[] = []
+  for (const node of map.graph.nodes) {
+    if ((degree.get(node.id) ?? 0) < 2) continue
+    const arms = armsAt(node)
+    for (let i = 0; i < arms.length; i++) {
+      const a0 = arms[i]
+      const a1 = arms[(i + 1) % arms.length]
+      let sweep = a1.angle - a0.angle
+      if (sweep <= 0) sweep += Math.PI * 2
+      if (sweep < 0.18 || sweep > Math.PI * 1.88) continue
+      const mid = { x: (a0.leftTip.x + a1.rightTip.x) / 2, y: (a0.leftTip.y + a1.rightTip.y) / 2 }
+      const out = unit(mid.x - node.x, mid.y - node.y)
+      const bulge = Math.min(0.22, halfW * (sweep < 1.2 ? 0.7 : 0.28))
+      fillets.push({
+        node,
+        p0: a0.leftTip,
+        p1: a1.rightTip,
+        ctrl: { x: mid.x + out.x * bulge, y: mid.y + out.y * bulge },
+        back0: a0.left,
+        back1: a1.right,
+      })
     }
   }
-
-  for (const node of map.graph.nodes) {
-    if ((degree.get(node.id) ?? 0) < 3) continue
-    const radius = deck * tp
-    const openings: number[] = []
-    for (const edge of map.graph.edges) {
-      const otherId = edge.a === node.id ? edge.b : edge.b === node.id ? edge.a : ''
-      const other = otherId ? nodeAt(otherId) : undefined
-      if (other) openings.push(Math.atan2(other.y - node.y, other.x - node.x))
+  const paintFillets = (style: string | CanvasPattern, shift: Pt) => {
+    g.fillStyle = style
+    for (const fillet of fillets) {
+      g.beginPath()
+      g.moveTo(X(fillet.p0.x + shift.x), Y(fillet.p0.y + shift.y))
+      g.quadraticCurveTo(X(fillet.ctrl.x + shift.x), Y(fillet.ctrl.y + shift.y), X(fillet.p1.x + shift.x), Y(fillet.p1.y + shift.y))
+      g.lineTo(X(fillet.back1.x + shift.x), Y(fillet.back1.y + shift.y))
+      g.lineTo(X(fillet.back0.x + shift.x), Y(fillet.back0.y + shift.y))
+      g.closePath()
+      g.fill()
     }
-    g.save()
-    g.translate(tp * 0.05, tp * 0.07)
-    g.fillStyle = 'rgba(70, 46, 24, 0.28)'
-    g.beginPath()
-    g.ellipse(X(node.x), Y(node.y), radius, radius * 0.92, 0, 0, Math.PI * 2)
-    g.fill()
-    g.restore()
-    g.save()
-    g.beginPath()
-    g.ellipse(X(node.x), Y(node.y), radius, radius * 0.92, 0, 0, Math.PI * 2)
-    g.clip()
-    g.fillStyle = plankPat
-    g.fillRect(X(node.x) - radius, Y(node.y) - radius, radius * 2, radius * 2)
-    g.restore()
-    g.strokeStyle = '#6b4a30'
-    g.lineWidth = Math.max(2, tp * 0.08)
-    g.beginPath()
-    let drawing = false
-    for (let i = 0; i <= 48; i++) {
-      const angle = (i / 48) * Math.PI * 2
-      let open = false
-      for (const mouth of openings) {
-        let gap = Math.abs(angle - mouth)
-        if (gap > Math.PI) gap = Math.PI * 2 - gap
-        if (gap < 0.85) open = true
+  }
+  const paintQuads = (style: string | CanvasPattern, shift: Pt) => {
+    for (const poly of roadPolys) {
+      for (let i = 0; i < poly.line.length - 1; i++) {
+        const dx = poly.line[i + 1].x - poly.line[i].x
+        const dy = poly.line[i + 1].y - poly.line[i].y
+        if (Math.hypot(dx, dy) < 0.015) continue
+        fillQuad(poly.left[i], poly.left[i + 1], poly.right[i + 1], poly.right[i], style, Math.atan2(dy, dx), shift)
       }
-      const px = X(node.x) + Math.cos(angle) * radius
-      const py = Y(node.y) + Math.sin(angle) * radius * 0.92
-      if (open) {
-        drawing = false
-        continue
-      }
-      if (!drawing) g.moveTo(px, py)
-      else g.lineTo(px, py)
-      drawing = true
     }
+  }
+  const shade = 'rgba(70, 46, 24, 0.28)'
+  const drop = { x: 0.05, y: 0.07 }
+  paintQuads(shade, drop)
+  paintFillets(shade, drop)
+  paintQuads(plankPat, { x: 0, y: 0 })
+  paintFillets(plankPat, { x: 0, y: 0 })
+  const distJoin = (p: Pt) => {
+    let best = Infinity
+    for (const node of map.graph.nodes) {
+      if ((degree.get(node.id) ?? 0) < 2) continue
+      best = Math.min(best, Math.hypot(node.x - p.x, node.y - p.y))
+    }
+    return best
+  }
+  const clipRail = (center: Pt[], side: Pt[]) => {
+    const out: Pt[] = []
+    const tip = (i0: number, i1: number) => {
+      const d0 = distJoin(center[i0])
+      const d1 = distJoin(center[i1])
+      const u = d1 === d0 ? 0 : Math.min(1, Math.max(0, (reach - d0) / (d1 - d0)))
+      return { x: side[i0].x + (side[i1].x - side[i0].x) * u, y: side[i0].y + (side[i1].y - side[i0].y) * u }
+    }
+    for (let i = 0; i < center.length; i++) {
+      const outside = distJoin(center[i]) >= reach
+      if (outside) {
+        if (i > 0 && distJoin(center[i - 1]) < reach) out.push(tip(i - 1, i))
+        out.push(side[i])
+      } else if (i > 0 && distJoin(center[i - 1]) >= reach) out.push(tip(i - 1, i))
+    }
+    return out
+  }
+  for (const poly of roadPolys) {
+    const color = poly.road.bridge ? bridgeRail : rail
+    strokePoly(clipRail(poly.line, poly.left), color)
+    strokePoly(clipRail(poly.line, poly.right), color)
+  }
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  for (const fillet of fillets) {
+    g.strokeStyle = rail
+    g.lineWidth = railPx
+    g.beginPath()
+    g.moveTo(X(fillet.p0.x), Y(fillet.p0.y))
+    g.quadraticCurveTo(X(fillet.ctrl.x), Y(fillet.ctrl.y), X(fillet.p1.x), Y(fillet.p1.y))
     g.stroke()
   }
   for (const node of map.graph.nodes) {
     if ((degree.get(node.id) ?? 0) !== 1) continue
     if (node.id === 'dock' || node.id === 'light' || node.id === 'tree') continue
-    const edge = map.graph.edges.find((item) => item.a === node.id || item.b === node.id)
-    const otherId = edge ? (edge.a === node.id ? edge.b : edge.a) : ''
-    const other = otherId ? nodeAt(otherId) : undefined
-    if (!other) continue
-    const dx = node.x - other.x
-    const dy = node.y - other.y
-    const len = Math.hypot(dx, dy) || 1
-    const ang = Math.atan2(dy, dx)
-    for (let step = 0; step < 3; step++) {
-      const along = 0.55 + step * 0.42
+    const edgeIndex = map.graph.edges.findIndex((item) => item.a === node.id || item.b === node.id)
+    if (edgeIndex < 0) continue
+    let line = roadPolys[edgeIndex].line
+    const atStart = Math.hypot(line[0].x - node.x, line[0].y - node.y) < Math.hypot(line[line.length - 1].x - node.x, line[line.length - 1].y - node.y)
+    if (atStart) line = [...line].reverse()
+    const tail = line[line.length - 1]
+    const prev = line[line.length - 2]
+    if (!prev) continue
+    const dir = unit(tail.x - prev.x, tail.y - prev.y)
+    const ang = Math.atan2(dir.y, dir.x)
+    let along = -0.06
+    for (let step = 0; step < 14; step++) {
+      const x = tail.x + dir.x * along
+      const y = tail.y + dir.y * along
+      const width = Math.max(0.3, halfW - step * 0.012)
       g.save()
-      g.translate(X(node.x + (dx / len) * along), Y(node.y + (dy / len) * along))
+      g.translate(X(x), Y(y))
       g.rotate(ang)
-      g.fillStyle = '#6b4a30'
-      g.fillRect(-tp * 0.22, -tp * (0.55 - step * 0.08), tp * 0.44, tp * (1.1 - step * 0.16))
       g.fillStyle = plankPat
-      g.fillRect(-tp * 0.16, -tp * (0.42 - step * 0.07), tp * 0.32, tp * (0.84 - step * 0.14))
+      g.fillRect(-tp * 0.24, -width * tp, tp * 0.48, width * 2 * tp)
+      g.fillStyle = rail
+      g.fillRect(-tp * 0.24, -width * tp, tp * 0.48, railPx)
+      g.fillRect(-tp * 0.24, width * tp - railPx, tp * 0.48, railPx)
       g.restore()
+      const shore = distanceToPolygon(map.island, x, y)
+      if (step > 0 && (shore < 0.7 || !pointInPolygon(map.island, x, y))) break
+      along += 0.36
     }
   }
   return true
