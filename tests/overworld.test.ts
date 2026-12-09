@@ -219,7 +219,7 @@ test('the boardwalk is one connected graph and bridges can be crossed', () => {
   }
 })
 
-test('letter holders stay 1.5 tiles apart and trees stay off their plaques', () => {
+test('letter holders stay 3.5 tiles apart and decor stays off their plaques', () => {
   for (const [name, built] of [
     ['village', map],
     ['grove', buildGrove()],
@@ -227,14 +227,22 @@ test('letter holders stay 1.5 tiles apart and trees stay off their plaques', () 
     const letters = built.letters
     for (let i = 0; i < letters.length; i++) {
       for (let j = i + 1; j < letters.length; j++) {
-        const d = Math.hypot(letters[i].x - letters[j].x, letters[j].y - letters[i].y)
-        assert.ok(d >= 1.5, `${name} ${letters[i].letter} and ${letters[j].letter} are ${d.toFixed(2)} apart`)
+        const d = Math.hypot(letters[i].x - letters[j].x, letters[i].y - letters[j].y)
+        assert.ok(d >= 3.5, `${name} ${letters[i].letter} and ${letters[j].letter} are ${d.toFixed(2)} apart`)
       }
     }
-    for (const tree of built.trees) {
+    const props = [
+      ...built.trees.map((tree) => ({ x: tree.x + 0.5, y: tree.y + 0.5, kind: 'tree' })),
+      ...built.bushes.map((bush) => ({ x: bush.x + 0.5, y: bush.y + 0.5, kind: 'bush' })),
+      ...built.decor.map((decor) => ({ x: decor.x + 0.5, y: decor.y + 0.5, kind: 'decor' })),
+      ...built.props
+        .filter((prop) => prop.kind !== 'boat' && prop.kind !== 'dock')
+        .map((prop) => ({ x: prop.x, y: prop.y, kind: prop.kind })),
+    ]
+    for (const prop of props) {
       for (const cell of letters) {
-        const d = Math.hypot(tree.x + 0.5 - (cell.x + 0.5), tree.y + 0.5 - (cell.y + 0.5))
-        assert.ok(d >= 1, `${name} tree at ${tree.x},${tree.y} is ${d.toFixed(2)} from ${cell.letter}`)
+        const d = Math.hypot(prop.x - (cell.x + 0.5), prop.y - (cell.y + 0.5))
+        assert.ok(d >= 1.5, `${name} ${prop.kind} at ${prop.x.toFixed(1)},${prop.y.toFixed(1)} is ${d.toFixed(2)} from ${cell.letter}`)
       }
     }
   }

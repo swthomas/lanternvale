@@ -1,7 +1,7 @@
 // Tile map for the overworld. Pure data and helpers: no DOM, so node --test can run it.
 import { buildIsland } from './island.ts'
 export const TILE = 16
-export const MAP_W = 40
+export const MAP_W = 56
 export const MAP_H = 28
 
 export type SpotId = 'letters' | 'numbers' | 'reward' | 'hunt'

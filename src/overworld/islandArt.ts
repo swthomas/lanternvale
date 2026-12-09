@@ -1,0 +1,148 @@
+/**
+ * Painted island pictures. Original art for Lanternvale, loaded once and
+ * scaled once for the current tile size.
+ */
+
+export type IslandSpriteName =
+  | 'lighthouse'
+  | 'treehouse'
+  | 'waterfall_cliff'
+  | 'hut_a'
+  | 'hut_b'
+  | 'gazebo'
+  | 'dock'
+  | 'sailboat'
+  | 'palm_a'
+  | 'palm_b'
+  | 'palm_c'
+  | 'tree_a'
+  | 'tree_b'
+  | 'bush_a'
+  | 'bush_b'
+  | 'rock_a'
+  | 'rock_b'
+  | 'rock_c'
+  | 'shell_scallop'
+  | 'coral'
+  | 'flowers'
+  | 'coconut'
+
+type Spec = {
+  /** Draw height in tiles, unless `wide` is set (then this is the width). */
+  tiles: number
+  wide?: boolean
+  /** Pixels right of the image centre, and pixels up from the bottom edge. */
+  anchor: [number, number]
+}
+
+const SPECS: Record<IslandSpriteName, Spec> = {
+  lighthouse: { tiles: 4, anchor: [12, 34] },
+  treehouse: { tiles: 4.7, anchor: [2, 26] },
+  waterfall_cliff: { tiles: 3.6, anchor: [10, 32] },
+  hut_a: { tiles: 2.7, anchor: [-8, 9] },
+  hut_b: { tiles: 3.05, anchor: [-16, 18] },
+  gazebo: { tiles: 2.5, anchor: [-10, 32] },
+  dock: { tiles: 3.6, wide: true, anchor: [-2, 54] },
+  sailboat: { tiles: 2.35, anchor: [69, 27] },
+  palm_a: { tiles: 3.15, anchor: [-18, 14] },
+  palm_b: { tiles: 3.05, anchor: [-43, 14] },
+  palm_c: { tiles: 3.2, anchor: [-4, 13] },
+  tree_a: { tiles: 2.55, anchor: [5, 16] },
+  tree_b: { tiles: 2.6, anchor: [14, 17] },
+  bush_a: { tiles: 1.35, anchor: [11, 36] },
+  bush_b: { tiles: 1.25, anchor: [12, 40] },
+  rock_a: { tiles: 1.2, anchor: [7, 46] },
+  rock_b: { tiles: 1.05, anchor: [8, 44] },
+  rock_c: { tiles: 1.1, anchor: [33, 35] },
+  shell_scallop: { tiles: 1.6, wide: true, anchor: [0, 43] },
+  coral: { tiles: 1.4, anchor: [6, 45] },
+  flowers: { tiles: 1.05, anchor: [2, 32] },
+  coconut: { tiles: 1.6, wide: true, anchor: [4, 48] },
+}
+
+const NAMES = Object.keys(SPECS) as IslandSpriteName[]
+const TEXTURES = ['tex_grass', 'tex_sand', 'tex_water_shallow', 'tex_water_deep', 'tex_planks'] as const
+export type IslandTextureName = (typeof TEXTURES)[number]
+
+const images = new Map<string, HTMLImageElement>()
+const scaled = new Map<string, HTMLCanvasElement>()
+let ready = false
+
+function loadImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => resolve(null)
+    image.src = url
+  })
+}
+
+export function islandArtReady(): boolean {
+  return ready
+}
+
+export async function loadIslandArt(base: string): Promise<void> {
+  const root = base.endsWith('/') ? base : `${base}/`
+  const files = [...NAMES, ...TEXTURES]
+  const loaded = await Promise.all(files.map((name) => loadImage(`${root}art/island/${name}.webp`)))
+  files.forEach((name, index) => {
+    const image = loaded[index]
+    if (image) images.set(name, image)
+  })
+  ready = TEXTURES.every((name) => images.has(name))
+  scaled.clear()
+}
+
+export function islandTexture(name: IslandTextureName): HTMLImageElement | null {
+  return images.get(name) ?? null
+}
+
+function spriteCanvas(name: IslandSpriteName, tilePx: number): HTMLCanvasElement | null {
+  const image = images.get(name)
+  if (!image) return null
+  const key = `${name}@${tilePx}`
+  const cached = scaled.get(key)
+  if (cached) return cached
+  const spec = SPECS[name]
+  const aspect = image.width / image.height
+  const width = spec.wide ? spec.tiles * tilePx : spec.tiles * tilePx * aspect
+  const height = spec.wide ? (spec.tiles * tilePx) / aspect : spec.tiles * tilePx
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(2, Math.round(width))
+  canvas.height = Math.max(2, Math.round(height))
+  const g = canvas.getContext('2d')
+  if (!g) return null
+  g.imageSmoothingEnabled = true
+  g.drawImage(image, 0, 0, canvas.width, canvas.height)
+  scaled.set(key, canvas)
+  return canvas
+}
+
+export function prepareIslandSprites(tilePx: number): void {
+  if (!ready) return
+  for (const name of NAMES) spriteCanvas(name, tilePx)
+}
+
+/** Draw a sprite so its anchor sits on the foot point. */
+export function blitIsland(
+  g: CanvasRenderingContext2D,
+  name: IslandSpriteName,
+  footX: number,
+  footY: number,
+  tilePx: number,
+  scale = 1,
+  shiftX = 0,
+): boolean {
+  const image = images.get(name)
+  const canvas = spriteCanvas(name, tilePx)
+  if (!image || !canvas) return false
+  const spec = SPECS[name]
+  const dw = canvas.width * scale
+  const dh = canvas.height * scale
+  const sx = dw / image.width
+  const sy = dh / image.height
+  const left = footX - (image.width / 2 + spec.anchor[0]) * sx + shiftX
+  const top = footY - (image.height - spec.anchor[1]) * sy
+  g.drawImage(canvas, left, top, dw, dh)
+  return true
+}

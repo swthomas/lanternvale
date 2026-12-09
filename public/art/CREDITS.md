@@ -2,6 +2,8 @@
 
 The village, heroes, letters, Lumi, coins, and the reward pictures are original canvas drawings made for Lanternvale. They are not from a sprite pack.
 
+The island pictures in `art/island/` (shore, boardwalk, lighthouse, treehouse, huts, palms, letters and the other sprites) are original generated art made for Lanternvale. No third-party licence applies to them.
+
 - Village music `music-village.m4a`: pixel-boy, Ninja Adventure, “27 - Chill”, encoded to AAC for iPad. https://pixel-boy.itch.io/ninja-adventure-asset-pack — CC0. The hero and tile pictures from that pack are no longer used.
 - Sound effects `sfx-chime.m4a`, `sfx-coin.m4a`, `sfx-soft.m4a`: Kenney, Interface Sounds. https://kenney.nl/assets/interface-sounds — CC0.
 - `sfx-step.m4a`, `sfx-door.m4a`, `sfx-swish.m4a`: Kenney, RPG Audio. https://kenney.nl/assets/rpg-audio — CC0.

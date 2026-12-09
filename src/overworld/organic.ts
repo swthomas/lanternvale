@@ -1,3 +1,4 @@
+import { paintTexturedIsland } from './islandPaint.ts'
 import { hash, pondOutline, roadLine, shoreScale, type OverMap, type Pond, type Road } from './map.ts'
 
 /** Paint grass, curving roads, and ponds once. Tall sprites stay out of this picture. */
@@ -36,12 +37,13 @@ export function paintOrganicGround(g: CanvasRenderingContext2D, map: OverMap, tp
 }
 
 function paintIsland(g: CanvasRenderingContext2D, map: OverMap, tp: number, pad: number, theme: 'village' | 'grove'): void {
+  if (paintTexturedIsland(g, map, tp, pad, theme)) return
   const X = (x: number) => (x + pad) * tp
   const Y = (y: number) => (y + pad) * tp
   const scalePoly = (poly: { x: number; y: number }[], scale: number) =>
     poly.map((p, i) => {
       const wobble = scale + Math.sin(i * 0.55 + 1.2) * 0.045
-      return { x: 20 + (p.x - 20) * wobble, y: 16.6 + (p.y - 16.6) * wobble }
+      return { x: 28 + (p.x - 28) * wobble, y: 13.9 + (p.y - 13.9) * wobble }
     })
   const fillPoly = (poly: { x: number; y: number }[], color: string) => {
     g.beginPath()

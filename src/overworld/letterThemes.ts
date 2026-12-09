@@ -55,7 +55,7 @@ export function themeById(id: string): LetterTheme {
 
 export const coconutTheme = defineTheme({
   id: 'coconut',
-  letter: 0.58,
+  letter: 0.96,
   hit: MIN_HIT,
   patch: READABLE_PATCH,
   ink: READABLE_INK,
@@ -65,7 +65,7 @@ export const coconutTheme = defineTheme({
 
 export const shellTheme = defineTheme({
   id: 'shell',
-  letter: 0.58,
+  letter: 0.96,
   hit: MIN_HIT,
   patch: READABLE_PATCH,
   ink: READABLE_INK,

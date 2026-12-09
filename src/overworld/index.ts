@@ -5,6 +5,7 @@ import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
+import { blitIsland, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
@@ -80,6 +81,7 @@ export class Overworld {
   private worldLayer: HTMLCanvasElement | null = null
   private worldStamp = ''
   private readonly worldPad = 3
+  private groundPx = 16
   private hero: Hero = 'boy'
   private cam = { x: 0, y: 0 }
   private keys = { left: false, right: false, up: false, down: false }
@@ -129,7 +131,7 @@ export class Overworld {
   }
 
   static async create(canvas: HTMLCanvasElement, base: string): Promise<Overworld> {
-    void base
+    await loadIslandArt(base)
     const o = new Overworld(canvas)
     void o.sfx.load()
     o.bind()
@@ -1001,6 +1003,7 @@ export class Overworld {
       this.worldStamp = ''
     }
     this.tilePx = next
+    prepareIslandSprites(next)
     this.clamp()
   }
 
@@ -1011,10 +1014,12 @@ export class Overworld {
 
   /** Ground only. Tall things stay out of this picture so the hero can walk behind them. */
   private ensureWorld(): HTMLCanvasElement {
-    const stamp = `${this.tilePx}|${this.theme}|${this.level}|${this.map.water.length}|${this.map.roads.length}`
+    const bake = Math.min(this.tilePx, 64)
+    const stamp = `${bake}|${this.theme}|${this.level}|${this.map.water.length}|${this.map.roads.length}`
     if (this.worldLayer && this.worldStamp === stamp) return this.worldLayer
     this.worldStamp = stamp
-    const tp = this.tilePx
+    this.groundPx = bake
+    const tp = bake
     const pad = this.worldPad
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(2, (this.map.w + pad * 2) * tp)
@@ -1026,13 +1031,15 @@ export class Overworld {
     }
     g.imageSmoothingEnabled = true
     paintOrganicGround(g, this.map, tp, pad, this.theme)
-    const art = this.stamps()
-    for (const decor of this.map.decor) {
-      if (decor.tile !== 2 && decor.tile !== 29) continue
-      const picture = decor.tile === 29 ? art.rock : art.flower
-      const dw = decor.tile === 2 ? tp * 1.35 : tp * 0.85
-      const dh = decor.tile === 2 ? tp * 0.95 : tp * 0.7
-      g.drawImage(picture, (decor.x + pad) * tp + tp / 2 - dw / 2, (decor.y + pad) * tp, dw, dh)
+    if (!islandArtReady()) {
+      const art = this.stamps()
+      for (const decor of this.map.decor) {
+        if (decor.tile !== 2 && decor.tile !== 29) continue
+        const picture = decor.tile === 29 ? art.rock : art.flower
+        const dw = decor.tile === 2 ? tp * 1.35 : tp * 0.85
+        const dh = decor.tile === 2 ? tp * 0.95 : tp * 0.7
+        g.drawImage(picture, (decor.x + pad) * tp + tp / 2 - dw / 2, (decor.y + pad) * tp, dw, dh)
+      }
     }
     this.worldLayer = canvas
     return canvas
@@ -1068,7 +1075,11 @@ export class Overworld {
     const layer = this.ensureWorld()
     const left = this.cam.x - this.devW / tp / 2
     const top = this.cam.y - this.devH / tp / 2
-    g.drawImage(layer, (left + this.worldPad) * tp, (top + this.worldPad) * tp, this.devW, this.devH, 0, 0, this.devW, this.devH)
+    const ground = this.groundPx
+    const fit = ground / tp
+    g.imageSmoothingEnabled = true
+    g.drawImage(layer, (left + this.worldPad) * ground, (top + this.worldPad) * ground, this.devW * fit, this.devH * fit, 0, 0, this.devW, this.devH)
+    g.imageSmoothingEnabled = false
     const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
     const x1 = Math.min(this.map.w - 1, Math.ceil(this.cam.x + this.devW / tp / 2) + 1)
     const y0 = Math.max(0, Math.floor(this.cam.y - this.devH / tp / 2) - 1)
@@ -1083,97 +1094,117 @@ export class Overworld {
     for (const bush of this.map.bushes) {
       if (!inView(bush.x, bush.y)) continue
       const s = 0.82 + ((bush.x * 17 + bush.y * 9) % 5) * 0.08
+      const bushName: IslandSpriteName = (bush.x + bush.y) % 2 === 0 ? 'bush_a' : 'bush_b'
       items.push({
-        y: bush.y + 0.8,
-        draw: () => g.drawImage(art.bush, this.screenX(bush.x), this.screenY(bush.y) - tp * (s - 1) * 0.2, tp * s, tp * 0.8 * s),
+        y: bush.y + 0.85,
+        draw: () => {
+          const footX = this.screenX(bush.x + 0.5)
+          const footY = this.screenY(bush.y + 0.85)
+          if (!blitIsland(g, bushName, footX, footY, tp, s)) {
+            g.drawImage(art.bush, footX - (tp * s) / 2, footY - tp * 0.8 * s, tp * s, tp * 0.8 * s)
+          }
+        },
       })
     }
     for (const tree of this.map.trees) {
       if (!inView(tree.x, tree.y, 2)) continue
       const picture = tree.kind === 'palm' ? art.palm : tree.kind === 'leaf' ? art.leaf : tree.kind === 'pine' ? art.pine : art.autumn
-      const s = tree.scale
-      const w = tp * (tree.kind === 'leaf' ? 1.5 : 1.35) * s
-      const h = tp * (tree.kind === 'palm' ? 2.2 : 1.9) * s
-      const sway = tree.kind === 'palm' && !this.reduced ? Math.sin(this.t * 1.4 + tree.x) * tp * 0.08 : 0
+      const palms: IslandSpriteName[] = ['palm_a', 'palm_b', 'palm_c']
+      const leaves: IslandSpriteName[] = ['tree_a', 'tree_b']
+      const painted: IslandSpriteName = tree.kind === 'palm' ? palms[(tree.x * 3 + tree.y) % 3] : leaves[(tree.x + tree.y) % 2]
+      const s = 0.9 + Math.min(0.25, Math.max(0, tree.scale - 0.78) * 0.4)
+      const sway = tree.kind === 'palm' && !this.reduced ? Math.sin(this.t * 1.4 + tree.x) * tp * 0.07 : 0
       items.push({
         y: tree.y + 0.95,
         draw: () => {
           const cx = this.screenX(tree.x + 0.5)
           const base = this.screenY(tree.y + 0.95)
-          g.drawImage(picture, cx - w / 2 + sway, base - h, w, h)
+          if (!blitIsland(g, painted, cx, base, tp, s, sway)) {
+            const w = tp * 1.4 * s
+            const h = tp * (tree.kind === 'palm' ? 2.4 : 2) * s
+            g.drawImage(picture, cx - w / 2 + sway, base - h, w, h)
+          }
         },
       })
     }
     for (const prop of this.map.props) {
-      if (!inView(prop.x, prop.y, 2)) continue
-      const picture =
+      if (!inView(prop.x, prop.y, 3)) continue
+      const painted: IslandSpriteName =
         prop.kind === 'lighthouse'
-          ? art.lighthouse
+          ? 'lighthouse'
           : prop.kind === 'treehouse'
-            ? art.treehouse
+            ? 'treehouse'
             : prop.kind === 'boat'
-              ? art.boat
+              ? 'sailboat'
               : prop.kind === 'dock'
-                ? art.dock
+                ? 'dock'
                 : prop.kind === 'falls'
-                  ? art.falls
-                  : art.gazebo
-      const tall = prop.kind === 'treehouse' ? 3.8 : prop.kind === 'lighthouse' ? 3.4 : prop.kind === 'falls' ? 2.6 : prop.kind === 'dock' ? 0.7 : 1.5
-      const wide = prop.kind === 'treehouse' ? 2.2 : prop.kind === 'lighthouse' ? 1.6 : prop.kind === 'falls' ? 2.2 : 1.4
-      const w = tp * wide * prop.scale
-      const h = tp * tall * prop.scale
-      const foot = prop.y + (prop.kind === 'boat' ? 0.15 : 0.35)
-      const baseFrac = prop.kind === 'lighthouse' ? 0.86 : prop.kind === 'treehouse' ? 0.94 : prop.kind === 'falls' ? 0.92 : 1
-      const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.06 : 0
+                  ? 'waterfall_cliff'
+                  : 'gazebo'
+      const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.05 : 0
+      const foot = prop.kind === 'dock' ? prop.y - 0.15 : prop.y
       items.push({
-        y: foot - (1 - baseFrac) * tall * prop.scale,
+        y: prop.kind === 'dock' ? prop.y - 0.45 : foot,
         draw: () => {
-          const x = this.screenX(prop.x) - w / 2
-          const y = this.screenY(foot) - h + bob
-          g.drawImage(picture, x, y, w, h)
-          if (prop.kind === 'lighthouse' && !this.reduced) {
-            g.save()
-            g.translate(this.screenX(prop.x), y + h * 0.16)
-            g.rotate(this.t * 0.6)
-            g.fillStyle = 'rgba(255, 236, 150, 0.28)'
+          const footX = this.screenX(prop.x)
+          const footY = this.screenY(foot) + bob
+          blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
+          if (prop.kind === 'falls') {
+            g.fillStyle = 'rgba(120, 206, 222, 0.9)'
             g.beginPath()
-            g.moveTo(0, 0)
-            g.lineTo(tp * 1.3, tp * 0.16)
-            g.lineTo(tp * 1.3, -tp * 0.16)
+            g.ellipse(footX, footY - tp * 0.02, tp * 0.72, tp * 0.26, 0, 0, Math.PI * 2)
             g.fill()
-            g.restore()
-          }
-          if (prop.kind === 'falls' && !this.reduced) {
-            const along = (this.t * 0.7) % 1
             g.fillStyle = 'rgba(255,255,255,0.55)'
-            g.fillRect(this.screenX(prop.x) - tp * 0.08, y + h * (0.3 + along * 0.5), tp * 0.16, tp * 0.22)
-            g.fillStyle = 'rgba(255,255,255,0.4)'
             g.beginPath()
-            g.ellipse(this.screenX(prop.x), this.screenY(foot) - tp * 0.06, tp * (0.28 + along * 0.08), tp * 0.09, 0, 0, Math.PI * 2)
+            g.ellipse(footX, footY - tp * 0.04, tp * 0.38, tp * 0.1, 0, 0, Math.PI * 2)
             g.fill()
           }
         },
       })
     }
+    const decorSprite: Record<number, IslandSpriteName> = {
+      2: 'flowers',
+      29: 'rock_a',
+      30: 'rock_b',
+      31: 'rock_c',
+      32: 'coral',
+      33: 'shell_scallop',
+    }
     for (const decor of this.map.decor) {
+      const painted = decorSprite[decor.tile]
+      if (painted && islandArtReady()) {
+        if (!inView(decor.x, decor.y, 1)) continue
+        const scale = painted === 'shell_scallop' ? 0.5 : painted === 'flowers' ? 0.85 : 0.8
+        items.push({
+          y: decor.y + 0.7,
+          draw: () => blitIsland(g, painted, this.screenX(decor.x + 0.5), this.screenY(decor.y + 0.7), tp, scale),
+        })
+        continue
+      }
       if (decor.tile === 2 || decor.tile === 29) continue
-      if (!inView(decor.x, decor.y, decor.tile === 96 ? 1 : 1)) continue
+      if (!inView(decor.x, decor.y, 1)) continue
       const tile = decor.tile
       const picture = tile === 81 ? art.fence : tile === 95 ? art.post : tile === 96 ? art.reed : art.flower
-      const dw = tile === 2 ? tp * 1.35 : tile === 96 ? tp * 0.7 : tile === 29 ? tp * 0.85 : tp
-      const dh = tile === 95 ? tp * 1.3 : tile === 96 ? tp * 1.15 : tile === 29 ? tp * 0.7 : tile === 2 ? tp * 0.95 : tp
-      const lift = tile === 95 ? tp * 0.3 : tile === 96 ? tp * 0.35 : 0
+      const dw = tp
+      const dh = tile === 95 ? tp * 1.3 : tp
       items.push({
-        y: decor.y + (tile === 81 ? 0.7 : tile === 29 ? 0.55 : tile === 96 ? 0.9 : 0.9),
-        draw: () => g.drawImage(picture, this.screenX(decor.x + 0.5) - dw / 2, this.screenY(decor.y) - lift, dw, dh),
+        y: decor.y + 0.9,
+        draw: () => g.drawImage(picture, this.screenX(decor.x + 0.5) - dw / 2, this.screenY(decor.y), dw, dh),
       })
     }
     for (const house of this.map.houses) {
       if (!inView(house.x + 1, house.y + 1, 2)) continue
       const picture = house.roof === 'red' ? art.houseRed : art.houseBlue
+      const hut: IslandSpriteName = house.roof === 'red' ? 'hut_a' : 'hut_b'
       items.push({
         y: house.y + 2.95,
-        draw: () => g.drawImage(picture, this.screenX(house.x), this.screenY(house.y) - tp * 0.15, tp * 3, tp * 3.1),
+        draw: () => {
+          const footX = this.screenX(house.x + 1.5)
+          const footY = this.screenY(house.y + 2.95)
+          if (!blitIsland(g, hut, footX, footY, tp, 1)) {
+            g.drawImage(picture, this.screenX(house.x), this.screenY(house.y) - tp * 0.15, tp * 3, tp * 3.1)
+          }
+        },
       })
     }
     for (const sign of this.map.signs) {
@@ -1295,6 +1326,66 @@ export class Overworld {
       g.stroke()
     }
     g.restore()
+    if (!this.map.island.length || this.reduced) return
+    g.save()
+    g.strokeStyle = 'rgba(255,255,255,0.88)'
+    g.lineWidth = Math.max(2, tp * 0.07)
+    g.lineCap = 'round'
+    g.beginPath()
+    const poly = this.map.island
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]
+      const dx = p.x - 28
+      const dy = p.y - 13.9
+      const len = Math.hypot(dx, dy) || 1
+      const wave = Math.sin(i * 0.85 + this.t * 1.6) * 0.12
+      const x = this.screenX(p.x + (dx / len) * (0.18 + wave))
+      const y = this.screenY(p.y + (dy / len) * (0.18 + wave))
+      if (i === 0) g.moveTo(x, y)
+      else g.lineTo(x, y)
+    }
+    g.closePath()
+    g.stroke()
+    g.restore()
+  }
+
+  overviewURL(): string {
+    const canvas = document.createElement('canvas')
+    canvas.width = 768
+    canvas.height = 1024
+    const g = canvas.getContext('2d')
+    if (!g) return ''
+    g.fillStyle = '#1c8ec4'
+    g.fillRect(0, 0, canvas.width, canvas.height)
+    const layer = this.ensureWorld()
+    g.imageSmoothingEnabled = true
+    const scale = Math.min(canvas.width / layer.width, canvas.height / layer.height)
+    const dw = layer.width * scale
+    const dh = layer.height * scale
+    const ox = (canvas.width - dw) / 2
+    const oy = (canvas.height - dh) / 2
+    g.drawImage(layer, ox, oy, dw, dh)
+    const tp = this.groundPx
+    const pad = this.worldPad
+    const mini = Math.max(8, tp * scale)
+    const sx = (wx: number) => ox + (wx + pad) * tp * scale
+    const sy = (wy: number) => oy + (wy + pad) * tp * scale
+    const paint = (name: IslandSpriteName, x: number, y: number, spriteScale = 1) => {
+      blitIsland(g, name, sx(x), sy(y), mini, spriteScale)
+    }
+    for (const tree of this.map.trees) {
+      const palms: IslandSpriteName[] = ['palm_a', 'palm_b', 'palm_c']
+      const leaves: IslandSpriteName[] = ['tree_a', 'tree_b']
+      paint(tree.kind === 'palm' ? palms[(tree.x * 3 + tree.y) % 3] : leaves[(tree.x + tree.y) % 2], tree.x + 0.5, tree.y + 0.95, 0.95)
+    }
+    for (const house of this.map.houses) paint(house.roof === 'red' ? 'hut_a' : 'hut_b', house.x + 1.5, house.y + 2.95)
+    for (const prop of this.map.props) {
+      const name: IslandSpriteName =
+        prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : 'gazebo'
+      paint(name, prop.x, prop.y)
+    }
+    for (const cell of this.map.letters) paint(cell.theme === 'shell' ? 'shell_scallop' : 'coconut', cell.x + 0.5, cell.y + 0.82)
+    return canvas.toDataURL('image/png')
   }
 
   private drawPads(): void {
@@ -1359,33 +1450,42 @@ export class Overworld {
     const hop = this.hop > 0 ? -Math.sin((1 - this.hop / 0.55) * Math.PI) * this.tilePx * 0.45 : 0
     const w = this.tilePx
     const h = this.tilePx * 1.45
+    g.imageSmoothingEnabled = true
     g.drawImage(picture, fx - w / 2, fy - h + this.tilePx * 0.15 + bob + hop, w, h)
+    g.imageSmoothingEnabled = false
   }
 
   private drawLetter(letter: string, x: number, y: number, found: boolean, tp: number, themeId = 'coconut'): void {
     const g = this.g
     const theme = themeById(themeId)
     const art = this.stamps()
-    const open = found
-    const picture = theme.id === 'shell' ? (open ? art.shellOpen : art.shell) : open ? art.coconutOpen : art.coconut
     const cx = this.screenX(x + 0.5)
-    const bob = this.reduced ? 0 : Math.sin(this.t * (theme.motion === 'shimmer' ? 2.4 : 2) + x) * tp * 0.06
+    const bob = this.reduced ? 0 : Math.sin(this.t * (theme.motion === 'shimmer' ? 2.4 : 2) + x) * tp * 0.08
     const pop = this.letterPop[letter] ?? 0
     const scale = 1 + (pop > 0 ? Math.sin((1 - pop / 0.45) * Math.PI) * 0.18 : 0)
-    const w = tp * 1.4 * scale
-    const h = tp * 1.28 * scale
-    const top = this.screenY(y + 0.15) + bob - h * 0.15
-    if (found && pop > 0) {
-      g.fillStyle = `rgba(255, 230, 120, ${pop})`
-      g.beginPath()
-      g.arc(cx, top + h * 0.5, tp * 0.55, 0, Math.PI * 2)
-      g.fill()
+    const footY = this.screenY(y + 0.82) + bob
+    const pulse = this.reduced ? 0.34 : 0.28 + 0.14 * Math.sin(this.t * 2.1 + x * 0.7)
+    g.fillStyle = `rgba(255, 236, 170, ${pulse})`
+    g.beginPath()
+    g.arc(cx, footY - tp * 0.55, tp * 0.95, 0, Math.PI * 2)
+    g.fill()
+    const token: IslandSpriteName = theme.id === 'shell' ? 'shell_scallop' : 'coconut'
+    const painted = blitIsland(g, token, cx, footY, tp, scale)
+    if (!painted) {
+      const picture = theme.id === 'shell' ? (found ? art.shellOpen : art.shell) : found ? art.coconutOpen : art.coconut
+      g.drawImage(picture, cx - tp * 0.8 * scale, footY - tp * 1.35 * scale, tp * 1.6 * scale, tp * 1.35 * scale)
     }
-    g.drawImage(picture, cx - w / 2, top, w, h)
     if (!found) {
+      g.fillStyle = theme.patch
+      g.beginPath()
+      g.arc(cx, footY - tp * 0.58, tp * 0.58, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = '#6b3a1f'
+      g.lineWidth = Math.max(3, tp * 0.09)
+      g.stroke()
       const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.06 : 0
       g.fillStyle = theme.ink
-      drawGlyph(g, letter, cx + shake, top + h * 0.5, tp * theme.letter)
+      drawGlyph(g, letter, cx + shake, footY - tp * 0.58, tp * theme.letter)
     }
   }
 

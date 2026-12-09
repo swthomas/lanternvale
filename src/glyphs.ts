@@ -6,7 +6,7 @@ export function drawGlyph(
   y: number,
   size: number,
 ): void {
-  g.font = `700 ${Math.round(size)}px Palatino, "Palatino Linotype", "Iowan Old Style", "Times New Roman", serif`
+  g.font = `800 ${Math.round(size)}px Palatino, "Palatino Linotype", "Iowan Old Style", "Times New Roman", serif`
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   g.fillText(text, x, y)

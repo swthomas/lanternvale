@@ -944,6 +944,8 @@ async function main(): Promise<void> {
     if (!ready) return
   }
   if (world2 && overCanvas) {
+    const lead = startScreen.querySelector('.lead')
+    if (lead) lead.textContent = 'Loading the island…'
     try {
       overworld = await Overworld.create(overCanvas, import.meta.env.BASE_URL)
     } catch {
@@ -1090,6 +1092,7 @@ async function main(): Promise<void> {
       ? {
           state: () => overworld?.debug(),
           teleport: (x: number, y: number) => overworld?.teleport(x, y),
+          overview: () => overworld?.overviewURL() ?? '',
           interact: () => overworld?.interactNow() ?? false,
           spots: () => overworld?.map.spots ?? [],
           coins: () => overworld?.map.coins ?? [],
@@ -1118,6 +1121,7 @@ declare global {
       over?: {
         state: () => Record<string, unknown> | undefined
         teleport: (x: number, y: number) => void
+        overview: () => string
         interact: () => boolean
         spots: () => { id: string; x: number; y: number }[]
         coins: () => { x: number; y: number }[]
