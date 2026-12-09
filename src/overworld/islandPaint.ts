@@ -133,7 +133,6 @@ export function paintTexturedIsland(
   const halfW = 0.52
   const railPx = Math.max(2, tp * 0.07)
   const rail = '#6b4a30'
-  const bridgeRail = '#5c4030'
   type Pt = { x: number; y: number }
   const unit = (x: number, y: number) => {
     const len = Math.hypot(x, y) || 1
@@ -173,34 +172,23 @@ export function paintTexturedIsland(
     return { left, right }
   }
   const roadPolys = map.roads.map((road) => ({ road, line: roadLine(road), ...sidesOf(roadLine(road)) }))
-  const fillQuad = (l0: Pt, l1: Pt, r1: Pt, r0: Pt, style: string | CanvasPattern, ang: number, shift: Pt) => {
+  const fillQuad = (ctx: CanvasRenderingContext2D, l0: Pt, l1: Pt, r1: Pt, r0: Pt, style: string | CanvasPattern, ang: number, shift: Pt) => {
     const mx = (l0.x + l1.x + r0.x + r1.x) / 4 + shift.x
     const my = (l0.y + l1.y + r0.y + r1.y) / 4 + shift.y
     const span = Math.hypot(l1.x - l0.x, l1.y - l0.y) * tp + tp * 2
-    g.save()
-    g.beginPath()
-    g.moveTo(X(l0.x + shift.x), Y(l0.y + shift.y))
-    g.lineTo(X(l1.x + shift.x), Y(l1.y + shift.y))
-    g.lineTo(X(r1.x + shift.x), Y(r1.y + shift.y))
-    g.lineTo(X(r0.x + shift.x), Y(r0.y + shift.y))
-    g.closePath()
-    g.clip()
-    g.translate(X(mx), Y(my))
-    g.rotate(ang)
-    g.fillStyle = style
-    g.fillRect(-span / 2, -halfW * tp * 2.2, span, halfW * tp * 4.4)
-    g.restore()
-  }
-  const strokePoly = (pts: Pt[], color: string) => {
-    if (pts.length < 2) return
-    g.beginPath()
-    g.moveTo(X(pts[0].x), Y(pts[0].y))
-    for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i].x), Y(pts[i].y))
-    g.strokeStyle = color
-    g.lineWidth = railPx
-    g.lineJoin = 'round'
-    g.lineCap = 'round'
-    g.stroke()
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(X(l0.x + shift.x), Y(l0.y + shift.y))
+    ctx.lineTo(X(l1.x + shift.x), Y(l1.y + shift.y))
+    ctx.lineTo(X(r1.x + shift.x), Y(r1.y + shift.y))
+    ctx.lineTo(X(r0.x + shift.x), Y(r0.y + shift.y))
+    ctx.closePath()
+    ctx.clip()
+    ctx.translate(X(mx), Y(my))
+    ctx.rotate(ang)
+    ctx.fillStyle = style
+    ctx.fillRect(-span / 2, -halfW * tp * 2.2, span, halfW * tp * 4.4)
+    ctx.restore()
   }
   const reach = 0.62
   const walkOut = (line: Pt[], atStart: boolean, dist: number) => {
@@ -268,73 +256,61 @@ export function paintTexturedIsland(
       })
     }
   }
-  const paintFillets = (style: string | CanvasPattern, shift: Pt) => {
-    g.fillStyle = style
+  const paintFillets = (ctx: CanvasRenderingContext2D, style: string | CanvasPattern, shift: Pt) => {
+    ctx.fillStyle = style
     for (const fillet of fillets) {
-      g.beginPath()
-      g.moveTo(X(fillet.p0.x + shift.x), Y(fillet.p0.y + shift.y))
-      g.quadraticCurveTo(X(fillet.ctrl.x + shift.x), Y(fillet.ctrl.y + shift.y), X(fillet.p1.x + shift.x), Y(fillet.p1.y + shift.y))
-      g.lineTo(X(fillet.back1.x + shift.x), Y(fillet.back1.y + shift.y))
-      g.lineTo(X(fillet.back0.x + shift.x), Y(fillet.back0.y + shift.y))
-      g.closePath()
-      g.fill()
+      ctx.beginPath()
+      ctx.moveTo(X(fillet.p0.x + shift.x), Y(fillet.p0.y + shift.y))
+      ctx.quadraticCurveTo(X(fillet.ctrl.x + shift.x), Y(fillet.ctrl.y + shift.y), X(fillet.p1.x + shift.x), Y(fillet.p1.y + shift.y))
+      ctx.lineTo(X(fillet.back1.x + shift.x), Y(fillet.back1.y + shift.y))
+      ctx.lineTo(X(fillet.back0.x + shift.x), Y(fillet.back0.y + shift.y))
+      ctx.closePath()
+      ctx.fill()
     }
   }
-  const paintQuads = (style: string | CanvasPattern, shift: Pt) => {
+  const paintQuads = (ctx: CanvasRenderingContext2D, style: string | CanvasPattern, shift: Pt) => {
     for (const poly of roadPolys) {
       for (let i = 0; i < poly.line.length - 1; i++) {
         const dx = poly.line[i + 1].x - poly.line[i].x
         const dy = poly.line[i + 1].y - poly.line[i].y
         if (Math.hypot(dx, dy) < 0.015) continue
-        fillQuad(poly.left[i], poly.left[i + 1], poly.right[i + 1], poly.right[i], style, Math.atan2(dy, dx), shift)
+        fillQuad(ctx, poly.left[i], poly.left[i + 1], poly.right[i + 1], poly.right[i], style, Math.atan2(dy, dx), shift)
       }
     }
   }
   const shade = 'rgba(70, 46, 24, 0.28)'
   const drop = { x: 0.05, y: 0.07 }
-  paintQuads(shade, drop)
-  paintFillets(shade, drop)
-  paintQuads(plankPat, { x: 0, y: 0 })
-  paintFillets(plankPat, { x: 0, y: 0 })
-  const distJoin = (p: Pt) => {
-    let best = Infinity
-    for (const node of map.graph.nodes) {
-      if ((degree.get(node.id) ?? 0) < 2) continue
-      best = Math.min(best, Math.hypot(node.x - p.x, node.y - p.y))
+  paintQuads(g, shade, drop)
+  paintFillets(g, shade, drop)
+  paintQuads(g, plankPat, { x: 0, y: 0 })
+  paintFillets(g, plankPat, { x: 0, y: 0 })
+  const mask = document.createElement('canvas')
+  mask.width = g.canvas.width
+  mask.height = g.canvas.height
+  const mg = mask.getContext('2d')
+  if (mg) {
+    paintQuads(mg, '#ffffff', { x: 0, y: 0 })
+    paintFillets(mg, '#ffffff', { x: 0, y: 0 })
+    const rad = Math.max(2, Math.round(railPx))
+    const rim = document.createElement('canvas')
+    rim.width = mask.width
+    rim.height = mask.height
+    const rg = rim.getContext('2d')
+    if (rg) {
+      rg.imageSmoothingEnabled = false
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (dx * dx + dy * dy > rad * rad) continue
+          rg.drawImage(mask, dx, dy)
+        }
+      }
+      rg.globalCompositeOperation = 'destination-out'
+      rg.drawImage(mask, 0, 0)
+      rg.globalCompositeOperation = 'source-in'
+      rg.fillStyle = rail
+      rg.fillRect(0, 0, rim.width, rim.height)
+      g.drawImage(rim, 0, 0)
     }
-    return best
-  }
-  const clipRail = (center: Pt[], side: Pt[]) => {
-    const out: Pt[] = []
-    const tip = (i0: number, i1: number) => {
-      const d0 = distJoin(center[i0])
-      const d1 = distJoin(center[i1])
-      const u = d1 === d0 ? 0 : Math.min(1, Math.max(0, (reach - d0) / (d1 - d0)))
-      return { x: side[i0].x + (side[i1].x - side[i0].x) * u, y: side[i0].y + (side[i1].y - side[i0].y) * u }
-    }
-    for (let i = 0; i < center.length; i++) {
-      const outside = distJoin(center[i]) >= reach
-      if (outside) {
-        if (i > 0 && distJoin(center[i - 1]) < reach) out.push(tip(i - 1, i))
-        out.push(side[i])
-      } else if (i > 0 && distJoin(center[i - 1]) >= reach) out.push(tip(i - 1, i))
-    }
-    return out
-  }
-  for (const poly of roadPolys) {
-    const color = poly.road.bridge ? bridgeRail : rail
-    strokePoly(clipRail(poly.line, poly.left), color)
-    strokePoly(clipRail(poly.line, poly.right), color)
-  }
-  g.lineCap = 'round'
-  g.lineJoin = 'round'
-  for (const fillet of fillets) {
-    g.strokeStyle = rail
-    g.lineWidth = railPx
-    g.beginPath()
-    g.moveTo(X(fillet.p0.x), Y(fillet.p0.y))
-    g.quadraticCurveTo(X(fillet.ctrl.x), Y(fillet.ctrl.y), X(fillet.p1.x), Y(fillet.p1.y))
-    g.stroke()
   }
   for (const node of map.graph.nodes) {
     if ((degree.get(node.id) ?? 0) !== 1) continue
