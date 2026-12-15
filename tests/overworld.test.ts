@@ -5,7 +5,9 @@ import { advanceHunt, huntChoicesDistinct, nextHuntItem } from '../src/overworld
 import { meadowOpen } from '../src/alphabet.ts'
 import { sailboatInSea } from '../src/overworld/island.ts'
 import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
-import { isDarkInk, isLightInk, listThemes, MIN_HIT, MIN_LETTER } from '../src/overworld/letterThemes.ts'
+import { holderTiles } from '../src/overworld/islandArt.ts'
+import { buildingDoors, chooseCard, doorUnderfoot, HUT_ROUNDS, makeHutRound, startVisit, tickVisit } from '../src/overworld/hutGame.ts'
+import { IPAD_CSS_PER_TILE, isDarkInk, isLightInk, lettersToDraw, listThemes, MIN_HIT, MIN_LETTER } from '../src/overworld/letterThemes.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
@@ -293,6 +295,29 @@ test('buildings stay off the water and off the boardwalk', () => {
   }
 })
 
+test('holding one cardinal key walks every bridge end to end', () => {
+  for (const [name, built] of [
+    ['village', map],
+    ['grove', buildGrove()],
+  ] as const) {
+    for (const bridge of built.bridges) {
+      const dx = bridge.x2 - bridge.x1
+      const dy = bridge.y2 - bridge.y1
+      const len = Math.hypot(dx, dy) || 1
+      const input = Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) || 1 }
+      const body = newBody(bridge.x1, bridge.y1)
+      let best = 0
+      const frames = Math.ceil((len / MAX_SPEED) * 60 * 3)
+      for (let i = 0; i < frames; i++) {
+        step(body, built, input, 1 / 60)
+        const t = ((body.x - bridge.x1) * dx + (body.y - bridge.y1) * dy) / (len * len)
+        if (t > best) best = t
+      }
+      assert.ok(best > 0.92, `${name} bridge held ${input.x},${input.y} only reached ${best.toFixed(2)}`)
+    }
+  }
+})
+
 test('the hero can walk each bridge end to end in one direction', () => {
   for (const [name, built] of [
     ['village', map],
@@ -398,6 +423,64 @@ test('every letter theme is large enough to read on its holder', () => {
   assert.ok(ids.has('shell'))
   for (const cell of map.letters) assert.equal(cell.theme, 'coconut')
   for (const cell of buildGrove().letters) assert.equal(cell.theme, 'shell')
+  for (const theme of themes) {
+    assert.ok(theme.letter * IPAD_CSS_PER_TILE >= 28, `${theme.id} is under 28 CSS px on iPad`)
+  }
+  for (const name of ['coconut', 'shell_scallop'] as const) {
+    const across = holderTiles(name)
+    assert.ok(across >= 0.9 && across <= 1.1, `${name} is ${across} tiles across`)
+  }
+})
+
+test('only the current letter holder is visible', () => {
+  const letters = map.letters
+  assert.equal(lettersToDraw(letters, null).length, 0)
+  const shown = lettersToDraw(letters, 'C')
+  assert.deepEqual(shown.map((cell) => cell.letter), ['C'])
+  assert.equal(lettersToDraw(buildGrove().letters, 'M').length, 1)
+  const next = letters.find((cell) => cell.letter === 'B')
+  const here = letters.find((cell) => cell.letter === 'A')
+  assert.ok(next && here)
+  assert.ok(Math.hypot(next.x - here.x, next.y - here.y) >= 3.5)
+})
+
+test('a hut visit can be entered, played, and left at the door', () => {
+  for (const built of [map, buildGrove()]) {
+    const doors = buildingDoors(built)
+    assert.ok(doors.filter((door) => door.kind === 'hut').length >= 2)
+    for (const door of doors) assert.equal(canStand(built, door.x, door.y), true, door.id)
+    const hut = doors.find((door) => door.kind === 'hut')
+    assert.ok(hut)
+    assert.equal(doorUnderfoot(doors, hut.x, hut.y)?.id, hut.id)
+    let visit = startVisit(hut, () => 0.1)
+    assert.equal(visit.done, false)
+    const first = visit.rounds[0]
+    visit = chooseCard(visit, first.cards.indexOf(first.target), () => 0.2)
+    assert.equal(visit.message, 'yes')
+    assert.equal(visit.index, 1)
+    const wrong = visit.rounds[1].cards.findIndex((card) => card !== visit.rounds[1].target)
+    visit = { ...visit, wait: 0, message: '' }
+    visit = chooseCard(visit, wrong, () => 0.3)
+    assert.equal(visit.message, 'try')
+    assert.equal(visit.index, 1)
+    assert.equal(visit.faded, wrong)
+    for (let n = 1; n < HUT_ROUNDS; n++) {
+      visit = { ...visit, wait: 0, message: '', faded: null }
+      const round = visit.rounds[visit.index]
+      visit = chooseCard(visit, round.cards.indexOf(round.target), () => 0.4)
+    }
+    assert.equal(visit.done, true)
+    assert.equal(visit.message, 'reward')
+    assert.equal(visit.door.x, hut.x)
+    visit = tickVisit({ ...visit, message: 'yes', wait: 0.2, done: false }, 0.2)
+    assert.equal(visit.message, '')
+  }
+  const rng = () => 0.05
+  for (let i = 0; i < 40; i++) {
+    const round = makeHutRound(rng, 0)
+    const confusable = round.cards.filter((card) => 'BDPQ'.includes(card))
+    assert.ok(confusable.length <= 1, round.cards.join(''))
+  }
 })
 
 test('path curves do not kink into notches', () => {

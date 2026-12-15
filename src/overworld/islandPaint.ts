@@ -108,6 +108,25 @@ export function paintTexturedIsland(
   g.lineWidth = Math.max(2, tp * 0.11)
   trace(grassPoly)
   g.stroke()
+  g.save()
+  for (let i = 0; i < 22; i++) {
+    const ang = i * 1.7 + (theme === 'grove' ? 0.4 : 0)
+    const rad = 4 + (i % 5) * 1.4
+    g.globalAlpha = 0.08 + (i % 3) * 0.03
+    g.fillStyle = i % 2 === 0 ? '#d8ef9a' : '#3f7a34'
+    g.beginPath()
+    g.ellipse(X(ISLAND_CX + Math.cos(ang) * rad), Y(ISLAND_CY + Math.sin(ang) * rad * 0.55), tp * (0.7 + (i % 4) * 0.25), tp * 0.45, ang, 0, Math.PI * 2)
+    g.fill()
+  }
+  g.restore()
+  const coastDots = map.island
+  g.fillStyle = 'rgba(92, 70, 42, 0.45)'
+  for (let i = 0; i < coastDots.length; i += 3) {
+    const p = coastDots[i]
+    g.beginPath()
+    g.ellipse(X(p.x), Y(p.y), tp * 0.06, tp * 0.04, i, 0, Math.PI * 2)
+    g.fill()
+  }
   g.strokeStyle = 'rgba(90, 120, 48, 0.35)'
   g.lineWidth = Math.max(1, tp * 0.05)
   trace(scalePoly(map.island, theme === 'grove' ? 0.9 : 0.88))

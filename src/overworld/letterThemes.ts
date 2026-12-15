@@ -9,6 +9,11 @@
  */
 
 export const MIN_LETTER = 0.5
+/**
+ * CSS pixels per tile on an iPad 768 CSS px wide. The canvas is about 675
+ * device px across and a tile is 48 of those, so about 14 tiles fit.
+ */
+export const IPAD_CSS_PER_TILE = 768 / (675 / 48)
 export const MIN_HIT = 0.7
 /** White letter on the brown coconut. */
 export const LIGHT_INK = '#fffaf0'
@@ -74,6 +79,12 @@ export function listThemes(): readonly LetterTheme[] {
   return registry
 }
 
+/** Only the current target is drawn. Collected and future letters stay hidden. */
+export function lettersToDraw<T extends { letter: string }>(letters: T[], target: string | null): T[] {
+  if (!target) return []
+  return letters.filter((cell) => cell.letter === target)
+}
+
 export function themeById(id: string): LetterTheme {
   const found = registry.find((theme) => theme.id === id)
   if (!found) throw new Error(`unknown letter theme ${id}`)
@@ -82,7 +93,7 @@ export function themeById(id: string): LetterTheme {
 
 export const coconutTheme = defineTheme({
   id: 'coconut',
-  letter: 1,
+  letter: 0.62,
   hit: MIN_HIT,
   ink: LIGHT_INK,
   stroke: DARK_INK,
@@ -93,7 +104,7 @@ export const coconutTheme = defineTheme({
 
 export const shellTheme = defineTheme({
   id: 'shell',
-  letter: 1,
+  letter: 0.62,
   hit: MIN_HIT,
   ink: DARK_INK,
   stroke: LIGHT_INK,

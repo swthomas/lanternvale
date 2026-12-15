@@ -1,4 +1,4 @@
-import { distanceToPolygon, isSolidCell, pointInPolygon, pondOutline, type OverMap } from './map.ts'
+import { distanceToPolygon, isSolidCell, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
 
 export const MAX_SPEED = 3.4 // tiles per second
 export const ACCEL = 22
@@ -118,11 +118,67 @@ function shoreNormal(map: OverMap, x: number, y: number): { x: number; y: number
   return { x: nx, y: ny }
 }
 
+type Deck = { px: number; py: number; tx: number; ty: number; sign: number; bridge: boolean }
+
+/** A bridge or path the feet are standing on, when the input points along it. */
+function alignedDeck(map: OverMap, x: number, y: number, dir: { x: number; y: number }): Deck | null {
+  if (dir.x === 0 && dir.y === 0) return null
+  let best: Deck | null = null
+  let bestD = Infinity
+  const consider = (x1: number, y1: number, x2: number, y2: number, half: number, prefer: boolean) => {
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const len = Math.hypot(dx, dy) || 1
+    const tx = dx / len
+    const ty = dy / len
+    const dot = dir.x * tx + dir.y * ty
+    if (Math.abs(dot) < 0.45) return
+    let t = ((x - x1) * dx + (y - y1) * dy) / (len * len)
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    const px = x1 + dx * t
+    const py = y1 + dy * t
+    const dist = Math.hypot(x - px, y - py)
+    if (dist > half * 0.95) return
+    const rank = dist - (prefer ? 0.2 : 0)
+    if (rank >= bestD) return
+    bestD = rank
+    best = { px, py, tx, ty, sign: dot < 0 ? -1 : 1, bridge: prefer }
+  }
+  for (const bridge of map.bridges) consider(bridge.x1, bridge.y1, bridge.x2, bridge.y2, bridge.half, true)
+  for (const road of map.roads) {
+    const line = roadLine(road)
+    for (let i = 0; i < line.length - 1; i++) {
+      consider(line[i].x, line[i].y, line[i + 1].x, line[i + 1].y, road.half, !!road.bridge)
+    }
+  }
+  return best
+}
+
 /** One physics step. Accelerates toward input, stops quickly, slides along walls (axes resolved separately). */
 export function step(body: Body, map: OverMap, input: { x: number; y: number }, dt: number): void {
   const dir = normalise(input.x, input.y)
   const moving = dir.x !== 0 || dir.y !== 0
   const rate = (moving ? ACCEL : DECEL) * dt
+  const deck = alignedDeck(map, body.x, body.y, dir)
+  if (deck?.bridge) {
+    const speed = deck.sign * MAX_SPEED
+    body.vx = approach(body.vx, deck.tx * speed, rate)
+    body.vy = approach(body.vy, deck.ty * speed, rate)
+    const travel = deck.sign * Math.hypot(body.vx, body.vy) * dt
+    const nx = deck.px + deck.tx * travel
+    const ny = deck.py + deck.ty * travel
+    if (canStand(map, nx, ny)) {
+      body.x = nx
+      body.y = ny
+    }
+    if (Math.abs(dir.x) > Math.abs(dir.y)) body.facing = dir.x > 0 ? 'right' : 'left'
+    else body.facing = dir.y > 0 ? 'down' : 'up'
+    const walked = Math.hypot(body.vx, body.vy)
+    if (walked > 0.15) body.walkClock += dt * (walked / MAX_SPEED) * 9
+    else body.walkClock = 0
+    return
+  }
   body.vx = approach(body.vx, dir.x * MAX_SPEED, rate)
   body.vy = approach(body.vy, dir.y * MAX_SPEED, rate)
 
@@ -152,6 +208,17 @@ export function step(body: Body, map: OverMap, input: { x: number; y: number }, 
           body.vy = ty * along
         }
       }
+    }
+  }
+  if (!freeX && !freeY && deck) {
+    const travel = deck.sign * Math.hypot(vx, vy) * dt
+    const sx = deck.px + deck.tx * travel
+    const sy = deck.py + deck.ty * travel
+    if (canStand(map, sx, sy)) {
+      body.x = sx
+      body.y = sy
+      body.vx = deck.tx * deck.sign * Math.hypot(vx, vy)
+      body.vy = deck.ty * deck.sign * Math.hypot(vx, vy)
     }
   }
 

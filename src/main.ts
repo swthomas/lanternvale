@@ -1034,6 +1034,23 @@ async function main(): Promise<void> {
       paintAlphabet()
       syncWorld()
     }
+    overworld.onHut = (event) => {
+      if (event.kind === 'ask') {
+        spoken(`Find the letter ${event.letter}.`)
+        say([findLetterFile(event.letter), soundFile(event.letter)], () => undefined)
+        return
+      }
+      if (event.kind === 'wrong') {
+        spoken('Try again.')
+        return
+      }
+      if (event.kind === 'reward') {
+        spoken('A coin for you!')
+        return
+      }
+      spoken(`${event.letter}!`)
+      say([soundFile(event.letter)], () => undefined)
+    }
     overworld.onSpeak = (letter, intro, game) => {
       if (game === 'throws') {
         const capital = letter === letter.toUpperCase()

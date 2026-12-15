@@ -1,0 +1,137 @@
+import { canStand } from './physics.ts'
+import type { OverMap } from './map.ts'
+
+/** Letters that look alike. Kept apart until the child has several right answers. */
+const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
+export const HUT_ROUNDS = 5
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+export type DoorKind = 'hut' | 'treehouse'
+export type BuildingDoor = { id: string; kind: DoorKind; x: number; y: number }
+
+export type HutRound = { target: string; cards: [string, string, string] }
+
+export type HutVisit = {
+  door: BuildingDoor
+  rounds: HutRound[]
+  index: number
+  /** Card the arrows are on. */
+  cursor: number
+  /** A wrong card, faded until the next round. */
+  faded: number | null
+  /** Right answers in a row. Confusable letters stay apart until this reaches 3. */
+  streak: number
+  message: '' | 'try' | 'yes' | 'reward'
+  wait: number
+  done: boolean
+}
+
+function standNear(map: OverMap, x: number, y: number): { x: number; y: number } | null {
+  for (let dy = 0.2; dy <= 1.3; dy += 0.15) {
+    if (canStand(map, x, y + dy)) return { x, y: y + dy }
+  }
+  return null
+}
+
+/** South door of each hut, plus the treehouse when its step is on land. */
+export function buildingDoors(map: OverMap): BuildingDoor[] {
+  const doors: BuildingDoor[] = []
+  for (const house of map.houses) {
+    const spot = standNear(map, house.x + 1.5, house.y + 2.9)
+    if (!spot) continue
+    doors.push({ id: `hut-${house.x}-${house.y}`, kind: 'hut', x: spot.x, y: spot.y })
+  }
+  const tree = map.props.find((prop) => prop.kind === 'treehouse')
+  if (tree) {
+    const spot = standNear(map, tree.x, tree.y + 0.15)
+    if (spot) doors.push({ id: 'treehouse', kind: 'treehouse', x: spot.x, y: spot.y })
+  }
+  return doors
+}
+
+export function doorUnderfoot(doors: BuildingDoor[], x: number, y: number, radius = 0.48): BuildingDoor | null {
+  let best: BuildingDoor | null = null
+  let bestD = radius
+  for (const door of doors) {
+    const d = Math.hypot(door.x - x, door.y - y)
+    if (d <= bestD) {
+      best = door
+      bestD = d
+    }
+  }
+  return best
+}
+
+function distinct(target: string, pool: string[], rng: () => number, streak: number): [string, string, string] {
+  const banned = streak < 3 && CONFUSABLE.has(target) ? CONFUSABLE : new Set<string>()
+  const choices = pool.filter((letter) => letter !== target && !banned.has(letter))
+  const picked: string[] = []
+  const guard = choices.slice()
+  while (picked.length < 2 && guard.length) {
+    const index = Math.floor(rng() * guard.length)
+    const letter = guard.splice(index, 1)[0]
+    if (streak < 3 && CONFUSABLE.has(letter) && picked.some((other) => CONFUSABLE.has(other))) continue
+    picked.push(letter)
+  }
+  while (picked.length < 2) {
+    const letter = LETTERS[Math.floor(rng() * LETTERS.length)]
+    if (letter !== target && !picked.includes(letter)) picked.push(letter)
+  }
+  const cards = [target, picked[0], picked[1]]
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    const swap = cards[i]
+    cards[i] = cards[j]
+    cards[j] = swap
+  }
+  return cards as [string, string, string]
+}
+
+export function makeHutRound(rng: () => number, streak: number): HutRound {
+  const target = LETTERS[Math.floor(rng() * LETTERS.length)]
+  return { target, cards: distinct(target, LETTERS.split(''), rng, streak) }
+}
+
+export function startVisit(door: BuildingDoor, rng: () => number = Math.random): HutVisit {
+  const rounds: HutRound[] = []
+  for (let i = 0; i < HUT_ROUNDS; i++) rounds.push(makeHutRound(rng, 0))
+  return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false }
+}
+
+export function currentRound(visit: HutVisit): HutRound | null {
+  if (visit.done) return null
+  return visit.rounds[visit.index] ?? null
+}
+
+/** A tap or Enter on a card. Wrong answers do not advance and do not punish. */
+export function chooseCard(visit: HutVisit, card: number, rng: () => number = Math.random): HutVisit {
+  if (visit.done || visit.wait > 0) return visit
+  const round = currentRound(visit)
+  if (!round || card < 0 || card > 2 || card === visit.faded) return visit
+  if (round.cards[card] === round.target) {
+    const index = visit.index + 1
+    const done = index >= HUT_ROUNDS
+    const streak = visit.streak + 1
+    const rounds = visit.rounds.slice()
+    if (!done) rounds[index] = makeHutRound(rng, streak)
+    return {
+      ...visit,
+      rounds,
+      index: done ? visit.index : index,
+      cursor: 0,
+      faded: null,
+      streak,
+      message: done ? 'reward' : 'yes',
+      wait: done ? 0 : 0.55,
+      done,
+    }
+  }
+  return { ...visit, faded: card, message: 'try', wait: 0.35, streak: 0 }
+}
+
+export function tickVisit(visit: HutVisit, dt: number): HutVisit {
+  if (visit.wait <= 0) return visit
+  const wait = Math.max(0, visit.wait - dt)
+  const message = wait === 0 && (visit.message === 'yes' || visit.message === 'try') ? '' : visit.message
+  return { ...visit, wait, message }
+}

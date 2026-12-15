@@ -170,11 +170,19 @@ export function buildIsland(mode: Mode): OverMap {
       ? { cx: 24.5, cy: 17.9, rx: 3.15, ry: 2.15, salt: 1.7 }
       : { cx: 38.3, cy: 15.3, rx: 2.7, ry: 2.45, salt: 0.8 }
   const graph = { nodes, edges: EDGES.map((edge) => ({ ...edge })) }
+  const dockEnd = (edge: PathEdge, a: PathNode, b: PathNode): { a: PathNode; b: PathNode } => {
+    if (!edge.bridge || (edge.a !== 'dock' && edge.b !== 'dock')) return { a, b }
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const len = Math.hypot(dx, dy) || 1
+    const extra = 0.22
+    if (edge.b === 'dock') return { a, b: { ...b, x: b.x + (dx / len) * extra, y: b.y + (dy / len) * extra } }
+    return { a: { ...a, x: a.x - (dx / len) * extra, y: a.y - (dy / len) * extra }, b }
+  }
   const roads: Road[] = graph.edges.map((edge, index) => {
-    const a = nodeById(nodes, edge.a)
-    const b = nodeById(nodes, edge.b)
+    const ends = dockEnd(edge, nodeById(nodes, edge.a), nodeById(nodes, edge.b))
     return {
-      points: bend(a, b, index + 1, edge.bridge ? 0.18 : 0.55),
+      points: bend(ends.a, ends.b, index + 1, edge.bridge ? 0.18 : 0.55),
       half: 0.5,
       kind: 'path',
       salt: 0.4 + index * 0.17,
@@ -184,9 +192,8 @@ export function buildIsland(mode: Mode): OverMap {
   const bridges = graph.edges
     .filter((edge) => edge.bridge)
     .map((edge) => {
-      const a = nodeById(nodes, edge.a)
-      const b = nodeById(nodes, edge.b)
-      return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, half: 0.5 }
+      const ends = dockEnd(edge, nodeById(nodes, edge.a), nodeById(nodes, edge.b))
+      return { x1: ends.a.x, y1: ends.a.y, x2: ends.b.x, y2: ends.b.y, half: 0.5 }
     })
 
   const ground = new Array<number>(W * H).fill(0)

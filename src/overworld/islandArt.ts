@@ -54,10 +54,10 @@ const SPECS: Record<IslandSpriteName, Spec> = {
   rock_a: { tiles: 1.2, anchor: [7, 46] },
   rock_b: { tiles: 1.05, anchor: [8, 44] },
   rock_c: { tiles: 1.1, anchor: [33, 35] },
-  shell_scallop: { tiles: 1.6, wide: true, anchor: [0, 43] },
+  shell_scallop: { tiles: 1.0, wide: true, anchor: [0, 43] },
   coral: { tiles: 1.4, anchor: [6, 45] },
   flowers: { tiles: 1.05, anchor: [2, 32] },
-  coconut: { tiles: 1.6, wide: true, anchor: [4, 48] },
+  coconut: { tiles: 1.0, wide: true, anchor: [4, 48] },
 }
 
 const NAMES = Object.keys(SPECS) as IslandSpriteName[]
@@ -91,6 +91,7 @@ export async function loadIslandArt(base: string): Promise<void> {
   })
   ready = TEXTURES.every((name) => images.has(name))
   scaled.clear()
+  await loadHeroSheet(root)
 }
 
 export function islandTexture(name: IslandTextureName): HTMLImageElement | null {
@@ -143,6 +144,52 @@ export function blitIsland(
   const sy = dh / image.height
   const left = footX - (image.width / 2 + spec.anchor[0]) * sx + shiftX
   const top = footY - (image.height - spec.anchor[1]) * sy
+  g.save()
+  g.fillStyle = 'rgba(36, 49, 32, 0.22)'
+  g.beginPath()
+  g.ellipse(footX + shiftX, footY, Math.min(dw * 0.28, tilePx * 0.55), tilePx * 0.1 * Math.max(0.6, scale), 0, 0, Math.PI * 2)
+  g.fill()
+  g.restore()
   g.drawImage(canvas, left, top, dw, dh)
+  return true
+}
+
+export function holderTiles(name: 'coconut' | 'shell_scallop'): number {
+  return SPECS[name].tiles
+}
+
+const FACING_COL = { down: 0, left: 1, right: 2, up: 3 } as const
+let heroSheet: HTMLImageElement | null = null
+
+export async function loadHeroSheet(base: string): Promise<void> {
+  const root = base.endsWith('/') ? base : `${base}/`
+  const image = await loadImage(`${root}art/island/hero_boy.webp`)
+  heroSheet = image
+}
+
+/** Painted boy, four directions, stand and step. Returns false until the sheet has loaded. */
+export function drawPaintedHero(
+  g: CanvasRenderingContext2D,
+  facing: 'down' | 'up' | 'left' | 'right',
+  frame: number,
+  footX: number,
+  footY: number,
+  tilePx: number,
+): boolean {
+  if (!heroSheet) return false
+  const col = FACING_COL[facing]
+  const row = frame % 2
+  const sw = heroSheet.width / 4
+  const sh = heroSheet.height / 2
+  const dh = tilePx * 1.65
+  const dw = dh * (sw / sh)
+  g.save()
+  g.fillStyle = 'rgba(36, 49, 32, 0.28)'
+  g.beginPath()
+  g.ellipse(footX, footY, tilePx * 0.32, tilePx * 0.11, 0, 0, Math.PI * 2)
+  g.fill()
+  g.imageSmoothingEnabled = true
+  g.drawImage(heroSheet, col * sw, row * sh, sw, sh, footX - dw / 2, footY - dh + tilePx * 0.08, dw, dh)
+  g.restore()
   return true
 }
