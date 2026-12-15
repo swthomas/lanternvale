@@ -411,6 +411,12 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
 }
 
 function speakTarget(): void {
+  const hut = overworld?.hutPrompt()
+  if (hut && !hut.done && hut.letter) {
+    spoken(`Find the letter ${hut.letter}.`)
+    say([findLetterFile(hut.letter), soundFile(hut.letter)], () => undefined)
+    return
+  }
   if (overworld?.level === 2) {
     const letter = overworld.currentListen()
     if (!letter) return
@@ -430,9 +436,14 @@ function paintAlphabet(): void {
   const badge = document.getElementById('letter-badge')
   const strip = document.getElementById('letter-strip')
   if (!box || !badge || !strip) return
-  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam'
+  const insideHut = document.body.dataset.hut === 'play' || document.body.dataset.hut === 'reward'
+  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut
   box.hidden = !roaming
-  if (!roaming) return
+  if (!roaming) {
+    badge.hidden = true
+    strip.hidden = true
+    return
+  }
   const listening = overworld?.level === 2
   badge.hidden = listening
   strip.hidden = listening
@@ -1034,7 +1045,9 @@ async function main(): Promise<void> {
       paintAlphabet()
       syncWorld()
     }
+    overworld.onHud = () => paintAlphabet()
     overworld.onHut = (event) => {
+      paintAlphabet()
       if (event.kind === 'ask') {
         spoken(`Find the letter ${event.letter}.`)
         say([findLetterFile(event.letter), soundFile(event.letter)], () => undefined)

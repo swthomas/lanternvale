@@ -98,16 +98,25 @@ export function paintTexturedIsland(
     g.fill()
     g.restore()
   }
-  g.strokeStyle = 'rgba(176, 132, 78, 0.9)'
-  g.lineWidth = Math.max(2, tp * 0.28)
-  trace(map.island)
-  g.stroke()
+  g.save()
+  g.lineJoin = 'round'
+  g.lineCap = 'round'
+  for (let band = 4; band >= 1; band--) {
+    g.strokeStyle = `rgba(196, 164, 112, ${0.08 + band * 0.05})`
+    g.lineWidth = tp * (0.18 + band * 0.14)
+    trace(map.island)
+    g.stroke()
+  }
+  g.restore()
   const grassPoly = scalePoly(map.island, theme === 'grove' ? 0.84 : 0.8)
   fill(grassPoly, grassPat)
-  g.strokeStyle = theme === 'grove' ? '#2f6a32' : '#3c7a38'
-  g.lineWidth = Math.max(2, tp * 0.11)
+  g.save()
+  g.strokeStyle = theme === 'grove' ? 'rgba(47, 106, 50, 0.35)' : 'rgba(60, 122, 56, 0.28)'
+  g.lineWidth = Math.max(2, tp * 0.16)
+  g.lineJoin = 'round'
   trace(grassPoly)
   g.stroke()
+  g.restore()
   g.save()
   for (let i = 0; i < 22; i++) {
     const ang = i * 1.7 + (theme === 'grove' ? 0.4 : 0)
@@ -119,6 +128,12 @@ export function paintTexturedIsland(
     g.fill()
   }
   g.restore()
+  const warm = g.createRadialGradient(X(ISLAND_CX), Y(ISLAND_CY), tp * 3, X(ISLAND_CX), Y(ISLAND_CY), tp * 24)
+  warm.addColorStop(0, 'rgba(255, 214, 150, 0.1)')
+  warm.addColorStop(0.7, 'rgba(255, 214, 150, 0)')
+  warm.addColorStop(1, 'rgba(36, 22, 10, 0.14)')
+  g.fillStyle = warm
+  g.fillRect(0, 0, g.canvas.width, g.canvas.height)
   const coastDots = map.island
   g.fillStyle = 'rgba(92, 70, 42, 0.45)'
   for (let i = 0; i < coastDots.length; i += 3) {
@@ -127,21 +142,12 @@ export function paintTexturedIsland(
     g.ellipse(X(p.x), Y(p.y), tp * 0.06, tp * 0.04, i, 0, Math.PI * 2)
     g.fill()
   }
-  g.strokeStyle = 'rgba(90, 120, 48, 0.35)'
-  g.lineWidth = Math.max(1, tp * 0.05)
-  trace(scalePoly(map.island, theme === 'grove' ? 0.9 : 0.88))
-  g.stroke()
-
   for (const pond of map.ponds) {
     const shore = pondOutline(pond)
     fill(shore.map((p) => ({ x: pond.cx + (p.x - pond.cx) * 1.18, y: pond.cy + (p.y - pond.cy) * 1.18 })), sandPat)
     fill(shore, shallowPat)
     const inner = shore.map((p) => ({ x: pond.cx + (p.x - pond.cx) * 0.62, y: pond.cy + (p.y - pond.cy) * 0.62 }))
     fill(inner, deepPat)
-    g.strokeStyle = 'rgba(186, 230, 214, 0.8)'
-    g.lineWidth = Math.max(1.5, tp * 0.06)
-    trace(shore)
-    g.stroke()
   }
 
   const degree = new Map<string, number>()
@@ -301,6 +307,21 @@ export function paintTexturedIsland(
   const drop = { x: 0.05, y: 0.07 }
   paintQuads(g, shade, drop)
   paintFillets(g, shade, drop)
+  const smoothDeck = (ctx: CanvasRenderingContext2D, style: string | CanvasPattern) => {
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = halfW * 2 * tp
+    ctx.strokeStyle = style
+    for (const poly of roadPolys) {
+      if (poly.line.length < 2) continue
+      ctx.beginPath()
+      poly.line.forEach((point, index) => (index === 0 ? ctx.moveTo(X(point.x), Y(point.y)) : ctx.lineTo(X(point.x), Y(point.y))))
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  smoothDeck(g, plankPat)
   paintQuads(g, plankPat, { x: 0, y: 0 })
   paintFillets(g, plankPat, { x: 0, y: 0 })
   const mask = document.createElement('canvas')
@@ -308,6 +329,7 @@ export function paintTexturedIsland(
   mask.height = g.canvas.height
   const mg = mask.getContext('2d')
   if (mg) {
+    smoothDeck(mg, '#ffffff')
     paintQuads(mg, '#ffffff', { x: 0, y: 0 })
     paintFillets(mg, '#ffffff', { x: 0, y: 0 })
     const rad = Math.max(2, Math.round(railPx))

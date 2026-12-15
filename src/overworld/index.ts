@@ -5,7 +5,7 @@ import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { heroSource, rewardStandOff } from './heroSheet'
-import { blitIsland, drawPaintedHero, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
+import { blitIsland, drawPaintedHero, drawRoom, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
@@ -57,6 +57,7 @@ export class Overworld {
   onAlphabet: ((event: AlphabetEvent) => void) | null = null
   onSpeak: ((letter: string, intro: boolean, game: RewardId) => void) | null = null
   onHut: ((event: { kind: 'ask' | 'right' | 'wrong' | 'reward'; letter: string }) => void) | null = null
+  onHud: (() => void) | null = null
   onPurse: (() => void) | null = null
   onAlmost: (() => void) | null = null
   onWrongPick: ((wanted: string) => void) | null = null
@@ -108,8 +109,8 @@ export class Overworld {
   private visit: HutVisit | null = null
   private doorCool = 0
   private cardBoxes: { x: number; y: number; w: number; h: number }[] = []
-  private veil: HTMLCanvasElement | null = null
-  private veilKey = ''
+  private exitBox: { x: number; y: number; w: number; h: number } | null = null
+  private heroVeil = false
   private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean; pending: number | null; cell: string } | null = null
   private rewardBlock = 0
   private lumi = { x: 20, y: 22 }
@@ -1097,8 +1098,16 @@ export class Overworld {
     this.path = []
     this.keys = { left: false, right: false, up: false, down: false }
     this.sfx.door()
+    document.body.dataset.hut = 'play'
+    this.onHud?.()
     const round = currentRound(this.visit)
     if (round) this.onHut?.({ kind: 'ask', letter: round.target })
+  }
+
+  hutPrompt(): { letter: string; done: boolean } | null {
+    if (!this.visit) return null
+    const round = currentRound(this.visit)
+    return { letter: round?.target ?? '', done: this.visit.done }
   }
 
   private confirmHut(): void {
@@ -1123,8 +1132,13 @@ export class Overworld {
 
   private pickHut(sx: number, sy: number): void {
     if (!this.visit) return
+    const exit = this.exitBox
+    if (exit && sx >= exit.x && sx <= exit.x + exit.w && sy >= exit.y && sy <= exit.y + exit.h) {
+      this.leaveHut(this.visit.done)
+      return
+    }
     if (this.visit.done) {
-      this.leaveHut()
+      this.leaveHut(true)
       return
     }
     const hit = this.cardBoxes.findIndex((box) => sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h)
@@ -1133,7 +1147,7 @@ export class Overworld {
     this.confirmHut()
   }
 
-  private leaveHut(): void {
+  private leaveHut(reward = true): void {
     if (!this.visit) return
     const door = this.visit.door
     const outX = door.x
@@ -1143,11 +1157,16 @@ export class Overworld {
     this.cam.x = this.body.x
     this.cam.y = this.body.y
     this.visit = null
+    this.exitBox = null
     this.doorCool = 1.4
-    this.progress.coins += 1
-    this.levelCoins += 1
-    this.purse += 1
-    this.onPurse?.()
+    delete document.body.dataset.hut
+    if (reward) {
+      this.progress.coins += 1
+      this.levelCoins += 1
+      this.purse += 1
+      this.onPurse?.()
+    }
+    this.onHud?.()
   }
 
   private draw(): void {
@@ -1199,9 +1218,14 @@ export class Overworld {
         draw: () => {
           const footX = this.screenX(bush.x + 0.5)
           const footY = this.screenY(bush.y + 0.85)
+          const hx = this.screenX(this.body.x)
+          const hy = this.screenY(this.body.y) - tp * 0.4
+          const hidden = footY > hy && hy > footY - tp * 1.3 * s && Math.abs(hx - footX) < tp * 0.7 * s
+          if (hidden) g.globalAlpha = 0.4
           if (!blitIsland(g, bushName, footX, footY, tp, s)) {
             g.drawImage(art.bush, footX - (tp * s) / 2, footY - tp * 0.8 * s, tp * s, tp * 0.8 * s)
           }
+          if (hidden) g.globalAlpha = 1
         },
       })
     }
@@ -1218,11 +1242,17 @@ export class Overworld {
         draw: () => {
           const cx = this.screenX(tree.x + 0.5)
           const base = this.screenY(tree.y + 0.95)
+          const hidden = Math.hypot(this.body.x - (tree.x + 0.5), this.body.y - (tree.y + 0.95)) < (tree.kind === 'palm' ? 1.7 : 1.35) && this.body.y < tree.y + 1.3
+          if (hidden) {
+            g.globalAlpha = 0.4
+            this.heroVeil = true
+          }
           if (!blitIsland(g, painted, cx, base, tp, s, sway)) {
             const w = tp * 1.4 * s
             const h = tp * (tree.kind === 'palm' ? 2.4 : 2) * s
             g.drawImage(picture, cx - w / 2 + sway, base - h, w, h)
           }
+          if (hidden) g.globalAlpha = 1
         },
       })
     }
@@ -1382,7 +1412,9 @@ export class Overworld {
     items.push({ y: this.lumi.y, draw: () => this.drawLumi() })
     items.push({ y: this.body.y, draw: () => this.drawHero() })
     items.sort((a, b) => a.y - b.y)
+    this.heroVeil = false
     for (const it of items) it.draw()
+    if (this.heroVeil) this.drawHero()
 
     // Particles above everything.
     for (const p of this.particles) {
@@ -1396,7 +1428,6 @@ export class Overworld {
     g.globalAlpha = 1
 
     this.drawLetterGuide()
-    this.drawWarmth()
     this.drawPrompt()
     this.drawHud()
     this.drawHintArrow()
@@ -1426,25 +1457,22 @@ export class Overworld {
     }
     g.restore()
     if (!this.map.island.length || this.reduced) return
-    g.save()
-    g.strokeStyle = 'rgba(255,255,255,0.88)'
-    g.lineWidth = Math.max(2, tp * 0.07)
-    g.lineCap = 'round'
-    g.beginPath()
     const poly = this.map.island
-    for (let i = 0; i < poly.length; i++) {
+    g.save()
+    g.fillStyle = 'rgba(255,255,255,0.55)'
+    for (let i = 0; i < poly.length; i += 4) {
       const p = poly[i]
       const dx = p.x - 30
       const dy = p.y - 18
       const len = Math.hypot(dx, dy) || 1
-      const wave = Math.sin(i * 0.85 + this.t * 1.6) * 0.12
-      const x = this.screenX(p.x + (dx / len) * (0.18 + wave))
-      const y = this.screenY(p.y + (dy / len) * (0.18 + wave))
-      if (i === 0) g.moveTo(x, y)
-      else g.lineTo(x, y)
+      const wave = Math.sin(i * 0.7 + this.t * 1.4) * 0.08
+      const x = this.screenX(p.x + (dx / len) * (0.35 + wave))
+      const y = this.screenY(p.y + (dy / len) * (0.35 + wave))
+      g.globalAlpha = 0.25 + 0.2 * Math.sin(this.t * 1.5 + i)
+      g.beginPath()
+      g.ellipse(x, y, tp * 0.16, tp * 0.05, i * 0.2, 0, Math.PI * 2)
+      g.fill()
     }
-    g.closePath()
-    g.stroke()
     g.restore()
   }
 
@@ -1556,7 +1584,7 @@ export class Overworld {
     const fy = this.screenY(this.body.y)
     const bob = this.reduced || this.body.walkClock <= 0 ? 0 : Math.abs(Math.sin((this.body.walkClock * Math.PI) / 2)) * -this.tilePx * 0.06
     const hop = this.hop > 0 ? -Math.sin((1 - this.hop / 0.55) * Math.PI) * this.tilePx * 0.45 : 0
-    if (this.hero === 'boy' && drawPaintedHero(g, this.body.facing, frame, fx, fy + bob + hop, this.tilePx)) return
+    if (drawPaintedHero(g, this.hero, this.body.facing, frame, fx, fy + bob + hop, this.tilePx)) return
     const src = heroSource(this.body.facing, this.body.walkClock > 0 ? Math.floor(this.body.walkClock) % 4 : 0)
     const who: StoryWho = this.hero
     const picture = art.hero[who][src.sx / 16][src.sy / 16]
@@ -1629,26 +1657,6 @@ export class Overworld {
     g.restore()
   }
 
-  private drawWarmth(): void {
-    const key = `${this.devW}x${this.devH}`
-    if (!this.veil || this.veilKey !== key) {
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(2, this.devW)
-      canvas.height = Math.max(2, this.devH)
-      const vg = canvas.getContext('2d')
-      if (!vg) return
-      const glow = vg.createRadialGradient(canvas.width * 0.5, canvas.height * 0.42, canvas.width * 0.1, canvas.width * 0.5, canvas.height * 0.5, canvas.width * 0.72)
-      glow.addColorStop(0, 'rgba(255, 214, 140, 0.16)')
-      glow.addColorStop(0.55, 'rgba(255, 214, 140, 0)')
-      glow.addColorStop(1, 'rgba(48, 32, 18, 0.28)')
-      vg.fillStyle = glow
-      vg.fillRect(0, 0, canvas.width, canvas.height)
-      this.veil = canvas
-      this.veilKey = key
-    }
-    this.g.drawImage(this.veil, 0, 0)
-  }
-
   private drawLetterGuide(): void {
     if (this.mode !== 'roam') return
     const letter = this.level === 2 ? listenTarget(this.listen) : letterOf(this.alpha.found)
@@ -1678,87 +1686,101 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    g.fillStyle = '#c47a4a'
-    g.fillRect(0, 0, w, h)
-    const wall = g.createLinearGradient(0, 0, 0, h)
-    wall.addColorStop(0, '#f0c48a')
-    wall.addColorStop(0.55, '#e0a56a')
-    wall.addColorStop(1, '#c9844e')
-    g.fillStyle = wall
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = '#8d5a32'
-    g.fillRect(0, h * 0.72, w, h * 0.28)
-    g.strokeStyle = 'rgba(90, 48, 24, 0.35)'
-    g.lineWidth = 3
-    for (let x = 0; x < w; x += 28) {
-      g.beginPath()
-      g.moveTo(x, h * 0.72)
-      g.lineTo(x, h)
-      g.stroke()
+    if (!drawRoom(g, visit.door.kind === 'treehouse' ? 'treehouse' : 'hut', w, h)) {
+      g.fillStyle = '#e7c49a'
+      g.fillRect(0, 0, w, h)
     }
-    g.fillStyle = '#9fd8ee'
-    g.fillRect(w * 0.06, h * 0.06, w * 0.16, h * 0.14)
-    g.strokeStyle = '#6b3d22'
-    g.lineWidth = 6
-    g.strokeRect(w * 0.06, h * 0.06, w * 0.16, h * 0.14)
-    g.fillStyle = '#a56b3c'
-    g.fillRect(w * 0.28, h * 0.58, w * 0.44, h * 0.08)
-    g.fillRect(w * 0.32, h * 0.66, w * 0.06, h * 0.1)
-    g.fillRect(w * 0.62, h * 0.66, w * 0.06, h * 0.1)
-    drawPaintedHero(g, 'down', 0, w * 0.22, h * 0.7, Math.min(this.tilePx, 64))
     const round = currentRound(visit)
-    g.fillStyle = '#fffaf0'
-    g.font = `700 ${Math.round(Math.min(w, h) * 0.045)}px "Trebuchet MS", sans-serif`
+    const bannerW = Math.min(w * 0.72, 520)
+    const bannerH = Math.max(72, h * 0.09)
+    const bannerX = (w - bannerW) / 2
+    const bannerY = Math.max(78, h * 0.1)
+    g.save()
+    g.shadowColor = 'rgba(60, 30, 10, 0.28)'
+    g.shadowBlur = 12
+    g.shadowOffsetY = 4
+    g.fillStyle = '#fff6e0'
+    g.beginPath()
+    g.roundRect(bannerX, bannerY, bannerW, bannerH, 18)
+    g.fill()
+    g.shadowColor = 'transparent'
+    g.lineWidth = 4
+    g.strokeStyle = '#6b3d22'
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.round(bannerH * 0.38)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    if (visit.done) {
-      g.fillStyle = '#fff6df'
-      g.fillRect(w * 0.18, h * 0.28, w * 0.64, h * 0.36)
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 6
-      g.strokeRect(w * 0.18, h * 0.28, w * 0.64, h * 0.36)
-      g.fillStyle = '#4a2810'
-      g.fillText('A coin for you!', w / 2, h * 0.4)
-      g.fillText('Tap to go outside', w / 2, h * 0.52)
+    const prompt = visit.done ? 'A coin for you!' : visit.message === 'try' ? 'Try again' : `Find the letter ${round?.target ?? ''}`
+    g.fillText(prompt, w / 2, bannerY + bannerH * 0.42)
+    const dots = 5
+    const doneCount = visit.done ? dots : visit.index
+    for (let i = 0; i < dots; i++) {
+      g.beginPath()
+      g.fillStyle = i < doneCount ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
+      g.arc(w / 2 + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+    drawPaintedHero(g, this.hero, 'down', 0, w * 0.16, h * 0.78, Math.min(this.tilePx, 56))
+    const exitW = Math.max(120, w * 0.2)
+    const exitH = Math.max(64, h * 0.08)
+    this.exitBox = { x: 18, y: h - exitH - 28, w: exitW, h: exitH }
+    g.save()
+    g.shadowColor = 'rgba(40, 20, 8, 0.3)'
+    g.shadowBlur = 8
+    g.shadowOffsetY = 3
+    g.fillStyle = '#8a5a32'
+    g.beginPath()
+    g.roundRect(this.exitBox.x, this.exitBox.y, exitW, exitH, 14)
+    g.fill()
+    g.shadowColor = 'transparent'
+    g.lineWidth = 3
+    g.strokeStyle = '#4a2810'
+    g.stroke()
+    g.fillStyle = '#fff6e0'
+    g.font = `700 ${Math.round(exitH * 0.38)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText('Exit', this.exitBox.x + exitW / 2, this.exitBox.y + exitH / 2)
+    g.restore()
+    if (visit.done || !round) {
       this.cardBoxes = []
       return
     }
-    if (!round) return
-    const prompt = visit.message === 'try' ? 'Try again' : `Find the letter ${round.target}`
-    g.fillStyle = '#4a2810'
-    g.fillText(prompt, w * 0.62, h * 0.12)
-    const cardW = Math.max(150, w * 0.22)
+    const cardW = Math.max(150, w * 0.2)
     const cardH = cardW * 1.15
-    const gap = cardW * 0.12
+    const gap = cardW * 0.1
     const total = cardW * 3 + gap * 2
     const left = (w - total) / 2
-    const top = h * 0.24
+    const top = Math.max(bannerY + bannerH + 24, h * 0.28)
     this.cardBoxes = round.cards.map((_, index) => ({ x: left + index * (cardW + gap), y: top, w: cardW, h: cardH }))
     round.cards.forEach((letter, index) => {
       const box = this.cardBoxes[index]
       g.save()
       if (visit.faded === index) g.globalAlpha = 0.28
+      g.shadowColor = 'rgba(50, 28, 10, 0.35)'
+      g.shadowBlur = 14
+      g.shadowOffsetY = 6
+      g.fillStyle = '#a56b3c'
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 16)
+      g.fill()
+      g.shadowColor = 'transparent'
       g.fillStyle = index === visit.cursor ? '#fff1c9' : '#fffaf0'
-      g.fillRect(box.x, box.y, box.w, box.h)
+      g.beginPath()
+      g.roundRect(box.x + 8, box.y + 8, box.w - 16, box.h - 16, 10)
+      g.fill()
+      g.lineWidth = index === visit.cursor ? 6 : 3
       g.strokeStyle = index === visit.cursor ? '#e0a020' : '#6b3d22'
-      g.lineWidth = index === visit.cursor ? 8 : 5
-      g.strokeRect(box.x, box.y, box.w, box.h)
-      drawGlyph(g, letter, box.x + box.w / 2, box.y + box.h / 2, cardH * 0.62, {
+      g.stroke()
+      drawGlyph(g, letter, box.x + box.w / 2, box.y + box.h / 2, cardH * 0.55, {
         fill: '#4a2810',
         stroke: '#fffaf0',
         strokeWidth: Math.max(3, cardH * 0.03),
       })
       g.restore()
     })
-    if (visit.message === 'yes') {
-      g.fillStyle = 'rgba(255, 220, 90, 0.9)'
-      for (let i = 0; i < 8; i++) {
-        const ang = this.t * 3 + i
-        g.beginPath()
-        g.arc(w / 2 + Math.cos(ang) * 80, h * 0.42 + Math.sin(ang) * 30, 6, 0, Math.PI * 2)
-        g.fill()
-      }
-    }
   }
 
   private drawHintArrow(): void {
@@ -1770,30 +1792,39 @@ export class Overworld {
     const sy = this.screenY(cell.y + 0.45)
     const margin = this.tilePx
     if (sx > margin && sy > margin && sx < this.devW - margin && sy < this.devH - margin) return
-    const ang = Math.atan2(sy - this.devH / 2, sx - this.devW / 2)
-    const reach = Math.min(this.devW, this.devH) * 0.36
-    const x = Math.max(margin, Math.min(this.devW - margin, this.devW / 2 + Math.cos(ang) * reach))
-    const y = Math.max(margin * 1.6, Math.min(this.devH - margin, this.devH / 2 + Math.sin(ang) * reach))
+    const edge = Math.max(56, this.tilePx * 1.1)
+    const dx = sx - this.devW / 2
+    const dy = sy - this.devH / 2
+    if (Math.abs(dx) < this.devW / 2 - edge && Math.abs(dy) < this.devH / 2 - edge) return
+    const hw = this.devW / 2 - edge
+    const hh = this.devH / 2 - edge
+    const fit = 1 / Math.max(Math.abs(dx) / hw, Math.abs(dy) / hh, 1e-6)
+    const x = this.devW / 2 + dx * Math.min(1, fit)
+    const y = this.devH / 2 + dy * Math.min(1, fit)
+    const ang = Math.atan2(dy, dx)
     const g = this.g
     g.save()
     g.translate(x, y)
     g.rotate(ang)
-    g.fillStyle = '#ffd84a'
-    g.strokeStyle = '#24312b'
-    g.lineWidth = 3
+    g.fillStyle = '#ffe08a'
+    g.strokeStyle = '#4a2810'
+    g.lineWidth = 4
+    g.lineJoin = 'round'
     g.beginPath()
-    g.moveTo(22, 0)
-    g.lineTo(-16, 14)
-    g.lineTo(-16, -14)
+    g.moveTo(26, 0)
+    g.lineTo(-8, 16)
+    g.lineTo(-2, 0)
+    g.lineTo(-8, -16)
     g.closePath()
     g.fill()
     g.stroke()
     g.restore()
-    g.fillStyle = '#fffaf0'
-    g.beginPath()
-    g.arc(x, y - 36, 18, 0, Math.PI * 2)
-    g.fill()
-    drawGlyph(g, letter, x, y - 36, 22)
+    const inward = 36
+    drawGlyph(g, letter, x - Math.cos(ang) * inward, y - Math.sin(ang) * inward, 16, {
+      fill: '#4a2810',
+      stroke: '#fff6e0',
+      strokeWidth: 3,
+    })
   }
 
   private drawPrompt(): void {

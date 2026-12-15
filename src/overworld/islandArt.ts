@@ -159,28 +159,39 @@ export function holderTiles(name: 'coconut' | 'shell_scallop'): number {
 }
 
 const FACING_COL = { down: 0, left: 1, right: 2, up: 3 } as const
-let heroSheet: HTMLImageElement | null = null
+const heroSheets: { boy: HTMLImageElement | null; girl: HTMLImageElement | null } = { boy: null, girl: null }
+const rooms: { hut: HTMLImageElement | null; treehouse: HTMLImageElement | null } = { hut: null, treehouse: null }
 
 export async function loadHeroSheet(base: string): Promise<void> {
   const root = base.endsWith('/') ? base : `${base}/`
-  const image = await loadImage(`${root}art/island/hero_boy.webp`)
-  heroSheet = image
+  const [boy, girl, hut, tree] = await Promise.all([
+    loadImage(`${root}art/island/hero_boy.webp`),
+    loadImage(`${root}art/island/hero_girl.webp`),
+    loadImage(`${root}art/island/hut_interior.webp`),
+    loadImage(`${root}art/island/treehouse_interior.webp`),
+  ])
+  heroSheets.boy = boy
+  heroSheets.girl = girl
+  rooms.hut = hut
+  rooms.treehouse = tree
 }
 
-/** Painted boy, four directions, stand and step. Returns false until the sheet has loaded. */
+/** Painted hero, four directions, stand and step. Returns false until that sheet has loaded. */
 export function drawPaintedHero(
   g: CanvasRenderingContext2D,
+  who: 'boy' | 'girl',
   facing: 'down' | 'up' | 'left' | 'right',
   frame: number,
   footX: number,
   footY: number,
   tilePx: number,
 ): boolean {
-  if (!heroSheet) return false
+  const sheet = heroSheets[who]
+  if (!sheet) return false
   const col = FACING_COL[facing]
   const row = frame % 2
-  const sw = heroSheet.width / 4
-  const sh = heroSheet.height / 2
+  const sw = sheet.width / 4
+  const sh = sheet.height / 2
   const dh = tilePx * 1.65
   const dw = dh * (sw / sh)
   g.save()
@@ -189,7 +200,18 @@ export function drawPaintedHero(
   g.ellipse(footX, footY, tilePx * 0.32, tilePx * 0.11, 0, 0, Math.PI * 2)
   g.fill()
   g.imageSmoothingEnabled = true
-  g.drawImage(heroSheet, col * sw, row * sh, sw, sh, footX - dw / 2, footY - dh + tilePx * 0.08, dw, dh)
+  g.drawImage(sheet, col * sw, row * sh, sw, sh, footX - dw / 2, footY - dh + tilePx * 0.08, dw, dh)
   g.restore()
+  return true
+}
+
+/** Painted hut or treehouse room, covering the canvas. */
+export function drawRoom(g: CanvasRenderingContext2D, kind: 'hut' | 'treehouse', width: number, height: number): boolean {
+  const image = rooms[kind]
+  if (!image) return false
+  const scale = Math.max(width / image.width, height / image.height)
+  const dw = image.width * scale
+  const dh = image.height * scale
+  g.drawImage(image, (width - dw) / 2, (height - dh) / 2, dw, dh)
   return true
 }
