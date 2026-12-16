@@ -36,10 +36,13 @@ export function paintTexturedIsland(
   const grassPat = pattern(grass, 4.5)
   const plankPat = pattern(planks, 1.35)
 
+  const phonics = (map.biomes?.length ?? 0) > 0
+  const originX = phonics ? map.island.reduce((sum, p) => sum + p.x, 0) / Math.max(1, map.island.length) : ISLAND_CX
+  const originY = phonics ? map.island.reduce((sum, p) => sum + p.y, 0) / Math.max(1, map.island.length) : ISLAND_CY
   const scalePoly = (poly: { x: number; y: number }[], scale: number) =>
     poly.map((p, i) => {
       const wobble = scale + Math.sin(i * 0.55 + 1.2) * 0.03
-      return { x: ISLAND_CX + (p.x - ISLAND_CX) * wobble, y: ISLAND_CY + (p.y - ISLAND_CY) * wobble }
+      return { x: originX + (p.x - originX) * wobble, y: originY + (p.y - originY) * wobble }
     })
   const trace = (poly: { x: number; y: number }[]) => {
     g.beginPath()
@@ -54,7 +57,7 @@ export function paintTexturedIsland(
 
   g.fillStyle = deepPat
   g.fillRect(0, 0, g.canvas.width, g.canvas.height)
-  const sea = g.createRadialGradient(X(ISLAND_CX), Y(ISLAND_CY), tp * 8, X(ISLAND_CX), Y(ISLAND_CY), Math.max(g.canvas.width, g.canvas.height) * 0.65)
+  const sea = g.createRadialGradient(X(originX), Y(originY), tp * 8, X(originX), Y(originY), Math.max(g.canvas.width, g.canvas.height) * 0.65)
   sea.addColorStop(0, 'rgba(46, 168, 196, 0.18)')
   sea.addColorStop(0.55, 'rgba(14, 90, 150, 0.12)')
   sea.addColorStop(1, 'rgba(6, 48, 110, 0.45)')
@@ -117,18 +120,50 @@ export function paintTexturedIsland(
   trace(grassPoly)
   g.stroke()
   g.restore()
-  g.save()
-  for (let i = 0; i < 22; i++) {
-    const ang = i * 1.7 + (theme === 'grove' ? 0.4 : 0)
-    const rad = 4 + (i % 5) * 1.4
-    g.globalAlpha = 0.08 + (i % 3) * 0.03
-    g.fillStyle = i % 2 === 0 ? '#d8ef9a' : '#3f7a34'
-    g.beginPath()
-    g.ellipse(X(ISLAND_CX + Math.cos(ang) * rad), Y(ISLAND_CY + Math.sin(ang) * rad * 0.55), tp * (0.7 + (i % 4) * 0.25), tp * 0.45, ang, 0, Math.PI * 2)
-    g.fill()
+  if (!phonics) {
+    g.save()
+    for (let i = 0; i < 22; i++) {
+      const ang = i * 1.7 + (theme === 'grove' ? 0.4 : 0)
+      const rad = 4 + (i % 5) * 1.4
+      g.globalAlpha = 0.08 + (i % 3) * 0.03
+      g.fillStyle = i % 2 === 0 ? '#d8ef9a' : '#3f7a34'
+      g.beginPath()
+      g.ellipse(X(originX + Math.cos(ang) * rad), Y(originY + Math.sin(ang) * rad * 0.55), tp * (0.7 + (i % 4) * 0.25), tp * 0.45, ang, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
   }
-  g.restore()
-  const warm = g.createRadialGradient(X(ISLAND_CX), Y(ISLAND_CY), tp * 3, X(ISLAND_CX), Y(ISLAND_CY), tp * 24)
+  for (const biome of map.biomes ?? []) {
+    g.save()
+    trace(map.island)
+    g.clip()
+    if (biome.name === 'desert') {
+      g.fillStyle = sandPat
+      g.fillRect(X(biome.minX), 0, X(biome.maxX) - X(biome.minX), g.canvas.height)
+      const rocks = [
+        { x: 9, y: 13, r: 0.55 },
+        { x: 27, y: 13, r: 0.42 },
+        { x: 11, y: 23, r: 0.48 },
+        { x: 25, y: 22, r: 0.5 },
+        { x: 18, y: 8.5, r: 0.36 },
+      ]
+      for (const rock of rocks) {
+        g.fillStyle = '#8a8176'
+        g.beginPath()
+        g.ellipse(X(rock.x), Y(rock.y), rock.r * tp, rock.r * tp * 0.7, 0.2, 0, Math.PI * 2)
+        g.fill()
+        g.fillStyle = '#c2bbb0'
+        g.beginPath()
+        g.ellipse(X(rock.x - 0.08), Y(rock.y - 0.1), rock.r * tp * 0.4, rock.r * tp * 0.24, 0, 0, Math.PI * 2)
+        g.fill()
+      }
+    } else {
+      g.fillStyle = biome.tint
+      g.fillRect(X(biome.minX), 0, X(biome.maxX) - X(biome.minX), g.canvas.height)
+    }
+    g.restore()
+  }
+  const warm = g.createRadialGradient(X(originX), Y(originY), tp * 3, X(originX), Y(originY), tp * 24)
   warm.addColorStop(0, 'rgba(255, 214, 150, 0.1)')
   warm.addColorStop(0.7, 'rgba(255, 214, 150, 0)')
   warm.addColorStop(1, 'rgba(36, 22, 10, 0.14)')

@@ -26,6 +26,7 @@ export type IslandSpriteName =
   | 'coral'
   | 'flowers'
   | 'coconut'
+  | 'market'
 
 type Spec = {
   /** Draw height in tiles, unless `wide` is set (then this is the width). */
@@ -58,6 +59,7 @@ const SPECS: Record<IslandSpriteName, Spec> = {
   coral: { tiles: 1.4, anchor: [6, 45] },
   flowers: { tiles: 1.05, anchor: [2, 32] },
   coconut: { tiles: 1.0, wide: true, anchor: [4, 48] },
+  market: { tiles: 2.6, anchor: [0, 8] },
 }
 
 const NAMES = Object.keys(SPECS) as IslandSpriteName[]
@@ -144,12 +146,10 @@ export function blitIsland(
   const sy = dh / image.height
   const left = footX - (image.width / 2 + spec.anchor[0]) * sx + shiftX
   const top = footY - (image.height - spec.anchor[1]) * sy
-  g.save()
-  g.fillStyle = 'rgba(36, 49, 32, 0.22)'
-  g.beginPath()
-  g.ellipse(footX + shiftX, footY, Math.min(dw * 0.28, tilePx * 0.55), tilePx * 0.1 * Math.max(0.6, scale), 0, 0, Math.PI * 2)
-  g.fill()
-  g.restore()
+  const shade = shadowSprite()
+  const sw = Math.min(dw * 0.42, tilePx * 0.85)
+  const sh = sw * (shade.height / shade.width)
+  g.drawImage(shade, footX + shiftX - sw / 2, footY - sh / 2, sw, sh)
   g.drawImage(canvas, left, top, dw, dh)
   return true
 }
@@ -160,20 +160,52 @@ export function holderTiles(name: 'coconut' | 'shell_scallop'): number {
 
 const FACING_COL = { down: 0, left: 1, right: 2, up: 3 } as const
 const heroSheets: { boy: HTMLImageElement | null; girl: HTMLImageElement | null } = { boy: null, girl: null }
-const rooms: { hut: HTMLImageElement | null; treehouse: HTMLImageElement | null } = { hut: null, treehouse: null }
+const rooms: { hut: HTMLImageElement | null; treehouse: HTMLImageElement | null; market: HTMLImageElement | null } = {
+  hut: null,
+  treehouse: null,
+  market: null,
+}
+const wordPictures = new Map<string, HTMLImageElement>()
+let shadowCanvas: HTMLCanvasElement | null = null
+
+function shadowSprite(): HTMLCanvasElement {
+  if (shadowCanvas) return shadowCanvas
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 24
+  const g = canvas.getContext('2d')
+  if (g) {
+    g.fillStyle = 'rgba(36, 49, 32, 0.28)'
+    g.beginPath()
+    g.ellipse(32, 12, 26, 8, 0, 0, Math.PI * 2)
+    g.fill()
+  }
+  shadowCanvas = canvas
+  return canvas
+}
 
 export async function loadHeroSheet(base: string): Promise<void> {
   const root = base.endsWith('/') ? base : `${base}/`
-  const [boy, girl, hut, tree] = await Promise.all([
+  const [boy, girl, hut, tree, market, room] = await Promise.all([
     loadImage(`${root}art/island/hero_boy.webp`),
     loadImage(`${root}art/island/hero_girl.webp`),
     loadImage(`${root}art/island/hut_interior.webp`),
     loadImage(`${root}art/island/treehouse_interior.webp`),
+    loadImage(`${root}art/island/market.webp`),
+    loadImage(`${root}art/island/market_interior.webp`),
   ])
   heroSheets.boy = boy
   heroSheets.girl = girl
   rooms.hut = hut
   rooms.treehouse = tree
+  rooms.market = room
+  if (market) images.set('market', market)
+  await Promise.all(
+    ['map', 'pan', 'pin', 'mat'].map(async (word) => {
+      const picture = await loadImage(`${root}art/island/word-${word}.webp`)
+      if (picture) wordPictures.set(word, picture)
+    }),
+  )
 }
 
 /** Painted hero, four directions, stand and step. Returns false until that sheet has loaded. */
@@ -206,7 +238,15 @@ export function drawPaintedHero(
 }
 
 /** Painted hut or treehouse room, covering the canvas. */
-export function drawRoom(g: CanvasRenderingContext2D, kind: 'hut' | 'treehouse', width: number, height: number): boolean {
+export function drawWordPicture(g: CanvasRenderingContext2D, word: string, x: number, y: number, size: number): boolean {
+  const image = wordPictures.get(word)
+  if (!image) return false
+  const w = size * (image.width / image.height)
+  g.drawImage(image, x - w / 2, y - size / 2, w, size)
+  return true
+}
+
+export function drawRoom(g: CanvasRenderingContext2D, kind: 'hut' | 'treehouse' | 'market', width: number, height: number): boolean {
   const image = rooms[kind]
   if (!image) return false
   const scale = Math.max(width / image.width, height / image.height)

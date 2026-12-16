@@ -102,6 +102,28 @@ export const coconutTheme = defineTheme({
   collect: 'crack',
 })
 
+export const rockTheme = defineTheme({
+  id: 'rock',
+  letter: 0.62,
+  hit: MIN_HIT,
+  ink: DARK_INK,
+  stroke: LIGHT_INK,
+  contrast: 'dark-on-light',
+  motion: 'bob',
+  collect: 'crack',
+})
+
+export const stoneTheme = defineTheme({
+  id: 'stone',
+  letter: 0.62,
+  hit: MIN_HIT,
+  ink: '#3a2414',
+  stroke: '#fffaf0',
+  contrast: 'dark-on-light',
+  motion: 'bob',
+  collect: 'crack',
+})
+
 export const shellTheme = defineTheme({
   id: 'shell',
   letter: 0.62,

@@ -6,7 +6,9 @@ import { meadowOpen } from '../src/alphabet.ts'
 import { sailboatInSea } from '../src/overworld/island.ts'
 import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
 import { holderTiles } from '../src/overworld/islandArt.ts'
-import { buildingDoors, chooseCard, doorUnderfoot, HUT_ROUNDS, makeHutRound, startVisit, tickVisit } from '../src/overworld/hutGame.ts'
+import { buildingDoors, chooseCard, doorUnderfoot, gridCardCssPx, gridCardSize, gridSize, HUT_ROUNDS, makeHutRound, startVisit, tickVisit } from '../src/overworld/hutGame.ts'
+import { buildPhonicsWorld } from '../src/overworld/phonicsMap.ts'
+import { CVC_WORDS, levelOpen, PHONEME_ORDER, SOUND_COUNT, soundRound } from '../src/overworld/phonics.ts'
 import { IPAD_CSS_PER_TILE, isDarkInk, isLightInk, lettersToDraw, listThemes, MIN_HIT, MIN_LETTER } from '../src/overworld/letterThemes.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
@@ -480,6 +482,103 @@ test('a hut visit can be entered, played, and left at the door', () => {
     const round = makeHutRound(rng, 0)
     const confusable = round.cards.filter((card) => 'BDPQ'.includes(card))
     assert.ok(confusable.length <= 1, round.cards.join(''))
+  }
+})
+
+test('the market stall is on land, off the water, and off the roads', () => {
+  const stall = map.props.find((prop) => prop.kind === 'market')
+  assert.ok(stall)
+  assert.equal(pointInPolygon(map.island, stall.x, stall.y), true)
+  assert.equal(map.ponds.some((pond) => insidePond(pond, stall.x, stall.y)), false)
+  let nearest = Infinity
+  for (const road of map.roads) {
+    const line = roadLine(road)
+    for (let i = 0; i < line.length - 1; i++) {
+      const ax = line[i].x
+      const ay = line[i].y
+      const bx = line[i + 1].x
+      const by = line[i + 1].y
+      const dx = bx - ax
+      const dy = by - ay
+      const l2 = dx * dx + dy * dy || 1
+      let t = ((stall.x - ax) * dx + (stall.y - ay) * dy) / l2
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      nearest = Math.min(nearest, Math.hypot(stall.x - (ax + dx * t), stall.y - (ay + dy * t)))
+    }
+  }
+  assert.ok(nearest >= 0.5, `stall is ${nearest.toFixed(2)} from a path centre`)
+  const door = buildingDoors(map).find((item) => item.kind === 'market')
+  assert.ok(door)
+  assert.equal(canStand(map, door.x, door.y), true)
+  assert.ok(findPath(map, map.spawn, door).length > 0)
+})
+
+test('market cards grow from 9 to 12 and stay big enough to tap', () => {
+  assert.equal(gridSize('market', 0), 9)
+  assert.equal(gridSize('market', 2), 9)
+  assert.equal(gridSize('market', 3), 12)
+  assert.equal(gridSize('hut', 5), 3)
+  assert.ok(gridCardCssPx(768, 4) >= 44)
+  assert.ok(gridCardCssPx(768, 3) >= 44)
+  const door = { id: 'market', kind: 'market' as const, x: 1, y: 1 }
+  let visit = startVisit(door, () => 0.2)
+  assert.equal(visit.rounds[0].cards.length, 9)
+  const round = visit.rounds[0]
+  visit = chooseCard(visit, round.cards.indexOf(round.target), () => 0.3)
+  visit = { ...visit, streak: 3, wait: 0, message: '' }
+  const next = visit.rounds[visit.index]
+  visit = chooseCard(visit, next.cards.indexOf(next.target), () => 0.4)
+  assert.equal(visit.rounds[visit.index].cards.length, 12)
+  const early = makeHutRound(() => 0.15, 0, 9)
+  assert.ok(early.cards.filter((card) => 'BDPQ'.includes(card)).length <= 1)
+})
+
+test('market cards stay above the exit on an iPad mini and a desktop window', () => {
+  const layouts = [
+    { cssW: 768, cssH: 1024, dpr: 1.25 },
+    { cssW: 1280, cssH: 800, dpr: 1 },
+  ]
+  for (const layout of layouts) {
+    const cap = layout.cssH > 720 ? 720 / layout.cssH : 1
+    const canvasW = Math.round(layout.cssW * cap * layout.dpr)
+    const canvasH = Math.round(layout.cssH * cap * layout.dpr)
+    const bannerY = Math.max(78, canvasH * 0.1)
+    const bannerH = Math.max(72, canvasH * 0.09)
+    const exitH = Math.max(64, canvasH * 0.08)
+    const exitTop = canvasH - exitH - 28
+    const top = bannerY + bannerH + 18
+    for (const count of [9, 12]) {
+      const size = gridCardSize(canvasW, layout.cssW, count, top, exitTop)
+      const css = size.w / (canvasW / layout.cssW)
+      assert.ok(css >= 44, `${count} cards are ${css.toFixed(1)} css px on ${layout.cssW}`)
+      const bottom = top + size.rows * size.h + (size.rows - 1) * size.gap
+      assert.ok(bottom <= exitTop, `${count} cards end at ${bottom.toFixed(0)} and the exit starts at ${exitTop.toFixed(0)}`)
+    }
+  }
+})
+
+test('phonics levels unlock in order and use satpin sounds then cvc words', () => {
+  assert.deepEqual(soundRound(), PHONEME_ORDER.slice(0, SOUND_COUNT))
+  assert.deepEqual(soundRound().slice(0, 8), ['S', 'A', 'T', 'P', 'I', 'N', 'M', 'D'])
+  assert.equal(levelOpen(1, { level1: false, level2: false, level3: false }), true)
+  assert.equal(levelOpen(2, { level1: false, level2: false, level3: false }), false)
+  assert.equal(levelOpen(3, { level1: true, level2: true, level3: false }), true)
+  assert.equal(levelOpen(4, { level1: true, level2: true, level3: false }), false)
+  assert.equal(levelOpen(4, { level1: true, level2: true, level3: true }), true)
+  const taught = new Set(soundRound())
+  for (const word of CVC_WORDS) {
+    assert.equal(word.letters.join('').toLowerCase(), word.word)
+    for (const letter of word.letters) assert.ok(taught.has(letter), letter)
+    assert.equal(/[aeiou]/.test(word.word[1]), true)
+  }
+  const world = buildPhonicsWorld()
+  assert.ok((world.biomes ?? []).some((biome) => biome.name === 'desert'))
+  assert.ok((world.biomes ?? []).some((biome) => biome.name === 'forest'))
+  assert.ok(world.bridges.length >= 1)
+  for (const cell of world.letters) {
+    assert.equal(pointInPolygon(world.island, cell.x + 0.5, cell.y + 0.5), true, cell.letter)
+    assert.equal(canStand(world, cell.x + 0.5, cell.y + 0.5), true, cell.letter)
   }
 })
 

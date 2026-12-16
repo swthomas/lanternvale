@@ -363,6 +363,7 @@ export function buildIsland(mode: Mode): OverMap {
     { ...seat(far, 0.62, 2.4), kind: 'falls', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1.1 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
+    ...(mode === 'beach' ? [{ x: 28.5, y: 8.6, kind: 'market' as const, scale: 1 }] : []),
     ...placeSailboats(island, lagoon, dock),
   ]
   solid[at(Math.floor(light.x), Math.floor(light.y) - 1)] = true

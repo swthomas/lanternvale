@@ -4,9 +4,11 @@ import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoi
 import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
+import { buildPhonicsWorld } from './phonicsMap'
+import { CVC_WORDS, SOUND_COUNT, soundRound } from './phonics'
 import { heroSource, rewardStandOff } from './heroSheet'
-import { blitIsland, drawPaintedHero, drawRoom, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
-import { buildingDoors, chooseCard, currentRound, doorUnderfoot, startVisit, tickVisit, type HutVisit } from './hutGame'
+import { blitIsland, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
+import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
@@ -69,11 +71,16 @@ export class Overworld {
   shotsLeft = 0
   lastScore = 0
   lastGoal = 3
-  level: 1 | 2 = 1
+  level: 1 | 2 | 3 | 4 = 1
   level1Done = false
+  level2Done = false
+  level3Done = false
+  soundIndex = 0
+  wordIndex = 0
+  wordStep = 0
   listen: ListenState = newListen(pickListenRound(() => Math.random()))
   levelCoins = 0
-  onLevelComplete: ((level: 1 | 2) => void) | null = null
+  onLevelComplete: ((level: 1 | 2 | 3 | 4) => void) | null = null
   onGate: (() => void) | null = null
   demos: string[] = []
 
@@ -111,6 +118,7 @@ export class Overworld {
   private cardBoxes: { x: number; y: number; w: number; h: number }[] = []
   private exitBox: { x: number; y: number; w: number; h: number } | null = null
   private heroVeil = false
+  private blend: { word: string; life: number } | null = null
   private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean; pending: number | null; cell: string } | null = null
   private rewardBlock = 0
   private lumi = { x: 20, y: 22 }
@@ -168,15 +176,16 @@ export class Overworld {
     this.hero = h
   }
 
-  /** Swap the village and the grove. A fresh grove picks ten new letters. */
-  enterLevel(level: 1 | 2, fresh = false): void {
+  /** Swap the village, the grove, or the phonics island. */
+  enterLevel(level: 1 | 2 | 3 | 4, fresh = false): void {
     this.level = level
-    this.theme = level === 2 ? 'grove' : 'village'
+    this.theme = level === 2 || level === 4 ? 'grove' : 'village'
     this.art = null
     this.worldLayer = null
     this.worldStamp = ''
-    this.map = level === 2 ? buildGrove() : buildMap()
-    this.body = newBody(this.map.spawn.x, this.map.spawn.y)
+    this.map = level === 2 ? buildGrove() : level >= 3 ? buildPhonicsWorld() : buildMap()
+    const spawn = level === 4 ? { x: 54, y: 16 } : this.map.spawn
+    this.body = newBody(spawn.x, spawn.y)
     this.path = []
     this.guide = []
     this.guideLetter = ''
@@ -187,6 +196,12 @@ export class Overworld {
     this.cam.x = this.body.x
     this.cam.y = this.body.y
     if (level === 2 && (fresh || this.listen.order.length < 2)) this.listen = newListen(pickListenRound(() => Math.random()))
+    if (level === 3 && fresh) this.soundIndex = 0
+    if (level === 4 && fresh) {
+      this.wordIndex = 0
+      this.wordStep = 0
+    }
+    this.blend = null
     this.syncGate()
   }
 
@@ -200,6 +215,23 @@ export class Overworld {
     return this.level === 2 ? listenTarget(this.listen) : null
   }
 
+  currentSound(): string | null {
+    if (this.level !== 3 || this.soundIndex >= SOUND_COUNT) return null
+    return soundRound()[this.soundIndex] ?? null
+  }
+
+  currentWordLetter(): string | null {
+    if (this.level !== 4 || this.wordIndex >= CVC_WORDS.length) return null
+    return CVC_WORDS[this.wordIndex].letters[this.wordStep] ?? null
+  }
+
+  private shownLetter(): string | null {
+    if (this.level === 2) return listenTarget(this.listen)
+    if (this.level === 3) return this.currentSound()
+    if (this.level === 4) return this.currentWordLetter()
+    return letterOf(this.alpha.found)
+  }
+
   /** Hear again starts the 15 second wait over. */
   heard(): void {
     if (this.level === 2) this.listen.search = 0
@@ -209,6 +241,8 @@ export class Overworld {
     this.levelCoins = 0
     this.misses = 0
     if (this.level === 2) this.enterLevel(2, true)
+    else if (this.level === 3) this.enterLevel(3, true)
+    else if (this.level === 4) this.enterLevel(4, true)
     else {
       this.alpha = newAlpha()
       this.progress.lit.letters = 0
@@ -553,9 +587,10 @@ export class Overworld {
       e.preventDefault()
       this.sfx.unlock()
       if (this.visit) {
-        if (k === 'left' && !e.repeat) this.visit = { ...this.visit, cursor: (this.visit.cursor + 2) % 3 }
-        if (k === 'right' && !e.repeat) this.visit = { ...this.visit, cursor: (this.visit.cursor + 1) % 3 }
-        if ((k === 'up' || k === 'down') && !e.repeat) this.visit = { ...this.visit, cursor: (this.visit.cursor + 1) % 3 }
+        if (k === 'left' && !e.repeat) this.moveCard(-1, 0)
+        if (k === 'right' && !e.repeat) this.moveCard(1, 0)
+        if (k === 'up' && !e.repeat) this.moveCard(0, -1)
+        if (k === 'down' && !e.repeat) this.moveCard(0, 1)
         if (k === 'act' && !e.repeat) this.confirmHut()
         return
       }
@@ -741,9 +776,15 @@ export class Overworld {
     }
     if (this.mode === 'roam') {
       if (this.level === 2) this.stepListen(dt)
+      else if (this.level === 3) this.stepSound(dt)
+      else if (this.level === 4) this.stepWords(dt)
       else {
         this.stepAlphabet(dt)
         this.stepGuide(dt)
+      }
+      if (this.blend) {
+        this.blend.life -= dt
+        if (this.blend.life <= 0) this.blend = null
       }
       this.stepGate()
       if (this.doorCool <= 0 && moved > 0.004) {
@@ -858,6 +899,71 @@ export class Overworld {
     if (Math.floor(this.body.x) === VILLAGE_GATE.x && Math.floor(this.body.y) === VILLAGE_GATE.y) this.onGate?.()
   }
 
+  private stepSound(_dt: number): void {
+    const target = this.currentSound()
+    if (!target) return
+    const cell = this.map.letters.find((item) => item.area === 'desert' && item.letter === target)
+    if (!cell || Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y) > 0.72) return
+    this.soundIndex += 1
+    this.hop = 0.55
+    this.letterPop[target] = 0.45
+    this.levelCoins += 1
+    this.sfx.chime()
+    const finished = this.soundIndex >= SOUND_COUNT
+    if (finished) {
+      this.level3Done = true
+      this.sfx.cheer()
+    }
+    this.onAlphabet?.({
+      kind: finished ? 'done' : 'correct',
+      letter: target,
+      need: target,
+      found: this.soundIndex,
+      finished,
+      reward: false,
+    })
+    if (finished) this.onLevelComplete?.(3)
+  }
+
+  private stepWords(_dt: number): void {
+    if (this.blend) return
+    const word = CVC_WORDS[this.wordIndex]
+    const target = this.currentWordLetter()
+    if (!word || !target) return
+    const cell = this.map.letters.find((item) => item.area === 'forest' && item.letter === target)
+    if (!cell || Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y) > 0.72) return
+    this.hop = 0.55
+    this.letterPop[target] = 0.45
+    this.sfx.chime()
+    this.wordStep += 1
+    if (this.wordStep < 3) {
+      this.onAlphabet?.({
+        kind: 'correct',
+        letter: target,
+        need: word.letters[this.wordStep] ?? target,
+        found: this.wordIndex,
+        finished: false,
+        reward: false,
+      })
+      return
+    }
+    this.blend = { word: word.word, life: 2.4 }
+    this.wordIndex += 1
+    this.wordStep = 0
+    this.levelCoins += 1
+    this.sfx.cheer()
+    const finished = this.wordIndex >= CVC_WORDS.length
+    this.onAlphabet?.({
+      kind: finished ? 'done' : 'correct',
+      letter: word.word,
+      need: word.word,
+      found: this.wordIndex,
+      finished,
+      reward: false,
+    })
+    if (finished) this.onLevelComplete?.(4)
+  }
+
   private stepListen(dt: number): void {
     const ticked = tickListen(this.listen, dt)
     this.listen = ticked.state
@@ -916,7 +1022,10 @@ export class Overworld {
       finished: outcome.finished,
       reward: false,
     })
-    if (outcome.finished) this.onLevelComplete?.(2)
+    if (outcome.finished) {
+      this.level2Done = true
+      this.onLevelComplete?.(2)
+    }
   }
 
   private bumpLetter(cell: { letter: string; x: number; y: number }): void {
@@ -1110,6 +1219,20 @@ export class Overworld {
     return { letter: round?.target ?? '', done: this.visit.done }
   }
 
+  private moveCard(dx: number, dy: number): void {
+    if (!this.visit) return
+    const round = currentRound(this.visit)
+    if (!round) return
+    const columns = round.cards.length > 9 ? 4 : 3
+    const rows = Math.ceil(round.cards.length / columns)
+    const row = Math.floor(this.visit.cursor / columns)
+    const col = this.visit.cursor % columns
+    const nextCol = (col + dx + columns) % columns
+    const nextRow = (row + dy + rows) % rows
+    const next = nextRow * columns + nextCol
+    if (next < round.cards.length) this.visit = { ...this.visit, cursor: next }
+  }
+
   private confirmHut(): void {
     if (!this.visit) return
     if (this.visit.done) {
@@ -1269,7 +1392,9 @@ export class Overworld {
                 ? 'dock'
                 : prop.kind === 'falls'
                   ? 'waterfall_cliff'
-                  : 'gazebo'
+                  : prop.kind === 'market'
+                    ? 'market'
+                    : 'gazebo'
       const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.05 : 0
       const foot = prop.kind === 'dock' ? prop.y - 0.15 : prop.y
       items.push({
@@ -1378,8 +1503,9 @@ export class Overworld {
         },
       })
     }
-    const shown = this.level === 2 ? listenTarget(this.listen) : letterOf(this.alpha.found)
-    for (const cell of lettersToDraw(this.map.letters, shown)) {
+    const shown = this.shownLetter()
+    const pool = this.level === 3 ? this.map.letters.filter((cell) => cell.area === 'desert') : this.level === 4 ? this.map.letters.filter((cell) => cell.area === 'forest') : this.map.letters
+    for (const cell of lettersToDraw(pool, shown)) {
       if (!inView(cell.x, cell.y, 3)) continue
       items.push({
         y: cell.y + 0.6,
@@ -1428,6 +1554,7 @@ export class Overworld {
     g.globalAlpha = 1
 
     this.drawLetterGuide()
+    if (this.blend) this.drawBlend()
     this.drawPrompt()
     this.drawHud()
     this.drawHintArrow()
@@ -1460,7 +1587,7 @@ export class Overworld {
     const poly = this.map.island
     g.save()
     g.fillStyle = 'rgba(255,255,255,0.55)'
-    for (let i = 0; i < poly.length; i += 4) {
+    for (let i = 0; i < poly.length; i += 8) {
       const p = poly[i]
       const dx = p.x - 30
       const dy = p.y - 18
@@ -1511,10 +1638,11 @@ export class Overworld {
         prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : 'gazebo'
       paint(name, prop.x, prop.y)
     }
-    const shown = this.level === 2 ? listenTarget(this.listen) : letterOf(this.alpha.found)
-    for (const cell of this.map.letters) {
-      if (cell.letter !== shown) continue
-      paint(cell.theme === 'shell' ? 'shell_scallop' : 'coconut', cell.x + 0.5, cell.y + 0.82, 0.7)
+    const shown = this.shownLetter()
+    const pool = this.level === 3 ? this.map.letters.filter((cell) => cell.area === 'desert') : this.level === 4 ? this.map.letters.filter((cell) => cell.area === 'forest') : this.map.letters
+    for (const cell of lettersToDraw(pool, shown)) {
+      const token: IslandSpriteName = cell.theme === 'shell' ? 'shell_scallop' : cell.theme === 'rock' ? 'rock_a' : cell.theme === 'stone' ? 'rock_c' : 'coconut'
+      paint(token, cell.x + 0.5, cell.y + 0.82, 0.7)
     }
     return canvas.toDataURL('image/png')
   }
@@ -1614,7 +1742,7 @@ export class Overworld {
     g.beginPath()
     g.arc(cx, footY - tp * 0.32, tp * 0.48, 0, Math.PI * 2)
     g.fill()
-    const token: IslandSpriteName = theme.id === 'shell' ? 'shell_scallop' : 'coconut'
+    const token: IslandSpriteName = theme.id === 'shell' ? 'shell_scallop' : theme.id === 'rock' ? 'rock_a' : theme.id === 'stone' ? 'rock_c' : 'coconut'
     const painted = blitIsland(g, token, cx, footY, tp, scale)
     if (!painted) {
       const picture = theme.id === 'shell' ? (found ? art.shellOpen : art.shell) : found ? art.coconutOpen : art.coconut
@@ -1641,6 +1769,33 @@ export class Overworld {
     }
   }
 
+  private drawBlend(): void {
+    const blend = this.blend
+    if (!blend) return
+    const g = this.g
+    const w = Math.min(this.devW * 0.7, 420)
+    const h = Math.min(this.devH * 0.42, 320)
+    const x = (this.devW - w) / 2
+    const y = (this.devH - h) / 2
+    g.save()
+    g.fillStyle = 'rgba(40, 24, 12, 0.35)'
+    g.fillRect(0, 0, this.devW, this.devH)
+    g.fillStyle = '#fff6e0'
+    g.beginPath()
+    g.roundRect(x, y, w, h, 18)
+    g.fill()
+    g.lineWidth = 5
+    g.strokeStyle = '#6b3d22'
+    g.stroke()
+    drawWordPicture(g, blend.word, this.devW / 2, y + h * 0.38, h * 0.42)
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.round(h * 0.16)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(blend.word, this.devW / 2, y + h * 0.78)
+    g.restore()
+  }
+
   private drawClouds(): void {
     if (this.reduced) return
     const g = this.g
@@ -1659,8 +1814,9 @@ export class Overworld {
 
   private drawLetterGuide(): void {
     if (this.mode !== 'roam') return
-    const letter = this.level === 2 ? listenTarget(this.listen) : letterOf(this.alpha.found)
-    const cell = letter ? this.map.letters.find((item) => item.letter === letter) : undefined
+    const letter = this.shownLetter()
+    const pool = this.level === 3 ? this.map.letters.filter((item) => item.area === 'desert') : this.level === 4 ? this.map.letters.filter((item) => item.area === 'forest') : this.map.letters
+    const cell = letter ? pool.find((item) => item.letter === letter) : undefined
     if (!cell) return
     const g = this.g
     const tp = this.tilePx
@@ -1686,11 +1842,14 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    if (!drawRoom(g, visit.door.kind === 'treehouse' ? 'treehouse' : 'hut', w, h)) {
+    const room = visit.door.kind === 'treehouse' ? 'treehouse' : visit.door.kind === 'market' ? 'market' : 'hut'
+    if (!drawRoom(g, room, w, h)) {
       g.fillStyle = '#e7c49a'
       g.fillRect(0, 0, w, h)
     }
     const round = currentRound(visit)
+    document.body.dataset.need = round?.target ?? ''
+    document.body.dataset.cards = round?.cards.join('') ?? ''
     const bannerW = Math.min(w * 0.72, 520)
     const bannerH = Math.max(72, h * 0.09)
     const bannerX = (w - bannerW) / 2
@@ -1725,14 +1884,15 @@ export class Overworld {
     drawPaintedHero(g, this.hero, 'down', 0, w * 0.16, h * 0.78, Math.min(this.tilePx, 56))
     const exitW = Math.max(120, w * 0.2)
     const exitH = Math.max(64, h * 0.08)
-    this.exitBox = { x: 18, y: h - exitH - 28, w: exitW, h: exitH }
+    const exit = { x: 18, y: h - exitH - 28, w: exitW, h: exitH }
+    this.exitBox = exit
     g.save()
     g.shadowColor = 'rgba(40, 20, 8, 0.3)'
     g.shadowBlur = 8
     g.shadowOffsetY = 3
     g.fillStyle = '#8a5a32'
     g.beginPath()
-    g.roundRect(this.exitBox.x, this.exitBox.y, exitW, exitH, 14)
+    g.roundRect(exit.x, exit.y, exitW, exitH, 14)
     g.fill()
     g.shadowColor = 'transparent'
     g.lineWidth = 3
@@ -1742,19 +1902,26 @@ export class Overworld {
     g.font = `700 ${Math.round(exitH * 0.38)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText('Exit', this.exitBox.x + exitW / 2, this.exitBox.y + exitH / 2)
+    g.fillText('Exit', exit.x + exitW / 2, exit.y + exitH / 2)
     g.restore()
     if (visit.done || !round) {
       this.cardBoxes = []
       return
     }
-    const cardW = Math.max(150, w * 0.2)
-    const cardH = cardW * 1.15
-    const gap = cardW * 0.1
-    const total = cardW * 3 + gap * 2
+    const cssW = this.canvas.clientWidth || w
+    const top = bannerY + bannerH + 18
+    const fit = gridCardSize(w, cssW, round.cards.length, top, exit.y)
+    const { columns, gap } = fit
+    const cardW = fit.w
+    const cardH = fit.h
+    const total = cardW * columns + gap * (columns - 1)
     const left = (w - total) / 2
-    const top = Math.max(bannerY + bannerH + 24, h * 0.28)
-    this.cardBoxes = round.cards.map((_, index) => ({ x: left + index * (cardW + gap), y: top, w: cardW, h: cardH }))
+    this.cardBoxes = round.cards.map((_, index) => ({
+      x: left + (index % columns) * (cardW + gap),
+      y: top + Math.floor(index / columns) * (cardH + gap),
+      w: cardW,
+      h: cardH,
+    }))
     round.cards.forEach((letter, index) => {
       const box = this.cardBoxes[index]
       g.save()
@@ -1785,8 +1952,9 @@ export class Overworld {
 
   private drawHintArrow(): void {
     if (this.mode !== 'roam' || this.visit) return
-    const letter = this.level === 2 ? listenTarget(this.listen) : letterOf(this.alpha.found)
-    const cell = letter ? this.map.letters.find((item) => item.letter === letter) : undefined
+    const letter = this.shownLetter()
+    const pool = this.level === 3 ? this.map.letters.filter((item) => item.area === 'desert') : this.level === 4 ? this.map.letters.filter((item) => item.area === 'forest') : this.map.letters
+    const cell = letter ? pool.find((item) => item.letter === letter) : undefined
     if (!letter || !cell) return
     const sx = this.screenX(cell.x + 0.5)
     const sy = this.screenY(cell.y + 0.45)
@@ -1819,12 +1987,64 @@ export class Overworld {
     g.fill()
     g.stroke()
     g.restore()
-    const inward = 36
-    drawGlyph(g, letter, x - Math.cos(ang) * inward, y - Math.sin(ang) * inward, 16, {
-      fill: '#4a2810',
-      stroke: '#fff6e0',
-      strokeWidth: 3,
-    })
+    if (this.level < 3 && letter) {
+      const inward = 36
+      drawGlyph(g, letter, x - Math.cos(ang) * inward, y - Math.sin(ang) * inward, 16, {
+        fill: '#4a2810',
+        stroke: '#fff6e0',
+        strokeWidth: 3,
+      })
+    }
+  }
+
+  /** Level 3 says listen. Level 4 shows the letters already collected, not the next one. */
+  private drawPhonicsTray(): void {
+    const g = this.g
+    const tp = this.tilePx
+    if (this.level === 3) {
+      const label = 'Listen'
+      g.font = `700 ${Math.round(tp * 0.46)}px "Trebuchet MS", sans-serif`
+      const tw = g.measureText(label).width + tp * 0.7
+      const th = tp * 0.7
+      const tx = this.devW / 2 - tw / 2
+      const ty = tp * 0.2
+      g.fillStyle = '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(tx, ty, tw, th, 12)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#4a2810'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(label, this.devW / 2, ty + th / 2 + 1)
+      return
+    }
+    const word = CVC_WORDS[this.wordIndex]
+    if (!word) return
+    const slot = Math.max(tp * 0.85, 36)
+    const gap = tp * 0.14
+    const total = slot * 3 + gap * 2
+    const x0 = this.devW / 2 - total / 2
+    const y = tp * 0.18
+    g.font = `700 ${Math.round(slot * 0.62)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    for (let i = 0; i < 3; i++) {
+      const x = x0 + i * (slot + gap)
+      g.fillStyle = '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(x, y, slot, slot, 10)
+      g.fill()
+      g.stroke()
+      if (i < this.wordStep) {
+        g.fillStyle = '#4a2810'
+        g.fillText(word.letters[i], x + slot / 2, y + slot / 2 + 1)
+      }
+    }
   }
 
   private drawPrompt(): void {
@@ -1875,6 +2095,7 @@ export class Overworld {
     g.fillText(`★ ${this.progress.stars}`, x + tp * 0.25, y + h / 2 + 1)
     g.fillStyle = '#24312b'
     g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
+    if (this.level === 3 || this.level === 4) this.drawPhonicsTray()
     if (performance.now() < this.toastUntil) {
       g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`
       const tw = g.measureText(this.toastText).width + tp * 0.8

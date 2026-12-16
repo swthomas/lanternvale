@@ -30,11 +30,15 @@ export type WorldSave = {
   shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
-  /** 1 is the village alphabet. 2 is listen-and-find. */
-  level: 1 | 2
+  /** 1 alphabet, 2 listen, 3 sounds, 4 word blending. */
+  level: 1 | 2 | 3 | 4
   level1Done: boolean
+  level2Done: boolean
+  level3Done: boolean
   listenOrder: string[]
   listenIndex: number
+  soundIndex: number
+  wordIndex: number
 }
 
 export type SaveData = {
@@ -66,8 +70,12 @@ export function emptyWorld(): WorldSave {
     demos: [],
     level: 1,
     level1Done: false,
+    level2Done: false,
+    level3Done: false,
     listenOrder: [],
     listenIndex: 0,
+    soundIndex: 0,
+    wordIndex: 0,
   }
 }
 
@@ -158,12 +166,16 @@ function readWorld(value: unknown): WorldSave {
     matchCorrect: clampCount(row.matchCorrect, 999),
     shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
-    level: row.level === 2 ? 2 : 1,
+    level: row.level === 2 || row.level === 3 || row.level === 4 ? row.level : 1,
     level1Done: row.level1Done === true,
+    level2Done: row.level2Done === true,
+    level3Done: row.level3Done === true,
     listenOrder: Array.isArray(row.listenOrder)
       ? row.listenOrder.filter((item): item is string => typeof item === 'string' && item.length === 1).map((item) => item.toUpperCase())
       : [],
     listenIndex: clampCount(row.listenIndex, 10),
+    soundIndex: clampCount(row.soundIndex, 26),
+    wordIndex: clampCount(row.wordIndex, 12),
   }
 }
 

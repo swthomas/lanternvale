@@ -401,10 +401,15 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   dpad.hidden = !showPad
   document.body.classList.toggle('pad', showPad)
   showHud(true)
-  const letter = overworld?.level === 2 ? overworld.currentListen() : overworld?.targetLetter()
-  spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
   mark('')
   paintAlphabet()
+  if (overworld && (overworld.level === 3 || overworld.level === 4)) {
+    if (greet) speakTarget()
+    else spoken(overworld.level === 3 ? (overworld.currentSound() ? 'Listen.' : 'You found every sound.') : overworld.currentWordLetter() ? 'Listen.' : 'You found every word.')
+    return
+  }
+  const letter = overworld?.level === 2 ? overworld.currentListen() : overworld?.targetLetter()
+  spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
   if (!greet) return
   if (overworld?.level === 2 && letter) voices().play([findLetterFile(letter), soundFile(letter)])
   else voices().play(letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello])
@@ -415,6 +420,20 @@ function speakTarget(): void {
   if (hut && !hut.done && hut.letter) {
     spoken(`Find the letter ${hut.letter}.`)
     say([findLetterFile(hut.letter), soundFile(hut.letter)], () => undefined)
+    return
+  }
+  if (overworld?.level === 3) {
+    const letter = overworld.currentSound()
+    if (!letter) return
+    spoken('Listen.')
+    say([soundFile(letter)], () => undefined)
+    return
+  }
+  if (overworld?.level === 4) {
+    const letter = overworld.currentWordLetter()
+    if (!letter) return
+    spoken('Listen.')
+    say([soundFile(letter)], () => undefined)
     return
   }
   if (overworld?.level === 2) {
@@ -444,7 +463,7 @@ function paintAlphabet(): void {
     strip.hidden = true
     return
   }
-  const listening = overworld?.level === 2
+  const listening = (overworld?.level ?? 1) >= 2
   badge.hidden = listening
   strip.hidden = listening
   const purse = document.getElementById('purse')
@@ -464,15 +483,16 @@ function paintAlphabet(): void {
 
 let matchItem: MatchItem | null = null
 
-let completedLevel: 1 | 2 = 1
+let completedLevel: 1 | 2 | 3 | 4 = 1
 
-function showComplete(level: 1 | 2): void {
+function showComplete(level: 1 | 2 | 3 | 4): void {
   completedLevel = level
   const screen = document.getElementById('complete')
   const stats = document.getElementById('complete-stats')
   if (!screen || !overworld) return
-  const letters = level === 1 ? 26 : overworld.listen.order.length
-  if (stats) stats.textContent = `${letters} letters. ${overworld.levelCoins} coins.`
+  const letters = level === 1 ? 26 : level === 3 ? 8 : level === 4 ? 4 : overworld.listen.order.length
+  const unit = level === 4 ? 'words' : level === 3 ? 'sounds' : 'letters'
+  if (stats) stats.textContent = `${letters} ${unit}. ${overworld.levelCoins} coins.`
   const canvas = document.getElementById('cheer') as HTMLCanvasElement | null
   const g = canvas?.getContext('2d')
   if (canvas && g) {
@@ -559,8 +579,12 @@ function syncWorld(): void {
     demos: overworld.demos.slice(),
     level: overworld.level,
     level1Done: overworld.level1Done,
+    level2Done: overworld.level2Done,
+    level3Done: overworld.level3Done,
     listenOrder: overworld.listen.order.slice(),
     listenIndex: overworld.listen.index,
+    soundIndex: overworld.soundIndex,
+    wordIndex: overworld.wordIndex,
   }
   persist()
 }
@@ -866,14 +890,18 @@ function bindChrome(): void {
     const parent = document.getElementById('parent')
     if (parent) parent.hidden = true
   })
-  document.getElementById('level-2')?.addEventListener('click', () => {
-    overworld?.enterLevel(2, save.world.listenOrder.length < 2)
+  const pickLevel = (level: 1 | 2 | 3 | 4) => {
+    if (level === 2) overworld?.enterLevel(2, save.world.listenOrder.length < 2)
+    else overworld?.enterLevel(level, level >= 3)
     syncWorld()
     paintAlphabet()
     const parent = document.getElementById('parent')
     if (parent) parent.hidden = true
     if (document.body.dataset.mode === 'explore') speakTarget()
-  })
+  }
+  document.getElementById('level-2')?.addEventListener('click', () => pickLevel(2))
+  document.getElementById('level-3')?.addEventListener('click', () => pickLevel(3))
+  document.getElementById('level-4')?.addEventListener('click', () => pickLevel(4))
   document.getElementById('complete-next')?.addEventListener('click', () => {
     const screen = document.getElementById('complete')
     if (screen) screen.hidden = true
@@ -881,6 +909,12 @@ function bindChrome(): void {
     if (completedLevel === 1) {
       overworld.level1Done = true
       overworld.enterLevel(2, true)
+    } else if (completedLevel === 2) {
+      overworld.level2Done = true
+      overworld.enterLevel(3, true)
+    } else if (completedLevel === 3) {
+      overworld.level3Done = true
+      overworld.enterLevel(4, true)
     } else overworld.enterLevel(1)
     syncWorld()
     paintAlphabet()
@@ -980,10 +1014,16 @@ async function main(): Promise<void> {
     mustGet('hero-girl').addEventListener('click', () => pick('girl'))
     overworld.applySave(save.world)
     overworld.level1Done = save.world.level1Done
+    overworld.level2Done = save.world.level2Done
+    overworld.level3Done = save.world.level3Done
+    overworld.soundIndex = save.world.soundIndex
+    overworld.wordIndex = save.world.wordIndex
     if (save.world.listenOrder.length >= 2) {
       overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
     }
-    if (levelQuery === '2' || (save.world.level === 2 && levelQuery !== '1')) overworld.enterLevel(2, save.world.listenOrder.length < 2)
+    if (levelQuery === '4' || (save.world.level === 4 && !levelQuery)) overworld.enterLevel(4)
+    else if (levelQuery === '3' || (save.world.level === 3 && !levelQuery)) overworld.enterLevel(3)
+    else if (levelQuery === '2' || (save.world.level === 2 && levelQuery !== '1')) overworld.enterLevel(2, save.world.listenOrder.length < 2)
     else overworld.syncGate()
     overworld.onOpen = (id) => openSpot(id)
     overworld.onHuntChoice = (index) => answerHunt(index)
@@ -997,6 +1037,29 @@ async function main(): Promise<void> {
     overworld.onAlphabet = (event) => {
       paintAlphabet()
       syncWorld()
+      if (overworld?.level === 3) {
+        const next = overworld.currentSound()
+        spoken(event.finished ? 'Level complete!' : 'Yes!')
+        say(next ? [soundFile(next)] : event.finished ? ['say-level-complete.mp3'] : [], () => undefined)
+        return
+      }
+      if (overworld?.level === 4) {
+        if (event.letter.length === 3) {
+          // The three pure phonemes play in order. There is no recording of the blended word.
+          spoken(event.finished ? 'Level complete!' : 'Listen.')
+          say(
+            [soundFile(event.letter[0]), soundFile(event.letter[1]), soundFile(event.letter[2])].concat(
+              event.finished ? ['say-level-complete.mp3'] : [],
+            ),
+            () => undefined,
+          )
+          return
+        }
+        const next = overworld.currentWordLetter()
+        spoken('Yes!')
+        say(next ? [soundFile(next)] : [], () => undefined)
+        return
+      }
       if (overworld?.level === 2) {
         if (event.kind === 'wrong') {
           spoken(`That's ${event.letter}. Find ${event.need}.`)

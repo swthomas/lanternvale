@@ -6,10 +6,43 @@ const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
 export const HUT_ROUNDS = 5
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
-export type DoorKind = 'hut' | 'treehouse'
+export type DoorKind = 'hut' | 'treehouse' | 'market'
 export type BuildingDoor = { id: string; kind: DoorKind; x: number; y: number }
 
-export type HutRound = { target: string; cards: [string, string, string] }
+export type HutRound = { target: string; cards: string[] }
+
+/** iPad mini 4 is 768 CSS px wide. Four columns must still be easy to tap. */
+export function gridCardCssPx(cssWidth: number, columns: number): number {
+  const gap = 10
+  const margin = 16
+  return (cssWidth - margin * 2 - gap * (columns - 1)) / columns
+}
+
+/** Card size in canvas pixels. The whole grid stays above `exitTop`. */
+export function gridCardSize(
+  canvasW: number,
+  cssW: number,
+  count: number,
+  top: number,
+  exitTop: number,
+): { w: number; h: number; gap: number; columns: number; rows: number } {
+  const columns = count > 9 ? 4 : 3
+  const rows = Math.ceil(count / columns)
+  const aspect = count > 3 ? 1.05 : 1.15
+  const gapRatio = 0.08
+  const scale = canvasW / Math.max(1, cssW)
+  let w = Math.min(canvasW * 0.28, Math.max(44, gridCardCssPx(cssW, columns)) * scale)
+  const avail = Math.max(44, exitTop - top - 12)
+  const maxW = avail / (rows * aspect + Math.max(0, rows - 1) * gapRatio)
+  w = Math.min(w, maxW)
+  const gap = Math.max(8, w * gapRatio)
+  return { w, h: w * aspect, gap, columns, rows }
+}
+
+export function gridSize(kind: DoorKind, streak: number): number {
+  if (kind !== 'market') return 3
+  return streak >= 3 ? 12 : 9
+}
 
 export type HutVisit = {
   door: BuildingDoor
@@ -46,6 +79,11 @@ export function buildingDoors(map: OverMap): BuildingDoor[] {
     const spot = standNear(map, tree.x, tree.y + 0.15)
     if (spot) doors.push({ id: 'treehouse', kind: 'treehouse', x: spot.x, y: spot.y })
   }
+  const stall = map.props.find((prop) => prop.kind === 'market')
+  if (stall) {
+    const spot = standNear(map, stall.x, stall.y + 0.2)
+    if (spot) doors.push({ id: 'market', kind: 'market', x: spot.x, y: spot.y })
+  }
   return doors
 }
 
@@ -62,39 +100,39 @@ export function doorUnderfoot(doors: BuildingDoor[], x: number, y: number, radiu
   return best
 }
 
-function distinct(target: string, pool: string[], rng: () => number, streak: number): [string, string, string] {
-  const banned = streak < 3 && CONFUSABLE.has(target) ? CONFUSABLE : new Set<string>()
-  const choices = pool.filter((letter) => letter !== target && !banned.has(letter))
+function distinct(target: string, rng: () => number, streak: number, count: number): string[] {
+  const extra = count - 1
   const picked: string[] = []
-  const guard = choices.slice()
-  while (picked.length < 2 && guard.length) {
+  const guard = LETTERS.split('').filter((letter) => letter !== target)
+  let spins = 0
+  while (picked.length < extra && spins < 400) {
+    spins++
+    if (!guard.length) break
     const index = Math.floor(rng() * guard.length)
     const letter = guard.splice(index, 1)[0]
-    if (streak < 3 && CONFUSABLE.has(letter) && picked.some((other) => CONFUSABLE.has(other))) continue
+    const confusable = CONFUSABLE.has(letter) && (CONFUSABLE.has(target) || picked.some((other) => CONFUSABLE.has(other)))
+    if (streak < 3 && confusable) continue
     picked.push(letter)
   }
-  while (picked.length < 2) {
-    const letter = LETTERS[Math.floor(rng() * LETTERS.length)]
-    if (letter !== target && !picked.includes(letter)) picked.push(letter)
-  }
-  const cards = [target, picked[0], picked[1]]
+  const cards = [target, ...picked]
   for (let i = cards.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1))
     const swap = cards[i]
     cards[i] = cards[j]
     cards[j] = swap
   }
-  return cards as [string, string, string]
+  return cards
 }
 
-export function makeHutRound(rng: () => number, streak: number): HutRound {
+export function makeHutRound(rng: () => number, streak: number, count = 3): HutRound {
   const target = LETTERS[Math.floor(rng() * LETTERS.length)]
-  return { target, cards: distinct(target, LETTERS.split(''), rng, streak) }
+  return { target, cards: distinct(target, rng, streak, count) }
 }
 
 export function startVisit(door: BuildingDoor, rng: () => number = Math.random): HutVisit {
   const rounds: HutRound[] = []
-  for (let i = 0; i < HUT_ROUNDS; i++) rounds.push(makeHutRound(rng, 0))
+  const count = gridSize(door.kind, 0)
+  for (let i = 0; i < HUT_ROUNDS; i++) rounds.push(makeHutRound(rng, 0, count))
   return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false }
 }
 
@@ -107,13 +145,13 @@ export function currentRound(visit: HutVisit): HutRound | null {
 export function chooseCard(visit: HutVisit, card: number, rng: () => number = Math.random): HutVisit {
   if (visit.done || visit.wait > 0) return visit
   const round = currentRound(visit)
-  if (!round || card < 0 || card > 2 || card === visit.faded) return visit
+  if (!round || card < 0 || card >= round.cards.length || card === visit.faded) return visit
   if (round.cards[card] === round.target) {
     const index = visit.index + 1
     const done = index >= HUT_ROUNDS
     const streak = visit.streak + 1
     const rounds = visit.rounds.slice()
-    if (!done) rounds[index] = makeHutRound(rng, streak)
+    if (!done) rounds[index] = makeHutRound(rng, streak, gridSize(visit.door.kind, streak))
     return {
       ...visit,
       rounds,
