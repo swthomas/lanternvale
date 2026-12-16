@@ -113,6 +113,17 @@ export const rockTheme = defineTheme({
   collect: 'crack',
 })
 
+export const stumpTheme = defineTheme({
+  id: 'stump',
+  letter: 0.62,
+  hit: MIN_HIT,
+  ink: DARK_INK,
+  stroke: LIGHT_INK,
+  contrast: 'dark-on-light',
+  motion: 'bob',
+  collect: 'crack',
+})
+
 export const stoneTheme = defineTheme({
   id: 'stone',
   letter: 0.62,

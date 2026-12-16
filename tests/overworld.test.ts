@@ -7,7 +7,7 @@ import { sailboatInSea } from '../src/overworld/island.ts'
 import { buildGrove, buildMap, distanceToPolygon, insidePond, isSolidCell, MAP_H, MAP_W, pointInPolygon, pondOutline, roadLine, shoreScale } from '../src/overworld/map.ts'
 import { holderTiles } from '../src/overworld/islandArt.ts'
 import { buildingDoors, chooseCard, doorUnderfoot, gridCardCssPx, gridCardSize, gridSize, HUT_ROUNDS, makeHutRound, startVisit, tickVisit } from '../src/overworld/hutGame.ts'
-import { buildPhonicsWorld } from '../src/overworld/phonicsMap.ts'
+import { buildPhonicsWorld, PHONICS_FOREST_SPAWN } from '../src/overworld/phonicsMap.ts'
 import { CVC_WORDS, levelOpen, PHONEME_ORDER, SOUND_COUNT, soundRound } from '../src/overworld/phonics.ts'
 import { IPAD_CSS_PER_TILE, isDarkInk, isLightInk, lettersToDraw, listThemes, MIN_HIT, MIN_LETTER } from '../src/overworld/letterThemes.ts'
 import { emptySave, loadSave } from '../src/mastery.ts'
@@ -580,10 +580,31 @@ test('phonics levels unlock in order and use satpin sounds then cvc words', () =
     assert.equal(pointInPolygon(world.island, cell.x + 0.5, cell.y + 0.5), true, cell.letter)
     assert.equal(canStand(world, cell.x + 0.5, cell.y + 0.5), true, cell.letter)
   }
+  assert.equal(world.letters.filter((cell) => cell.area === 'desert').length, 8)
+  assert.equal(world.letters.filter((cell) => cell.area === 'forest').length, 7)
+  assert.equal(canStand(world, world.spawn.x, world.spawn.y), true)
+  assert.equal(canStand(world, PHONICS_FOREST_SPAWN.x, PHONICS_FOREST_SPAWN.y), true)
+  assert.ok(world.trees.length >= 24, `trees ${world.trees.length}`)
+  assert.ok(world.bushes.length >= 10, `bushes ${world.bushes.length}`)
+  assert.ok(world.ponds.length >= 3)
+  assert.ok(world.houses.length >= 1)
+  assert.ok(world.props.some((prop) => prop.kind === 'treehouse'))
+  const seen = new Set<string>([world.graph.nodes[0].id])
+  const queue = [world.graph.nodes[0].id]
+  while (queue.length) {
+    const id = queue.shift() as string
+    for (const edge of world.graph.edges) {
+      const next = edge.a === id ? edge.b : edge.b === id ? edge.a : ''
+      if (!next || seen.has(next)) continue
+      seen.add(next)
+      queue.push(next)
+    }
+  }
+  assert.equal(seen.size, world.graph.nodes.length)
 })
 
 test('path curves do not kink into notches', () => {
-  for (const built of [map, buildGrove()]) {
+  for (const built of [map, buildGrove(), buildPhonicsWorld()]) {
     for (const road of built.roads) {
       const line = roadLine(road)
       for (let i = 1; i < line.length - 1; i++) {

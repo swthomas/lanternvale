@@ -1,37 +1,169 @@
-import type { LetterSpot, OverMap, Pond } from './map.ts'
-import { insidePond } from './map.ts'
+import {
+  distanceToPolygon,
+  hash,
+  insidePond,
+  pointInPolygon,
+  pondOutline,
+  roadLine,
+  type LetterSpot,
+  type OverMap,
+  type PathEdge,
+  type PathNode,
+  type Pond,
+  type Prop,
+  type Road,
+} from './map.ts'
 import { soundRound } from './phonics.ts'
 
 const W = 78
 const H = 36
+const CX = 38
+const CY = 17
 
-function inPoly(poly: { x: number; y: number }[], x: number, y: number): boolean {
-  let inside = false
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const yi = poly[i].y
-    const yj = poly[j].y
-    if ((yi > y) === (yj > y)) continue
-    const xi = poly[i].x
-    const xj = poly[j].x
-    if (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
-  }
-  return inside
+/** Level 4 starts on the forest road, on the east side of the bridge. */
+export const PHONICS_FOREST_SPAWN = { x: 49.2, y: 14.6 }
+
+const NODES: PathNode[] = [
+  { id: 'camp', x: 15, y: 20 },
+  { id: 'dune', x: 18, y: 12.5 },
+  { id: 'oasis', x: 25, y: 22.5 },
+  { id: 'ruins', x: 29, y: 13.5 },
+  { id: 'near', x: 35.4, y: 18.4 },
+  { id: 'far', x: 44.8, y: 16.6 },
+  { id: 'cabin', x: 51.5, y: 11.8 },
+  { id: 'glade', x: 55.5, y: 21.5 },
+  { id: 'east', x: 65.5, y: 15.2 },
+]
+
+const EDGES: PathEdge[] = [
+  { a: 'camp', b: 'dune', bridge: false },
+  { a: 'camp', b: 'oasis', bridge: false },
+  { a: 'dune', b: 'ruins', bridge: false },
+  { a: 'oasis', b: 'near', bridge: false },
+  { a: 'ruins', b: 'near', bridge: false },
+  { a: 'near', b: 'far', bridge: true },
+  { a: 'far', b: 'cabin', bridge: false },
+  { a: 'far', b: 'glade', bridge: false },
+  { a: 'cabin', b: 'east', bridge: false },
+  { a: 'glade', b: 'east', bridge: false },
+]
+
+function angDist(a: number, b: number): number {
+  let d = Math.abs(a - b)
+  if (d > Math.PI) d = Math.PI * 2 - d
+  return d
+}
+
+function bump(angle: number, center: number, width: number): number {
+  const d = angDist(angle, center)
+  if (d > width * 3) return 0
+  return Math.exp(-(d * d) / (width * width))
+}
+
+/** Same kind of coast as the village island: an ellipse with bays and points. */
+function coastPoint(angle: number): { x: number; y: number } {
+  let scale = 1
+  scale += Math.sin(angle * 2 + 0.4) * 0.03
+  scale += Math.sin(angle * 3 + 1.1) * 0.022
+  scale -= bump(angle, 2.15, 0.22) * 0.14
+  scale += bump(angle, 2.75, 0.28) * 0.11
+  scale -= bump(angle, -2.55, 0.2) * 0.13
+  scale += bump(angle, -1.15, 0.32) * 0.1
+  scale -= bump(angle, 0.55, 0.2) * 0.1
+  scale += bump(angle, -0.25, 0.26) * 0.08
+  const rx = 28.2 * scale
+  const ry = 10.7 * scale
+  let x = CX + Math.cos(angle) * rx
+  let y = CY + Math.sin(angle) * ry
+  const north = bump(angle, -1.35, 0.48)
+  y -= north * 3.4
+  x += north * Math.sin(angle * 2) * 1.1
+  const south = bump(angle, 1.55, 0.4)
+  y += south * 3.6
+  x += south * 1.4
+  return { x, y }
 }
 
 function outline(): { x: number; y: number }[] {
   const pts: { x: number; y: number }[] = []
-  for (let i = 0; i < 72; i++) {
-    const angle = (i / 72) * Math.PI * 2
-    pts.push({ x: 38 + Math.cos(angle) * 32, y: 16 + Math.sin(angle) * 10 })
-  }
+  for (let i = 0; i < 84; i++) pts.push(coastPoint((i / 84) * Math.PI * 2))
   return pts
 }
 
-/** Desert on the west, forest on the east, joined by a bridge over a pond. */
+function nodeById(id: string): PathNode {
+  const found = NODES.find((node) => node.id === id)
+  if (!found) throw new Error(id)
+  return found
+}
+
+function bend(a: PathNode, b: PathNode, salt: number, amount: number): { x: number; y: number }[] {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len = Math.hypot(dx, dy) || 1
+  const nx = -dy / len
+  const ny = dx / len
+  const bow = Math.min(0.38, len * 0.16) * (salt % 2 === 0 ? 1 : -1) * (amount > 0.3 ? 1 : 0.45)
+  return [
+    { x: a.x, y: a.y },
+    { x: a.x + dx * 0.34 + nx * bow, y: a.y + dy * 0.34 + ny * bow },
+    { x: a.x + dx * 0.67 - nx * bow * 0.65, y: a.y + dy * 0.67 - ny * bow * 0.65 },
+    { x: b.x, y: b.y },
+  ]
+}
+
+function distSeg(ax: number, ay: number, bx: number, by: number, x: number, y: number): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const l2 = dx * dx + dy * dy || 1
+  let t = ((x - ax) * dx + (y - ay) * dy) / l2
+  if (t < 0) t = 0
+  else if (t > 1) t = 1
+  return Math.hypot(x - (ax + dx * t), y - (ay + dy * t))
+}
+
+/** Desert on the west and forest on the east, one organic island. */
 export function buildPhonicsWorld(): OverMap {
   const island = outline()
-  const pond: Pond = { cx: 38, cy: 16, rx: 3.1, ry: 2.4, salt: 0.4 }
-  const bridge = { x1: 33.2, y1: 16, x2: 42.8, y2: 16, half: 0.55 }
+  const near = nodeById('near')
+  const far = nodeById('far')
+  const bridge = { x1: near.x, y1: near.y, x2: far.x, y2: far.y, half: 0.5 }
+  const midX = (near.x + far.x) / 2
+  const midY = (near.y + far.y) / 2
+  const ponds: Pond[] = [
+    { cx: midX, cy: midY, rx: 3.05, ry: 2.35, salt: 0.7 },
+    { cx: 23.2, cy: 17.4, rx: 1.45, ry: 0.95, salt: 1.1 },
+    { cx: 57.2, cy: 23.5, rx: 2.1, ry: 0.85, salt: 1.6 },
+  ]
+  const roads: Road[] = EDGES.map((edge, index) => {
+    const a = nodeById(edge.a)
+    const b = nodeById(edge.b)
+    return {
+      points: bend(a, b, index + 1, edge.bridge ? 0.18 : 0.55),
+      half: 0.5,
+      kind: 'path',
+      salt: 0.35 + index * 0.17,
+      bridge: edge.bridge,
+    }
+  })
+  const nearRoad = (x: number, y: number, gap: number) => {
+    for (const road of roads) {
+      const line = roadLine(road)
+      for (let i = 0; i < line.length - 1; i++) {
+        if (distSeg(line[i].x, line[i].y, line[i + 1].x, line[i + 1].y, x, y) < gap) return true
+      }
+    }
+    return distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y) < gap
+  }
+  const wet = (x: number, y: number, pad: number) => {
+    for (const pond of ponds) {
+      const poly = pondOutline(pond)
+      if (pointInPolygon(poly, x, y) || distanceToPolygon(poly, x, y) < pad) return true
+    }
+    return false
+  }
+  const dryLand = (x: number, y: number, shore = 1.35) =>
+    x >= 3 && y >= 3 && x < W - 3 && y < H - 3 && pointInPolygon(island, x, y) && distanceToPolygon(island, x, y) > shore && !wet(x, y, 1.15)
+
   const at = (x: number, y: number) => y * W + x
   const solid = new Array<boolean>(W * H).fill(false)
   const fluid = new Array<boolean>(W * H).fill(false)
@@ -40,11 +172,11 @@ export function buildPhonicsWorld(): OverMap {
     for (let x = 0; x < W; x++) {
       const cx = x + 0.5
       const cy = y + 0.5
-      const sea = !inPoly(island, cx, cy)
-      const wet = insidePond(pond, cx, cy)
-      if (sea || wet || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) {
+      const sea = !pointInPolygon(island, cx, cy)
+      const pond = ponds.some((item) => insidePond(item, cx, cy))
+      if (sea || pond || x < 2 || y < 2 || x >= W - 2 || y >= H - 2) {
         solid[at(x, y)] = true
-        if (sea || wet) {
+        if (sea || pond) {
           fluid[at(x, y)] = true
           water.push({ x, y })
         }
@@ -55,13 +187,13 @@ export function buildPhonicsWorld(): OverMap {
     const dx = x2 - x1
     const dy = y2 - y1
     const len = Math.hypot(dx, dy) || 1
-    for (let t = 0; t <= 1; t += 0.5 / len) {
+    for (let t = 0; t <= 1; t += 0.45 / len) {
       const x = x1 + dx * t
       const y = y1 + dy * t
       for (let cy = Math.floor(y - 1); cy <= Math.ceil(y + 1); cy++) {
         for (let cx = Math.floor(x - 1); cx <= Math.ceil(x + 1); cx++) {
           if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue
-          if (Math.hypot(cx + 0.5 - x, cy + 0.5 - y) > 0.9) continue
+          if (Math.hypot(cx + 0.5 - x, cy + 0.5 - y) > 0.85) continue
           solid[at(cx, cy)] = false
           fluid[at(cx, cy)] = false
         }
@@ -69,80 +201,202 @@ export function buildPhonicsWorld(): OverMap {
     }
   }
   carve(bridge.x1, bridge.y1, bridge.x2, bridge.y2)
+
+  const letters: LetterSpot[] = []
+  const take = (letter: string, area: 'desert' | 'forest', x: number, y: number) => {
+    for (let ring = 0; ring <= 8; ring += 0.5) {
+      const steps = ring === 0 ? 1 : 10
+      for (let i = 0; i < steps; i++) {
+        const ang = (i / steps) * Math.PI * 2
+        const px = Math.round(x + Math.cos(ang) * ring)
+        const py = Math.round(y + Math.sin(ang) * ring * 0.85)
+        if (area === 'desert' ? px > 34 : px < 46) continue
+        if (!dryLand(px + 0.5, py + 0.5, 1.5)) continue
+        if (nearRoad(px + 0.5, py + 0.5, 1.55)) continue
+        if (letters.some((cell) => Math.hypot(cell.x - px, cell.y - py) < 3.6)) continue
+        letters.push({ letter, x: px, y: py, theme: area === 'desert' ? 'rock' : 'stump', area })
+        return
+      }
+    }
+  }
   const sounds = soundRound()
-  const desert: LetterSpot[] = sounds.map((letter, index) => ({
-    letter,
-    x: 12 + (index % 4) * 4,
-    y: index < 4 ? 11 : 21,
-    theme: 'rock',
-    area: 'desert',
-  }))
-  const forestLetters = ['S', 'A', 'T', 'P', 'I', 'N', 'M']
-  const forest: LetterSpot[] = forestLetters.map((letter, index) => ({
-    letter,
-    x: 48 + (index % 4) * 4,
-    y: index < 4 ? 11 : 21,
-    theme: 'stone',
-    area: 'forest',
-  }))
-  for (const cell of [...desert, ...forest]) solid[at(cell.x, cell.y)] = false
+  const desertWish: [string, number, number][] = [
+    [sounds[0], 13, 16],
+    [sounds[1], 17, 11],
+    [sounds[2], 22, 15],
+    [sounds[3], 12, 23],
+    [sounds[4], 28, 20],
+    [sounds[5], 24, 11],
+    [sounds[6], 16, 25],
+    [sounds[7], 31, 16],
+  ]
+  for (const [letter, x, y] of desertWish) take(letter, 'desert', x, y)
+  const forestWish: [string, number, number][] = [
+    ['M', 52, 16],
+    ['A', 48, 13],
+    ['P', 58, 18],
+    ['T', 63, 13],
+    ['I', 50, 20],
+    ['N', 60, 12],
+    ['S', 54, 10],
+  ]
+  for (const [letter, x, y] of forestWish) take(letter, 'forest', x, y)
+
+  const houses: OverMap['houses'] = []
+  const cabin = { x: 51, y: 7, roof: 'blue' as const, spot: null }
+  const cabinLand = [0, 1, 2].every((dy) => [0, 1, 2].every((dx) => dryLand(cabin.x + dx + 0.5, cabin.y + dy + 0.5, 0.8)))
+  if (cabinLand && !nearRoad(cabin.x + 1.5, cabin.y + 1.5, 1.6)) houses.push(cabin)
+  for (const house of houses) {
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) solid[at(house.x + dx, house.y + dy)] = true
+  }
+
+  const tooClose = (x: number, y: number, gap: number) =>
+    letters.some((cell) => Math.hypot(cell.x + 0.5 - x, cell.y + 0.5 - y) < gap) ||
+    houses.some((house) => Math.hypot(house.x + 1.5 - x, house.y + 1.5 - y) < gap + 1.2)
+
   const trees: OverMap['trees'] = []
+  const pushTree = (x: number, y: number, kind: OverMap['trees'][number]['kind'], scale: number, gap: number) => {
+    if (!dryLand(x + 0.5, y + 0.5, 1.6) || nearRoad(x + 0.5, y + 0.5, 1.45) || tooClose(x + 0.5, y + 0.5, gap)) return false
+    if (trees.some((tree) => Math.hypot(tree.x - x, tree.y - y) < 2.15)) return false
+    trees.push({ x, y, kind, scale })
+    solid[at(x, y)] = true
+    return true
+  }
+  for (let y = 3; y < H - 3; y++) {
+    for (let x = 3; x < W - 3; x++) {
+      if (x < 40) continue
+      if (hash(x, y, 4) > 0.2) continue
+      const kind = hash(x, y, 6) < 0.55 ? 'leaf' : 'palm'
+      pushTree(x, y, kind, 0.85 + hash(x, y, 2) * 0.35, kind === 'palm' ? 2.35 : 2.15)
+    }
+  }
+  for (let y = 4; y < H - 4 && trees.filter((tree) => tree.kind === 'leaf').length < 34; y++) {
+    for (let x = 46; x < W - 4 && trees.filter((tree) => tree.kind === 'leaf').length < 34; x++) {
+      if (hash(x, y, 8) > 0.72) continue
+      pushTree(x, y, 'leaf', 0.9 + hash(x, y, 3) * 0.25, 2.15)
+    }
+  }
   for (let i = 0; i < 16; i++) {
-    const x = 46 + (i % 8) * 3
-    const y = i < 8 ? 8 : 24
-    if (!inPoly(island, x + 0.5, y + 0.5)) continue
-    if (forest.some((cell) => Math.hypot(cell.x - x, cell.y - y) < 2.2)) continue
-    trees.push({ x, y, kind: 'leaf', scale: 1 })
+    const ang = hash(i, 2, 5) * Math.PI * 2
+    const x = Math.round(23.2 + Math.cos(ang) * (2.3 + hash(i, 4, 5)))
+    const y = Math.round(17.4 + Math.sin(ang) * (1.7 + hash(i, 6, 5)))
+    pushTree(x, y, 'palm', 0.95, 2.4)
   }
-  for (let i = 0; i < 6; i++) {
-    const x = 10 + i * 4
-    const y = i % 2 === 0 ? 8 : 24
-    if (!inPoly(island, x + 0.5, y + 0.5)) continue
-    trees.push({ x, y, kind: 'palm', scale: 0.9 })
+  for (let y = 4; y < H - 4 && trees.filter((tree) => tree.kind === 'cactus').length < 12; y++) {
+    for (let x = 4; x < 36 && trees.filter((tree) => tree.kind === 'cactus').length < 12; x++) {
+      if (hash(x, y, 12) > 0.09) continue
+      pushTree(x, y, 'cactus', 0.9 + hash(x, y, 7) * 0.25, 2.3)
+    }
   }
+
+  const bushes: OverMap['bushes'] = []
+  const pushBush = (x: number, y: number, kind?: 'shrub') => {
+    if (bushes.length >= (kind === 'shrub' ? 28 : 18) && kind !== 'shrub') return
+    if (kind === 'shrub' && bushes.filter((bush) => bush.kind === 'shrub').length >= 12) return
+    if (!dryLand(x + 0.5, y + 0.5, 1.4) || nearRoad(x + 0.5, y + 0.5, 1.3)) return
+    if (tooClose(x + 0.5, y + 0.5, 1.9)) return
+    if (bushes.some((bush) => Math.hypot(bush.x - x, bush.y - y) < 1.8)) return
+    if (trees.some((tree) => Math.hypot(tree.x - x, tree.y - y) < 1.7)) return
+    bushes.push(kind ? { x, y, kind } : { x, y })
+    solid[at(x, y)] = true
+  }
+  for (let y = 4; y < H - 4; y++) {
+    for (let x = 44; x < W - 4; x++) {
+      if (hash(x, y, 11) > 0.14) continue
+      pushBush(x, y)
+    }
+  }
+  for (let y = 4; y < H - 4; y++) {
+    for (let x = 6; x < 36; x++) {
+      if (hash(x, y, 13) > 0.08) continue
+      pushBush(x, y, 'shrub')
+    }
+  }
+
+  const decor: OverMap['decor'] = []
+  const pushDecor = (x: number, y: number, tile: number, gap: number) => {
+    if (!dryLand(x + 0.5, y + 0.5, 1.2) || nearRoad(x + 0.5, y + 0.5, 1.15)) return
+    if (tooClose(x + 0.5, y + 0.5, gap)) return
+    if (decor.some((item) => Math.hypot(item.x - x, item.y - y) < 1.5)) return
+    decor.push({ x, y, tile })
+  }
+  for (let y = 4; y < H - 4; y++) {
+    for (let x = 6; x < 36; x++) {
+      if (hash(x, y, 15) > 0.07) continue
+      pushDecor(x, y, 29 + (Math.floor(hash(x, y, 16) * 3) % 3), 1.7)
+    }
+  }
+  for (let y = 4; y < H - 4; y++) {
+    for (let x = 46; x < W - 4; x++) {
+      if (hash(x, y, 17) > 0.06) continue
+      pushDecor(x, y, 2, 1.6)
+    }
+  }
+
+  const props = (
+    [
+      { x: 27.2, y: 16.4, kind: 'gazebo', scale: 0.92 },
+      { x: 47.4, y: 9.1, kind: 'treehouse', scale: 1 },
+    ] as Prop[]
+  ).filter((prop) => dryLand(prop.x, prop.y, 1.1) && !nearRoad(prop.x, prop.y, 1.5) && !tooClose(prop.x, prop.y, 2.2))
+  const falls = { x: 55, y: 23.6, kind: 'falls' as const, scale: 0.9 }
+  if (pointInPolygon(island, falls.x, falls.y) && !nearRoad(falls.x, falls.y, 1.4) && !tooClose(falls.x, falls.y, 2)) props.push(falls)
+
+  const spawn = { x: 15.4, y: 20.3 }
+  const keepOpen = [spawn, PHONICS_FOREST_SPAWN]
+  for (const spot of keepOpen) {
+    solid[at(Math.floor(spot.x), Math.floor(spot.y))] = false
+    fluid[at(Math.floor(spot.x), Math.floor(spot.y))] = false
+  }
+  for (const cell of letters) {
+    solid[at(cell.x, cell.y)] = false
+    fluid[at(cell.x, cell.y)] = false
+  }
+  for (let i = water.length - 1; i >= 0; i--) {
+    if (!fluid[at(water[i].x, water[i].y)]) water.splice(i, 1)
+  }
+  const glints: OverMap['glints'] = []
+  for (let i = 0; i < island.length; i += 4) {
+    const p = island[i]
+    const n = island[(i + 1) % island.length]
+    const dx = n.x - p.x
+    const dy = n.y - p.y
+    const len = Math.hypot(dx, dy) || 1
+    glints.push({ x: p.x + (-dy / len) * 0.45, y: p.y + (dx / len) * 0.45, phase: i * 0.3 })
+  }
+
   return {
     w: W,
     h: H,
     ground: new Array<number>(W * H).fill(0),
     solid,
     trees,
-    bushes: [],
-    houses: [],
+    bushes,
+    houses,
     spots: [],
     coins: [],
-    letters: [...desert, ...forest],
-    spawn: { x: 14, y: 16 },
-    decor: [],
+    letters,
+    spawn,
+    decor,
     water,
     signs: [],
-    roads: [
-      { points: [{ x: 12, y: 16 }, { x: 22, y: 16 }, { x: 33.2, y: 16 }], half: 0.5, kind: 'path', salt: 0.2 },
-      { points: [{ x: 33.2, y: 16 }, { x: 38, y: 16 }, { x: 42.8, y: 16 }], half: 0.55, kind: 'path', salt: 0.4, bridge: true },
-      { points: [{ x: 42.8, y: 16 }, { x: 54, y: 16 }, { x: 64, y: 16 }], half: 0.5, kind: 'path', salt: 0.6 },
+    roads,
+    ponds,
+    clearings: [
+      { cx: 14.5, cy: 16.5, rx: 3.1, ry: 1.15, salt: 0.3 },
+      { cx: 23.5, cy: 14.2, rx: 2.6, ry: 0.95, salt: 0.8 },
+      { cx: 11.5, cy: 21.5, rx: 2.2, ry: 0.85, salt: -0.4 },
+      { cx: 28.5, cy: 18.5, rx: 1.8, ry: 0.7, salt: 1.2 },
     ],
-    ponds: [pond],
-    clearings: [],
     fluid,
-    glints: [],
+    glints,
     island,
-    graph: {
-      nodes: [
-        { id: 'desert', x: 12, y: 16 },
-        { id: 'near', x: 33.2, y: 16 },
-        { id: 'far', x: 42.8, y: 16 },
-        { id: 'forest', x: 64, y: 16 },
-      ],
-      edges: [
-        { a: 'desert', b: 'near', bridge: false },
-        { a: 'near', b: 'far', bridge: true },
-        { a: 'far', b: 'forest', bridge: false },
-      ],
-    },
+    graph: { nodes: NODES.map((node) => ({ ...node })), edges: EDGES.map((edge) => ({ ...edge })) },
     bridges: [bridge],
-    props: [],
+    props,
     biomes: [
-      { name: 'desert', minX: 4, maxX: 34, tint: 'rgba(214, 170, 96, 0.38)' },
-      { name: 'forest', minX: 42, maxX: 72, tint: 'rgba(64, 130, 72, 0.28)' },
+      { name: 'desert', minX: 6, maxX: 39, tint: 'rgba(214, 170, 96, 0.0)' },
+      { name: 'forest', minX: 42, maxX: 72, tint: 'rgba(64, 130, 72, 0.0)' },
     ],
   }
 }

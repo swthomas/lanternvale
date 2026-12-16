@@ -75,8 +75,8 @@ export type OverMap = {
   h: number
   ground: number[] // Kenney Tiny Town tile index per cell
   solid: boolean[] // true = blocks walking
-  trees: { x: number; y: number; kind: 'pine' | 'autumn' | 'palm' | 'leaf'; scale: number }[]
-  bushes: { x: number; y: number }[]
+  trees: { x: number; y: number; kind: 'pine' | 'autumn' | 'palm' | 'leaf' | 'cactus'; scale: number }[]
+  bushes: { x: number; y: number; kind?: 'shrub' }[]
   houses: House[]
   spots: Spot[]
   coins: Coin[]

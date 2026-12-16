@@ -27,6 +27,9 @@ export type IslandSpriteName =
   | 'flowers'
   | 'coconut'
   | 'market'
+  | 'cactus'
+  | 'shrub'
+  | 'stump'
 
 type Spec = {
   /** Draw height in tiles, unless `wide` is set (then this is the width). */
@@ -60,6 +63,9 @@ const SPECS: Record<IslandSpriteName, Spec> = {
   flowers: { tiles: 1.05, anchor: [2, 32] },
   coconut: { tiles: 1.0, wide: true, anchor: [4, 48] },
   market: { tiles: 2.6, anchor: [0, 8] },
+  cactus: { tiles: 2.15, anchor: [0, 6] },
+  shrub: { tiles: 1.15, anchor: [0, 8] },
+  stump: { tiles: 1.05, wide: true, anchor: [0, 10] },
 }
 
 const NAMES = Object.keys(SPECS) as IslandSpriteName[]

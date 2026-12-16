@@ -17,6 +17,7 @@ export function paintTexturedIsland(
   const planks = islandTexture('tex_planks')
   if (!grass || !sand || !shallow || !deep || !planks) return false
 
+  const phonics = (map.biomes?.length ?? 0) > 0
   const X = (x: number) => (x + pad) * tp
   const Y = (y: number) => (y + pad) * tp
   const pattern = (image: HTMLImageElement, tiles: number) => {
@@ -30,13 +31,12 @@ export function paintTexturedIsland(
     tg.drawImage(image, 0, 0, size, size)
     return g.createPattern(tile, 'repeat') ?? '#7cbe68'
   }
-  const deepPat = pattern(deep, 6)
-  const shallowPat = pattern(shallow, 5)
+  const deepPat = pattern(deep, phonics ? 14 : 6)
+  const shallowPat = pattern(shallow, phonics ? 12 : 5)
   const sandPat = pattern(sand, 5)
   const grassPat = pattern(grass, 4.5)
   const plankPat = pattern(planks, 1.35)
 
-  const phonics = (map.biomes?.length ?? 0) > 0
   const originX = phonics ? map.island.reduce((sum, p) => sum + p.x, 0) / Math.max(1, map.island.length) : ISLAND_CX
   const originY = phonics ? map.island.reduce((sum, p) => sum + p.y, 0) / Math.max(1, map.island.length) : ISLAND_CY
   const scalePoly = (poly: { x: number; y: number }[], scale: number) =>
@@ -63,6 +63,10 @@ export function paintTexturedIsland(
   sea.addColorStop(1, 'rgba(6, 48, 110, 0.45)')
   g.fillStyle = sea
   g.fillRect(0, 0, g.canvas.width, g.canvas.height)
+  if (phonics) {
+    g.fillStyle = 'rgba(12, 98, 164, 0.82)'
+    g.fillRect(0, 0, g.canvas.width, g.canvas.height)
+  }
   const coast = smoothRing(map.island, 3)
   const band = document.createElement('canvas')
   band.width = g.canvas.width
@@ -70,14 +74,16 @@ export function paintTexturedIsland(
   const bg = band.getContext('2d')
   if (bg) {
     bg.imageSmoothingEnabled = true
-    const rings = 28
+    const rings = phonics ? 7 : 28
     for (let i = rings; i >= 1; i--) {
       const t = i / rings
       const fade = (1 - t) * (1 - t)
-      bg.globalAlpha = 0.05 + fade * 0.9
-      bg.fillStyle = i % 2 === 0 ? shallowPat : 'rgba(110, 214, 226, 0.9)'
+      bg.globalAlpha = phonics ? 0.16 + fade * 0.55 : 0.05 + fade * 0.9
+      bg.fillStyle = !phonics && i % 2 === 0 ? shallowPat : phonics ? shallowPat : 'rgba(110, 214, 226, 0.9)'
       bg.beginPath()
-      offsetRing(coast, 0.15 + t * 3.4).forEach((p, index) => (index === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
+      offsetRing(coast, (phonics ? 0.3 : 0.15) + t * (phonics ? 2.4 : 3.4), originX, originY).forEach((p, index) =>
+        index === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y)),
+      )
       bg.closePath()
       bg.fill()
     }
@@ -92,6 +98,7 @@ export function paintTexturedIsland(
   fill(scalePoly(map.island, 1.05), sandPat)
   fill(map.island, sandPat)
   for (const bar of map.clearings) {
+    if (phonics) continue
     g.save()
     g.translate(X(bar.cx), Y(bar.cy))
     g.rotate(bar.salt)
@@ -101,25 +108,80 @@ export function paintTexturedIsland(
     g.fill()
     g.restore()
   }
-  g.save()
-  g.lineJoin = 'round'
-  g.lineCap = 'round'
-  for (let band = 4; band >= 1; band--) {
-    g.strokeStyle = `rgba(196, 164, 112, ${0.08 + band * 0.05})`
-    g.lineWidth = tp * (0.18 + band * 0.14)
-    trace(map.island)
-    g.stroke()
+  if (!phonics) {
+    g.save()
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    for (let band = 4; band >= 1; band--) {
+      g.strokeStyle = `rgba(196, 164, 112, ${0.08 + band * 0.05})`
+      g.lineWidth = tp * (0.18 + band * 0.14)
+      trace(map.island)
+      g.stroke()
+    }
+    g.restore()
   }
-  g.restore()
   const grassPoly = scalePoly(map.island, theme === 'grove' ? 0.84 : 0.8)
-  fill(grassPoly, grassPat)
-  g.save()
-  g.strokeStyle = theme === 'grove' ? 'rgba(47, 106, 50, 0.35)' : 'rgba(60, 122, 56, 0.28)'
-  g.lineWidth = Math.max(2, tp * 0.16)
-  g.lineJoin = 'round'
-  trace(grassPoly)
-  g.stroke()
-  g.restore()
+  if (!phonics) {
+    fill(grassPoly, grassPat)
+    g.save()
+    g.strokeStyle = theme === 'grove' ? 'rgba(47, 106, 50, 0.35)' : 'rgba(60, 122, 56, 0.28)'
+    g.lineWidth = Math.max(2, tp * 0.16)
+    g.lineJoin = 'round'
+    trace(grassPoly)
+    g.stroke()
+    g.restore()
+  } else {
+    const layer = document.createElement('canvas')
+    layer.width = g.canvas.width
+    layer.height = g.canvas.height
+    const gg = layer.getContext('2d')
+    const forest = map.biomes?.find((biome) => biome.name === 'forest')
+    if (gg) {
+      gg.imageSmoothingEnabled = true
+      gg.beginPath()
+      grassPoly.forEach((p, index) => (index === 0 ? gg.moveTo(X(p.x), Y(p.y)) : gg.lineTo(X(p.x), Y(p.y))))
+      gg.closePath()
+      gg.fillStyle = grassPat
+      gg.fill()
+      gg.globalCompositeOperation = 'destination-in'
+      const x0 = X((forest?.minX ?? 42) - 8)
+      const x1 = X((forest?.minX ?? 42) + 5)
+      const fade = gg.createLinearGradient(x0, 0, x1, 0)
+      fade.addColorStop(0, 'rgba(0,0,0,0)')
+      fade.addColorStop(0.4, 'rgba(0,0,0,0.28)')
+      fade.addColorStop(0.75, 'rgba(0,0,0,0.82)')
+      fade.addColorStop(1, 'rgba(0,0,0,1)')
+      gg.fillStyle = fade
+      gg.fillRect(0, 0, layer.width, layer.height)
+      g.drawImage(layer, 0, 0)
+    }
+    g.save()
+    trace(map.island)
+    g.clip()
+    const seam = forest?.minX ?? 42
+    for (let i = 0; i < 18; i++) {
+      const y = 6 + i * 1.35
+      const x = seam + Math.sin(i * 1.35) * 3.4
+      g.globalAlpha = 0.42
+      g.fillStyle = i % 2 === 0 ? grassPat : sandPat
+      g.beginPath()
+      g.ellipse(X(x), Y(y), tp * (1.5 + (i % 3) * 0.4), tp * 0.95, i * 0.15, 0, Math.PI * 2)
+      g.fill()
+    }
+    for (const bar of map.clearings) {
+      const dune = g.createRadialGradient(X(bar.cx), Y(bar.cy), tp * 0.15, X(bar.cx), Y(bar.cy), Math.max(bar.rx, bar.ry) * tp)
+      dune.addColorStop(0, 'rgba(240, 206, 132, 0.62)')
+      dune.addColorStop(0.6, 'rgba(206, 158, 86, 0.22)')
+      dune.addColorStop(1, 'rgba(206, 158, 86, 0)')
+      g.globalAlpha = 1
+      g.fillStyle = dune
+      g.beginPath()
+      g.ellipse(X(bar.cx), Y(bar.cy), bar.rx * tp, bar.ry * tp, bar.salt, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+    g.globalAlpha = 1
+  }
   if (!phonics) {
     g.save()
     for (let i = 0; i < 22; i++) {
@@ -133,35 +195,15 @@ export function paintTexturedIsland(
     }
     g.restore()
   }
-  for (const biome of map.biomes ?? []) {
-    g.save()
-    trace(map.island)
-    g.clip()
-    if (biome.name === 'desert') {
-      g.fillStyle = sandPat
-      g.fillRect(X(biome.minX), 0, X(biome.maxX) - X(biome.minX), g.canvas.height)
-      const rocks = [
-        { x: 9, y: 13, r: 0.55 },
-        { x: 27, y: 13, r: 0.42 },
-        { x: 11, y: 23, r: 0.48 },
-        { x: 25, y: 22, r: 0.5 },
-        { x: 18, y: 8.5, r: 0.36 },
-      ]
-      for (const rock of rocks) {
-        g.fillStyle = '#8a8176'
-        g.beginPath()
-        g.ellipse(X(rock.x), Y(rock.y), rock.r * tp, rock.r * tp * 0.7, 0.2, 0, Math.PI * 2)
-        g.fill()
-        g.fillStyle = '#c2bbb0'
-        g.beginPath()
-        g.ellipse(X(rock.x - 0.08), Y(rock.y - 0.1), rock.r * tp * 0.4, rock.r * tp * 0.24, 0, 0, Math.PI * 2)
-        g.fill()
-      }
-    } else {
+  if (!phonics) {
+    for (const biome of map.biomes ?? []) {
+      g.save()
+      trace(map.island)
+      g.clip()
       g.fillStyle = biome.tint
       g.fillRect(X(biome.minX), 0, X(biome.maxX) - X(biome.minX), g.canvas.height)
+      g.restore()
     }
-    g.restore()
   }
   const warm = g.createRadialGradient(X(originX), Y(originY), tp * 3, X(originX), Y(originY), tp * 24)
   warm.addColorStop(0, 'rgba(255, 214, 150, 0.1)')
@@ -169,13 +211,15 @@ export function paintTexturedIsland(
   warm.addColorStop(1, 'rgba(36, 22, 10, 0.14)')
   g.fillStyle = warm
   g.fillRect(0, 0, g.canvas.width, g.canvas.height)
-  const coastDots = map.island
-  g.fillStyle = 'rgba(92, 70, 42, 0.45)'
-  for (let i = 0; i < coastDots.length; i += 3) {
-    const p = coastDots[i]
-    g.beginPath()
-    g.ellipse(X(p.x), Y(p.y), tp * 0.06, tp * 0.04, i, 0, Math.PI * 2)
-    g.fill()
+  if (!phonics) {
+    const coastDots = map.island
+    g.fillStyle = 'rgba(92, 70, 42, 0.45)'
+    for (let i = 0; i < coastDots.length; i += 3) {
+      const p = coastDots[i]
+      g.beginPath()
+      g.ellipse(X(p.x), Y(p.y), tp * 0.06, tp * 0.04, i, 0, Math.PI * 2)
+      g.fill()
+    }
   }
   for (const pond of map.ponds) {
     const shore = pondOutline(pond)
@@ -438,10 +482,10 @@ function smoothRing(poly: { x: number; y: number }[], passes: number): { x: numb
   return cur
 }
 
-function offsetRing(poly: { x: number; y: number }[], dist: number): { x: number; y: number }[] {
+function offsetRing(poly: { x: number; y: number }[], dist: number, originX = ISLAND_CX, originY = ISLAND_CY): { x: number; y: number }[] {
   return poly.map((point) => {
-    const dx = point.x - ISLAND_CX
-    const dy = point.y - ISLAND_CY
+    const dx = point.x - originX
+    const dy = point.y - originY
     const len = Math.hypot(dx, dy) || 1
     return { x: point.x + (dx / len) * dist, y: point.y + (dy / len) * dist }
   })

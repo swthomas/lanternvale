@@ -4,7 +4,7 @@ import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoi
 import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
-import { buildPhonicsWorld } from './phonicsMap'
+import { buildPhonicsWorld, PHONICS_FOREST_SPAWN } from './phonicsMap'
 import { CVC_WORDS, SOUND_COUNT, soundRound } from './phonics'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
@@ -184,7 +184,7 @@ export class Overworld {
     this.worldLayer = null
     this.worldStamp = ''
     this.map = level === 2 ? buildGrove() : level >= 3 ? buildPhonicsWorld() : buildMap()
-    const spawn = level === 4 ? { x: 54, y: 16 } : this.map.spawn
+    const spawn = level === 4 ? PHONICS_FOREST_SPAWN : this.map.spawn
     this.body = newBody(spawn.x, spawn.y)
     this.path = []
     this.guide = []
@@ -1335,7 +1335,7 @@ export class Overworld {
     for (const bush of this.map.bushes) {
       if (!inView(bush.x, bush.y)) continue
       const s = 0.82 + ((bush.x * 17 + bush.y * 9) % 5) * 0.08
-      const bushName: IslandSpriteName = (bush.x + bush.y) % 2 === 0 ? 'bush_a' : 'bush_b'
+      const bushName: IslandSpriteName = bush.kind === 'shrub' ? 'shrub' : (bush.x + bush.y) % 2 === 0 ? 'bush_a' : 'bush_b'
       items.push({
         y: bush.y + 0.85,
         draw: () => {
@@ -1357,7 +1357,8 @@ export class Overworld {
       const picture = tree.kind === 'palm' ? art.palm : tree.kind === 'leaf' ? art.leaf : tree.kind === 'pine' ? art.pine : art.autumn
       const palms: IslandSpriteName[] = ['palm_a', 'palm_b', 'palm_c']
       const leaves: IslandSpriteName[] = ['tree_a', 'tree_b']
-      const painted: IslandSpriteName = tree.kind === 'palm' ? palms[(tree.x * 3 + tree.y) % 3] : leaves[(tree.x + tree.y) % 2]
+      const painted: IslandSpriteName =
+        tree.kind === 'cactus' ? 'cactus' : tree.kind === 'palm' ? palms[(tree.x * 3 + tree.y) % 3] : leaves[(tree.x + tree.y) % 2]
       const s = 0.9 + Math.min(0.25, Math.max(0, tree.scale - 0.78) * 0.4)
       const sway = tree.kind === 'palm' && !this.reduced ? Math.sin(this.t * 1.4 + tree.x) * tp * 0.07 : 0
       items.push({
@@ -1630,7 +1631,16 @@ export class Overworld {
     for (const tree of this.map.trees) {
       const palms: IslandSpriteName[] = ['palm_a', 'palm_b', 'palm_c']
       const leaves: IslandSpriteName[] = ['tree_a', 'tree_b']
-      paint(tree.kind === 'palm' ? palms[(tree.x * 3 + tree.y) % 3] : leaves[(tree.x + tree.y) % 2], tree.x + 0.5, tree.y + 0.95, 0.95)
+      const name: IslandSpriteName =
+        tree.kind === 'cactus' ? 'cactus' : tree.kind === 'palm' ? palms[(tree.x * 3 + tree.y) % 3] : leaves[(tree.x + tree.y) % 2]
+      paint(name, tree.x + 0.5, tree.y + 0.95, tree.kind === 'cactus' ? 0.8 : 0.95)
+    }
+    for (const bush of this.map.bushes) {
+      paint(bush.kind === 'shrub' ? 'shrub' : (bush.x + bush.y) % 2 === 0 ? 'bush_a' : 'bush_b', bush.x + 0.5, bush.y + 0.85, 0.7)
+    }
+    for (const bit of this.map.decor) {
+      const name: IslandSpriteName | null = bit.tile === 2 ? 'flowers' : bit.tile === 29 ? 'rock_a' : bit.tile === 30 ? 'rock_b' : bit.tile === 31 ? 'rock_c' : null
+      if (name) paint(name, bit.x + 0.5, bit.y + 0.7, 0.55)
     }
     for (const house of this.map.houses) paint(house.roof === 'red' ? 'hut_a' : 'hut_b', house.x + 1.5, house.y + 2.95)
     for (const prop of this.map.props) {
@@ -1641,7 +1651,8 @@ export class Overworld {
     const shown = this.shownLetter()
     const pool = this.level === 3 ? this.map.letters.filter((cell) => cell.area === 'desert') : this.level === 4 ? this.map.letters.filter((cell) => cell.area === 'forest') : this.map.letters
     for (const cell of lettersToDraw(pool, shown)) {
-      const token: IslandSpriteName = cell.theme === 'shell' ? 'shell_scallop' : cell.theme === 'rock' ? 'rock_a' : cell.theme === 'stone' ? 'rock_c' : 'coconut'
+      const token: IslandSpriteName =
+        cell.theme === 'shell' ? 'shell_scallop' : cell.theme === 'rock' ? 'rock_a' : cell.theme === 'stump' ? 'stump' : cell.theme === 'stone' ? 'rock_c' : 'coconut'
       paint(token, cell.x + 0.5, cell.y + 0.82, 0.7)
     }
     return canvas.toDataURL('image/png')
@@ -1742,7 +1753,8 @@ export class Overworld {
     g.beginPath()
     g.arc(cx, footY - tp * 0.32, tp * 0.48, 0, Math.PI * 2)
     g.fill()
-    const token: IslandSpriteName = theme.id === 'shell' ? 'shell_scallop' : theme.id === 'rock' ? 'rock_a' : theme.id === 'stone' ? 'rock_c' : 'coconut'
+    const token: IslandSpriteName =
+      theme.id === 'shell' ? 'shell_scallop' : theme.id === 'rock' ? 'rock_a' : theme.id === 'stump' ? 'stump' : theme.id === 'stone' ? 'rock_c' : 'coconut'
     const painted = blitIsland(g, token, cx, footY, tp, scale)
     if (!painted) {
       const picture = theme.id === 'shell' ? (found ? art.shellOpen : art.shell) : found ? art.coconutOpen : art.coconut
@@ -1750,7 +1762,7 @@ export class Overworld {
     }
     if (!found) {
       const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.06 : 0
-      const ly = footY - tp * 0.32
+      const ly = footY - tp * (theme.id === 'stump' ? 0.58 : 0.32)
       if (theme.contrast === 'light-on-dark') {
         const shade = g.createRadialGradient(cx, ly, tp * 0.04, cx, ly, tp * 0.5)
         shade.addColorStop(0, 'rgba(48, 24, 10, 0.5)')
@@ -2025,14 +2037,23 @@ export class Overworld {
     if (!word) return
     const slot = Math.max(tp * 0.85, 36)
     const gap = tp * 0.14
-    const total = slot * 3 + gap * 2
+    const pic = slot * 1.25
+    const total = pic + gap + slot * 3 + gap * 2
     const x0 = this.devW / 2 - total / 2
     const y = tp * 0.18
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 3
+    g.beginPath()
+    g.roundRect(x0, y, pic, slot, 10)
+    g.fill()
+    g.stroke()
+    drawWordPicture(g, word.word, x0 + pic / 2, y + slot / 2, slot * 0.82)
     g.font = `700 ${Math.round(slot * 0.62)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     for (let i = 0; i < 3; i++) {
-      const x = x0 + i * (slot + gap)
+      const x = x0 + pic + gap + i * (slot + gap)
       g.fillStyle = '#fff6e0'
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 3
