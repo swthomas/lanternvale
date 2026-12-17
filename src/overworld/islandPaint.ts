@@ -1,7 +1,7 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
 import { hash, type OverMap } from './map.ts'
-import { SEA_COLOR, grassSeam, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
+import { SEA_COLOR, grassSeam, keepSandBeach, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -82,10 +82,8 @@ export function paintTexturedIsland(
     }
     g.restore()
   }
-  const grassPoly = grassSeam(coast)
-  if (!phonics) {
-    fill(grassPoly, grassPat)
-  } else {
+  const grassPoly = grassSeam(map.island)
+  {
     const layer = document.createElement('canvas')
     layer.width = g.canvas.width
     layer.height = g.canvas.height
@@ -98,16 +96,18 @@ export function paintTexturedIsland(
       gg.closePath()
       gg.fillStyle = grassPat
       gg.fill()
-      gg.globalCompositeOperation = 'destination-in'
-      gg.save()
-      maskGrassFromDesert(gg, map, X, Y, tp, (forest?.minX ?? 42) - 1)
-      gg.restore()
+      keepSandBeach(gg, coast, X, Y, tp)
+      if (phonics) {
+        gg.globalCompositeOperation = 'destination-in'
+        gg.save()
+        maskGrassFromDesert(gg, map, X, Y, tp, (forest?.minX ?? 42) - 1)
+        gg.restore()
+      }
       g.drawImage(layer, 0, 0)
     }
-    g.globalAlpha = 1
   }
   paintSeamLife(g, map, grassPoly, X, Y, tp)
-  paintSeamPatches(g, map, grassPoly, X, Y, tp, grassPat, sandPat)
+  paintSeamPatches(g, map, grassPoly, coast, X, Y, tp, grassPat, sandPat)
   if (!phonics) {
     g.save()
     for (let i = 0; i < 22; i++) {
