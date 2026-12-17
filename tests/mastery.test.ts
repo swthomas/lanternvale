@@ -7,6 +7,7 @@ import {
   emptySave,
   isCapDisabled,
   isHardStopped,
+  PLAY_CAP_ENABLED,
   loadSave,
   sessionBlocked,
   recordAnswer,
@@ -65,19 +66,23 @@ describe('mastery', () => {
     assert.equal(sessionBlocked(save, later, false), true)
   })
 
-  it('turns the cap off only for nocap=1', () => {
+  it('leaves the play-time cap off unless it is turned on', () => {
     const now = new Date(2026, 11, 8, 12, 0, 0)
     const stopped = emptySave()
     stopped.stoppedOn = dayKey(now)
     const expired = emptySave()
     expired.sessionMinutes = 10
     expired.sessionStartedAt = now.getTime() - 11 * 60_000
-    assert.equal(isCapDisabled(null), false)
-    assert.equal(isCapDisabled(''), false)
-    assert.equal(isCapDisabled('0'), false)
+    assert.equal(PLAY_CAP_ENABLED, false)
+    assert.equal(isCapDisabled(null), true)
+    assert.equal(isCapDisabled(''), true)
+    assert.equal(isCapDisabled('0'), true)
     assert.equal(isCapDisabled('1'), true)
+    assert.equal(isCapDisabled(null, '1'), false)
+    assert.equal(isCapDisabled('1', '1'), true)
     assert.equal(sessionBlocked(stopped, now, false), true)
     assert.equal(sessionBlocked(stopped, now, true), false)
+    assert.equal(sessionBlocked(expired, now, isCapDisabled(null)), false)
     assert.equal(sessionBlocked(expired, now, false), true)
     assert.equal(sessionBlocked(expired, now, true), false)
     assert.equal(sessionBlocked(emptySave(), now, false), false)

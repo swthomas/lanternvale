@@ -132,9 +132,20 @@ export function clearTodayTimer(save: SaveData): SaveData {
   }
 }
 
-/** `?nocap=1` turns the daily cap off for this page load. Anything else leaves it on. */
-export function isCapDisabled(flag: string | null): boolean {
-  return flag === '1'
+/**
+ * The daily play-time break. Off for now so a child can keep playing.
+ * Set this to true to bring the break screen back.
+ */
+export const PLAY_CAP_ENABLED = false
+
+/**
+ * True when this page should not enforce the play-time break.
+ * `?nocap=1` forces it off. `?cap=1` forces it on. Otherwise it follows PLAY_CAP_ENABLED.
+ */
+export function isCapDisabled(nocap: string | null, cap: string | null = null): boolean {
+  if (nocap === '1') return true
+  if (cap === '1') return false
+  return !PLAY_CAP_ENABLED
 }
 
 /** True when the child should see the end screen. A disabled cap never blocks. */

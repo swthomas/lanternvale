@@ -73,7 +73,24 @@ const SPECS: Record<IslandSpriteName, Spec> = {
 }
 
 const NAMES = Object.keys(SPECS) as IslandSpriteName[]
-const TEXTURES = ['tex_grass', 'tex_sand', 'tex_water_shallow', 'tex_water_deep', 'tex_planks'] as const
+const CORE_TEXTURES = ['tex_grass', 'tex_sand', 'tex_water_shallow', 'tex_water_deep', 'tex_planks'] as const
+const EXTRA_TEXTURES = [
+  'tex_dirt',
+  'tex_forest',
+  'bridge_deck',
+  'bridge_end',
+  'bridge_shadow',
+  'shore_foam',
+  'path_bit_0',
+  'path_bit_1',
+  'path_bit_2',
+  'path_bit_3',
+  'path_bit_4',
+  'path_bit_5',
+  'path_bit_6',
+  'path_bit_7',
+] as const
+const TEXTURES = [...CORE_TEXTURES, ...EXTRA_TEXTURES] as const
 export type IslandTextureName = (typeof TEXTURES)[number]
 
 const images = new Map<string, HTMLImageElement>()
@@ -101,12 +118,16 @@ export async function loadIslandArt(base: string): Promise<void> {
     const image = loaded[index]
     if (image) images.set(name, image)
   })
-  ready = TEXTURES.every((name) => images.has(name))
+  ready = CORE_TEXTURES.every((name) => images.has(name))
   scaled.clear()
   await loadHeroSheet(root)
 }
 
 export function islandTexture(name: IslandTextureName): HTMLImageElement | null {
+  return images.get(name) ?? null
+}
+
+export function islandSprite(name: IslandSpriteName): HTMLImageElement | null {
   return images.get(name) ?? null
 }
 

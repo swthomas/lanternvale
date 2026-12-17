@@ -55,7 +55,7 @@ const world2 = params.get('world') !== '1'
 const ROUND_LENGTH = 3
 const stopInRaw = params.get('stopIn')
 const stopInMs = testMode && stopInRaw ? Number(stopInRaw) : null
-const noCap = isCapDisabled(params.get('nocap'))
+const noCap = isCapDisabled(params.get('nocap'), params.get('cap'))
 const levelQuery = params.get('level')
 
 const view = document.querySelector<HTMLCanvasElement>('#view')
@@ -360,7 +360,8 @@ function finishStop(): void {
 }
 
 function tick(): void {
-  if (noCap || phase === 'boot' || phase === 'stopped' || sessionAnchor == null) return
+  // stopIn is a test clock. The child-facing cap stays off unless the flag or ?cap=1 says otherwise.
+  if ((noCap && stopInMs == null) || phase === 'boot' || phase === 'stopped' || sessionAnchor == null) return
   const end = deadline()
   if (end == null || Date.now() < end) return
   if (busy) {
@@ -1260,7 +1261,7 @@ async function main(): Promise<void> {
       : undefined,
   }
   const capBadge = document.getElementById('nocap')
-  if (capBadge) capBadge.hidden = !noCap
+  if (capBadge) capBadge.hidden = params.get('nocap') !== '1'
   const alreadyStopped = !testMode && sessionBlocked(save, new Date(), noCap)
   if (alreadyStopped) {
     if (!save.stoppedOn) {
