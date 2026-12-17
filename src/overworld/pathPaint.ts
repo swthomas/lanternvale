@@ -561,58 +561,210 @@ function inWater(map: OverMap, x: number, y: number): boolean {
   return map.ponds.some((pond) => pointInPolygon(pondOutline(pond), x, y))
 }
 
-/** Wooden decks only where there is water, plus a short post on each bank. */
+const WOOD = ['#e7c48a', '#d7aa68', '#c48b4a', '#b47a3e', '#ddb56e']
+
+function quad(g: CanvasRenderingContext2D, pts: { x: number; y: number }[]): void {
+  g.beginPath()
+  pts.forEach((p, i) => (i === 0 ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y)))
+  g.closePath()
+}
+
+/** Painted deck: planks, rails, pilings, and a shadow, in the island's top-left light. */
 export function paintWoodenBridges(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
-  const deck = islandTexture('bridge_deck')
-  const end = islandTexture('bridge_end')
-  if (!deck || !end) return
+  const dirt = dirtImage()
   for (const bridge of map.bridges) {
     const dx = bridge.x2 - bridge.x1
     const dy = bridge.y2 - bridge.y1
     const len = Math.hypot(dx, dy) || 1
-    const ang = Math.atan2(dy, dx)
+    const ux = dx / len
+    const uy = dy / len
+    let px = -uy
+    let py = ux
+    if (py < 0) {
+      px = -px
+      py = -py
+    }
     let first = 1
     let last = 0
-    for (let i = 0; i <= 48; i++) {
-      const t = i / 48
+    for (let i = 0; i <= 36; i++) {
+      const t = i / 36
       if (!inWater(map, bridge.x1 + dx * t, bridge.y1 + dy * t)) continue
       if (t < first) first = t
       if (t > last) last = t
     }
     if (last <= first) continue
-    const span = len * tp
-    const abut = 0.36 / len
-    const t0 = Math.max(0, first - abut)
-    const t1 = Math.min(1, last + abut)
-    const x0 = (t0 - 0.5) * span
-    const x1 = (t1 - 0.5) * span
-    const deckH = (bridge.half * 2 + 0.42) * tp
-    g.save()
-    g.translate(X((bridge.x1 + bridge.x2) / 2), Y((bridge.y1 + bridge.y2) / 2))
-    g.rotate(ang)
-    const wx0 = (first - 0.5) * span
-    const wx1 = (last - 0.5) * span
-    const shade = g.createLinearGradient(0, deckH * 0.02, 0, deckH * 0.62)
-    shade.addColorStop(0, 'rgba(24, 48, 64, 0)')
-    shade.addColorStop(0.5, 'rgba(24, 48, 64, 0.2)')
-    shade.addColorStop(1, 'rgba(24, 48, 64, 0)')
-    g.fillStyle = shade
-    g.beginPath()
-    g.roundRect(wx0, -deckH * 0.22, Math.max(1, wx1 - wx0), deckH * 0.46, deckH * 0.18)
-    g.fill()
-    const unit = deckH * (deck.width / deck.height)
-    for (let x = x0; x < x1 - 0.5; x += unit * 0.96) {
-      const w = Math.min(unit, x1 - x)
-      g.drawImage(deck, 0, 0, deck.width * (w / unit), deck.height, x, -deckH / 2, w, deckH)
+    const t0 = 0
+    const t1 = 1
+    const half = bridge.half + 0.16
+    const at = (t: number, side: number) => ({
+      x: bridge.x1 + ux * t * len + px * side,
+      y: bridge.y1 + uy * t * len + py * side,
+    })
+    const S = (p: { x: number; y: number }) => ({ x: X(p.x), y: Y(p.y) })
+    const joinPath = (x: number, y: number) => {
+      g.save()
+      g.lineCap = 'round'
+      g.lineJoin = 'round'
+      g.lineWidth = PATH_HALF * 1.85 * tp
+      if (dirt) g.strokeStyle = pattern(g, dirt, 6, tp)
+      else g.strokeStyle = '#c4a06e'
+      for (const road of map.roads) {
+        if (road.bridge) continue
+        const line = roadLine(road)
+        if (line.length < 2) continue
+        const head = line[0]
+        const tail = line[line.length - 1]
+        if (!head || !tail) continue
+        const fromTail = Math.hypot(tail.x - x, tail.y - y) < 0.5
+        if (!fromTail && Math.hypot(head.x - x, head.y - y) > 0.5) continue
+        const pts = fromTail ? [...line].reverse() : line
+        let walked = 0
+        g.beginPath()
+        const origin = pts[0]
+        if (!origin) continue
+        g.moveTo(X(origin.x), Y(origin.y))
+        for (let i = 1; i < pts.length; i++) {
+          const prev = pts[i - 1]
+          const next = pts[i]
+          if (!prev || !next) continue
+          walked += Math.hypot(next.x - prev.x, next.y - prev.y)
+          g.lineTo(X(next.x), Y(next.y))
+          if (walked > 2.6) break
+        }
+        g.stroke()
+      }
+      g.restore()
     }
-    const cap = Math.min(tp * 0.72, (x1 - x0) * 0.22)
-    g.drawImage(end, x0 - cap * 0.15, -deckH / 2, cap, deckH)
+    joinPath(bridge.x1, bridge.y1)
+    joinPath(bridge.x2, bridge.y2)
     g.save()
-    g.translate(x1 + cap * 0.15, 0)
-    g.scale(-1, 1)
-    g.drawImage(end, 0, -deckH / 2, cap, deckH)
+    g.fillStyle = 'rgba(14, 32, 48, 0.28)'
+    quad(g, [S(at(first, -half * 0.7)), S(at(first, half * 0.95)), S(at(last, half * 0.95)), S(at(last, -half * 0.7))].map((p) => ({
+      x: p.x + tp * 0.06,
+      y: p.y + tp * 0.22,
+    })))
+    g.fill()
     g.restore()
+    const pileTs: number[] = []
+    const waterSpan = last - first
+    const piles = waterSpan * len > 3.2 ? 3 : 2
+    for (let i = 0; i < piles; i++) pileTs.push(first + ((i + 1) / (piles + 1)) * waterSpan)
+    for (const t of pileTs) {
+      const top = at(t, half * 0.05)
+      const foot = { x: top.x + px * 0.02, y: top.y + 0.62 }
+      g.save()
+      g.lineCap = 'round'
+      g.strokeStyle = '#4e301c'
+      g.lineWidth = Math.max(3, tp * 0.16)
+      g.beginPath()
+      g.moveTo(X(top.x), Y(top.y))
+      g.lineTo(X(foot.x), Y(foot.y))
+      g.stroke()
+      g.strokeStyle = '#a87244'
+      g.lineWidth = Math.max(1.5, tp * 0.05)
+      g.beginPath()
+      g.moveTo(X(top.x) - tp * 0.03, Y(top.y))
+      g.lineTo(X(foot.x) - tp * 0.03, Y(foot.y))
+      g.stroke()
+      g.fillStyle = 'rgba(8, 28, 44, 0.38)'
+      g.beginPath()
+      g.ellipse(X(foot.x), Y(foot.y), tp * 0.18, tp * 0.07, 0, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = 'rgba(255, 255, 255, 0.35)'
+      g.lineWidth = Math.max(1, tp * 0.025)
+      g.beginPath()
+      g.ellipse(X(foot.x), Y(foot.y - 0.02), tp * 0.12, tp * 0.045, 0, 0, Math.PI * 2)
+      g.stroke()
+      g.restore()
+    }
+    g.save()
+    g.fillStyle = '#5c3a22'
+    quad(g, [S(at(t0, half * 0.55)), S(at(t1, half * 0.55)), S(at(t1, half * 0.55 + 0.02)), S(at(t0, half * 0.55 + 0.02))].map((p, i) => ({
+      x: p.x,
+      y: p.y + tp * (i >= 2 ? 0.16 : 0.02),
+    })))
+    g.fill()
     g.restore()
+    const rail = (side: number, front: boolean) => {
+      const posts: number[] = []
+      for (let dist = t0 * len; dist <= t1 * len + 0.01; dist += 0.78) posts.push(dist / len)
+      if (posts.length && (posts[posts.length - 1] ?? 0) < t1 - 0.02) posts.push(t1)
+      g.save()
+      g.lineCap = 'round'
+      const lift = tp * (front ? 0.2 : 0.36)
+      const beam = Math.max(3.5, tp * (front ? 0.11 : 0.09))
+      g.strokeStyle = front ? '#5a381f' : '#8a5a32'
+      g.lineWidth = beam + tp * 0.04
+      g.beginPath()
+      posts.forEach((t, i) => {
+        const p = at(t, side * half)
+        const y = Y(p.y) - lift + beam * 0.35
+        if (i === 0) g.moveTo(X(p.x), y)
+        else g.lineTo(X(p.x), y)
+      })
+      g.stroke()
+      g.strokeStyle = front ? '#c49258' : '#f0d2a0'
+      g.lineWidth = beam
+      g.beginPath()
+      posts.forEach((t, i) => {
+        const p = at(t, side * half)
+        const y = Y(p.y) - lift
+        if (i === 0) g.moveTo(X(p.x), y)
+        else g.lineTo(X(p.x), y)
+      })
+      g.stroke()
+      for (const t of posts) {
+        const p = at(t, side * half)
+        const topY = Y(p.y) - lift - tp * 0.04
+        g.strokeStyle = front ? '#4a2c16' : '#7a4e28'
+        g.lineWidth = Math.max(3, tp * 0.09)
+        g.beginPath()
+        g.moveTo(X(p.x), Y(p.y) + (front ? tp * 0.08 : 0))
+        g.lineTo(X(p.x) - tp * 0.03, topY)
+        g.stroke()
+        g.strokeStyle = front ? '#c49258' : '#f2d7aa'
+        g.lineWidth = Math.max(1.4, tp * 0.035)
+        g.beginPath()
+        g.moveTo(X(p.x) - tp * 0.045, Y(p.y) + (front ? tp * 0.06 : 0))
+        g.lineTo(X(p.x) - tp * 0.05, topY)
+        g.stroke()
+      }
+      g.restore()
+    }
+    rail(-1, false)
+    const plank = 0.22
+    for (let dist = t0 * len; dist < t1 * len - 0.02; dist += plank) {
+      const tA = dist / len
+      const tB = Math.min(t1, (dist + plank * 0.9) / len)
+      const tone = WOOD[Math.floor(hash(Math.round(dist * 10), bridge.x1, 3) * WOOD.length) % WOOD.length] ?? WOOD[0]
+      const spanSide = half * 0.9
+      const corners = [S(at(tA, -spanSide)), S(at(tB, -spanSide)), S(at(tB, spanSide)), S(at(tA, spanSide))]
+      g.save()
+      g.fillStyle = tone
+      quad(g, corners)
+      g.fill()
+      g.strokeStyle = 'rgba(255, 236, 200, 0.55)'
+      g.lineWidth = Math.max(1, tp * 0.03)
+      g.beginPath()
+      g.moveTo(corners[0].x, corners[0].y)
+      g.lineTo(corners[1].x, corners[1].y)
+      g.stroke()
+      g.strokeStyle = 'rgba(74, 42, 22, 0.75)'
+      g.beginPath()
+      g.moveTo(corners[3].x, corners[3].y)
+      g.lineTo(corners[2].x, corners[2].y)
+      g.stroke()
+      g.fillStyle = '#5a3a22'
+      for (const peg of [0.18, 0.82]) {
+        const side = -spanSide + peg * spanSide * 2
+        const pegP = S(at((tA + tB) / 2, side))
+        g.beginPath()
+        g.arc(pegP.x, pegP.y, Math.max(1, tp * 0.022), 0, Math.PI * 2)
+        g.fill()
+      }
+      g.restore()
+    }
+    rail(1, true)
   }
 }
 

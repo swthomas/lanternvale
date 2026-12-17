@@ -172,8 +172,9 @@ export function buildPhonicsWorld(): OverMap {
   const roads: Road[] = EDGES.map((edge, index) => {
     const a = nodeById(edge.a)
     const b = nodeById(edge.b)
+    const intoBridge = edge.bridge || edge.a === 'gate' || edge.b === 'mfar' || edge.a === 'mfar'
     return {
-      points: bend(a, b, index + 1, edge.bridge ? 0 : 0.55),
+      points: bend(a, b, index + 1, intoBridge ? 0 : 0.55),
       half: 0.5,
       kind: 'path',
       salt: 0.35 + index * 0.17,
@@ -339,6 +340,32 @@ export function buildPhonicsWorld(): OverMap {
     for (let x = 38; x < 68 && trees.filter((tree) => tree.y >= 30).length < 14; x++) {
       if (hash(x, y, 21) > 0.14) continue
       pushTree(x, y, 'leaf', 0.88, 2.3)
+    }
+  }
+  for (const tree of trees) {
+    for (const span of bridges) {
+      const footX = tree.x + 0.5
+      const footY = tree.y + 0.5
+      const gap = distSeg(span.x1, span.y1, span.x2, span.y2, footX, footY)
+      if (gap >= 2.2) continue
+      const dx = span.x2 - span.x1
+      const dy = span.y2 - span.y1
+      const len = Math.hypot(dx, dy) || 1
+      let nx = -dy / len
+      let ny = dx / len
+      if ((footX - span.x1) * nx + (footY - span.y1) * ny < 0) {
+        nx = -nx
+        ny = -ny
+      }
+      const shift = 2.45 - gap
+      const nxCell = Math.round(tree.x + nx * shift)
+      const nyCell = Math.round(tree.y + ny * shift)
+      if (!dryLand(nxCell + 0.5, nyCell + 0.5, 1.5) || nearRoad(nxCell + 0.5, nyCell + 0.5, 1.6)) continue
+      if (trees.some((other) => other !== tree && Math.hypot(other.x - nxCell, other.y - nyCell) < 2.1)) continue
+      solid[at(tree.x, tree.y)] = false
+      tree.x = nxCell
+      tree.y = nyCell
+      solid[at(tree.x, tree.y)] = true
     }
   }
 
