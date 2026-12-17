@@ -176,91 +176,95 @@ export function paintBiomeGround(g: CanvasRenderingContext2D, map: OverMap, X: X
   scatterEdgeProps(g, map, X, Y, tp, seam)
 }
 
-/** Sand strokes along the grass edge so the village green does not end in a hard line. */
+/** Push each vertex along the outward normal by a noisy amount, so the seam is not a smooth curve. */
+export function breakEdge(poly: Pt[], amp: number, salt: number): Pt[] {
+  const c = centroid(poly)
+  return poly.map((p, i) => {
+    const dx = p.x - c.x
+    const dy = p.y - c.y
+    const len = Math.hypot(dx, dy) || 1
+    const n = (hash(i, salt, 2) - 0.45) * amp + Math.sin(i * 0.47 + salt) * amp * 0.4
+    return { x: p.x + (dx / len) * n, y: p.y + (dy / len) * n }
+  })
+}
+
+function ringBetween(g: CanvasRenderingContext2D, inner: Pt[], outer: Pt[], X: XY, Y: XY, style: string | CanvasPattern): void {
+  g.beginPath()
+  inner.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+  for (let i = outer.length - 1; i >= 0; i--) g.lineTo(X(outer[i].x), Y(outer[i].y))
+  g.closePath()
+  g.fillStyle = style
+  g.fill()
+}
+
+/** A darker grass rim. The wide sand blur used to hide the seam; tufts do that job now. */
 export function featherGrassEdge(g: CanvasRenderingContext2D, poly: Pt[], X: XY, Y: XY, sand: CanvasPattern | string, tp: number): void {
+  void sand
   g.save()
   g.lineJoin = 'round'
   g.lineCap = 'round'
-  g.strokeStyle = sand
-  for (const [width, alpha] of [
-    [1.15, 0.22],
-    [0.62, 0.38],
-    [0.28, 0.5],
-  ] as const) {
-    g.globalAlpha = alpha
-    g.lineWidth = tp * width
-    tracePoly(g, poly, X, Y)
-    g.stroke()
+  g.strokeStyle = 'rgba(42, 102, 46, 0.55)'
+  g.lineWidth = Math.max(2, tp * 0.12)
+  tracePoly(g, poly, X, Y)
+  g.stroke()
+  g.restore()
+}
+
+/**
+ * Shallow water outside the coast. Sand shows through next to the beach,
+ * then the colour deepens. The edge is noisy, not a blurred oval.
+ */
+export function paintFeatheredCoast(g: CanvasRenderingContext2D, coast: Pt[], X: XY, Y: XY, tp: number, sand: string | CanvasPattern): void {
+  if (coast.length < 4) return
+  const outward = (dist: (i: number) => number) => {
+    const c = centroid(coast)
+    return coast.map((p, i) => {
+      const dx = p.x - c.x
+      const dy = p.y - c.y
+      const len = Math.hypot(dx, dy) || 1
+      const d = dist(i)
+      return { x: p.x + (dx / len) * d, y: p.y + (dy / len) * d }
+    })
+  }
+  const lip = outward((i) => 0.28 + Math.sin(i * 0.11) * 0.16 + Math.sin(i * 0.27 + 1) * 0.1)
+  const mid = outward((i) => 0.85 + Math.sin(i * 0.09 + 0.6) * 0.22 + Math.sin(i * 0.23) * 0.12)
+  const far = outward((i) => 1.7 + Math.sin(i * 0.08 + 1.4) * 0.28 + Math.sin(i * 0.19) * 0.14)
+  ringBetween(g, coast, far, X, Y, sand)
+  g.save()
+  g.globalAlpha = 0.42
+  ringBetween(g, lip, mid, X, Y, 'rgba(126, 198, 186, 1)')
+  g.globalAlpha = 0.72
+  ringBetween(g, mid, far, X, Y, 'rgba(24, 112, 158, 1)')
+  g.restore()
+  g.save()
+  for (let i = 0; i < coast.length; i += 3) {
+    const p = mid[i]
+    if (!p) continue
+    g.globalAlpha = 0.18 + hash(i, 9, 4) * 0.2
+    g.fillStyle = hash(i, 10, 5) > 0.5 ? 'rgba(16, 78, 120, 1)' : 'rgba(168, 206, 150, 1)'
+    g.beginPath()
+    g.ellipse(X(p.x), Y(p.y), tp * (0.35 + hash(i, 11, 6) * 0.4), tp * 0.22, i, 0, Math.PI * 2)
+    g.fill()
   }
   g.restore()
 }
 
-function strokeRing(g: CanvasRenderingContext2D, ring: Pt[], X: XY, Y: XY): void {
-  g.beginPath()
-  ring.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
-  g.closePath()
-}
-
-/** One soft turquoise fringe around the island, instead of stacked colour bands. */
-export function paintFeatheredCoast(g: CanvasRenderingContext2D, coast: Pt[], X: XY, Y: XY, tp: number): void {
-  if (coast.length < 4) return
-  const width = g.canvas.width
-  const height = g.canvas.height
-  const mask = document.createElement('canvas')
-  mask.width = width
-  mask.height = height
-  const mg = mask.getContext('2d')
-  if (!mg) return
-  mg.fillStyle = '#ffffff'
-  mg.fillRect(0, 0, width, height)
-  mg.globalCompositeOperation = 'destination-out'
-  strokeRing(mg, coast, X, Y)
-  mg.fill()
-  const soft = document.createElement('canvas')
-  soft.width = width
-  soft.height = height
-  const sg = soft.getContext('2d')
-  if (!sg) return
-  sg.filter = `blur(${Math.max(8, tp * 1.35)}px)`
-  sg.drawImage(mask, 0, 0)
-  const fringe = document.createElement('canvas')
-  fringe.width = width
-  fringe.height = height
-  const fg = fringe.getContext('2d')
-  if (!fg) return
-  fg.fillStyle = 'rgba(126, 206, 214, 0.9)'
-  fg.fillRect(0, 0, width, height)
-  fg.globalCompositeOperation = 'destination-in'
-  fg.drawImage(soft, 0, 0)
-  g.drawImage(fringe, 0, 0)
-}
-
-/** Wet sand inside the beach, and a thin foam line that follows the shore. */
+/** A damp, uneven band of sand just inside the beach. Foam is drawn later, animated. */
 export function softenShores(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
+  void tp
   const coast = map.island
   if (coast.length < 4) return
+  const c = centroid(coast)
+  const damp = coast.map((p, i) => {
+    const dx = p.x - c.x
+    const dy = p.y - c.y
+    const len = Math.hypot(dx, dy) || 1
+    const d = -(0.22 + Math.sin(i * 0.13) * 0.16 + Math.sin(i * 0.29 + 0.8) * 0.08)
+    return { x: p.x + (dx / len) * d, y: p.y + (dy / len) * d }
+  })
   g.save()
-  g.lineJoin = 'round'
-  g.lineCap = 'round'
-  g.filter = `blur(${Math.max(4, tp * 0.42)}px)`
-  g.strokeStyle = 'rgba(168, 132, 86, 0.55)'
-  g.lineWidth = tp * 0.85
-  strokeRing(g, coast, X, Y)
-  g.stroke()
-  g.restore()
-  g.save()
-  g.lineJoin = 'round'
-  g.lineCap = 'round'
-  g.strokeStyle = 'rgba(255, 252, 246, 0.34)'
-  g.lineWidth = Math.max(2.2, tp * 0.09)
-  g.filter = `blur(${Math.max(1, tp * 0.08)}px)`
-  strokeRing(g, coast, X, Y)
-  g.stroke()
-  g.filter = 'none'
-  g.strokeStyle = 'rgba(255, 252, 246, 0.7)'
-  g.lineWidth = Math.max(1.1, tp * 0.035)
-  strokeRing(g, coast, X, Y)
-  g.stroke()
+  g.globalAlpha = 0.48
+  ringBetween(g, damp, coast, X, Y, 'rgba(186, 148, 92, 1)')
   g.restore()
 }
 
@@ -351,22 +355,31 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   g.lineJoin = 'round'
   g.strokeStyle = fill
   g.fillStyle = fill
-  for (const [extra, alpha] of [
-    [0.46, 0.28],
-    [0.24, 0.55],
-    [0.08, 0.85],
-    [0, 1],
-  ] as const) {
-    g.globalAlpha = alpha
-    g.lineWidth = (PATH_HALF * 2 + extra) * tp
-    for (const road of roads) {
-      const line = roadLine(road)
-      if (line.length < 2) continue
+  g.globalAlpha = 1
+  g.lineWidth = PATH_HALF * 1.7 * tp
+  for (const road of roads) {
+    const line = roadLine(road)
+    if (line.length < 2) continue
+    g.beginPath()
+    line.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+    g.stroke()
+    for (let i = 1; i < line.length; i += 2) {
+      if (hash(i, road.salt * 20, 7) < 0.35) continue
+      const prev = line[i - 1]
+      const dx = line[i].x - prev.x
+      const dy = line[i].y - prev.y
+      const len = Math.hypot(dx, dy) || 1
+      const side = hash(i, 3, 8) > 0.5 ? 1 : -1
+      const reach = PATH_HALF * (0.55 + hash(i, 4, 9) * 0.7)
+      const x = line[i].x + (-dy / len) * side * reach
+      const y = line[i].y + (dx / len) * side * reach
+      g.globalAlpha = 0.75
       g.beginPath()
-      line.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
-      g.stroke()
+      g.ellipse(X(x), Y(y), tp * (0.1 + hash(i, 5, 1) * 0.16), tp * (0.07 + hash(i, 6, 2) * 0.08), i, 0, Math.PI * 2)
+      g.fill()
     }
   }
+  g.globalAlpha = 1
   g.globalAlpha = 1
   const degree = new Map<string, number>()
   for (const edge of map.graph.edges) {
@@ -487,7 +500,7 @@ function scaleAbout(poly: Pt[], c: Pt, scale: number): Pt[] {
   return poly.map((p) => ({ x: c.x + (p.x - c.x) * scale, y: c.y + (p.y - c.y) * scale }))
 }
 
-/** Feathered banks, then shallow and deep water. No hard sand rim. */
+/** A noisy damp bank, then clear shallow water over sand, then deeper water. */
 export function repaintPonds(
   g: CanvasRenderingContext2D,
   map: OverMap,
@@ -498,24 +511,97 @@ export function repaintPonds(
   shallow: string | CanvasPattern,
   deep: string | CanvasPattern,
 ): void {
+  void tp
   for (const pond of map.ponds) {
     const shore = pondOutline(pond)
     const c = centroid(shore)
+    const bank = breakEdge(scaleAbout(shore, c, 1.16), 0.28, pond.salt * 3 + 1)
+    fillPoly(g, bank, X, Y, sand)
     g.save()
-    g.filter = `blur(${Math.max(3, tp * 0.28)}px)`
-    g.globalAlpha = 0.85
-    fillPoly(g, scaleAbout(shore, c, 1.22), X, Y, sand)
-    g.restore()
+    g.globalAlpha = 0.78
     fillPoly(g, shore, X, Y, shallow)
-    fillPoly(g, scaleAbout(shore, c, 0.62), X, Y, deep)
+    g.restore()
+    fillPoly(g, scaleAbout(shore, c, 0.58), X, Y, deep)
+  }
+}
+
+/** Grass blades, pebbles, shells, and flowers sitting on the seams. No creatures. */
+export function paintSeamLife(g: CanvasRenderingContext2D, map: OverMap, grass: Pt[], X: XY, Y: XY, tp: number): void {
+  const tufts = (['path_bit_0', 'path_bit_1', 'path_bit_2'] as IslandTextureName[])
+    .map((name) => islandTexture(name))
+    .filter((image): image is HTMLImageElement => !!image)
+  const c = centroid(grass)
+  const desertEdge = map.biomes?.find((biome) => biome.name === 'desert')?.maxX
+  for (let i = 0; i < grass.length; i += 2) {
+    if (hash(i, 14, 3) < 0.42) continue
+    const p = grass[i]
+    if (desertEdge != null && p.x < desertEdge - 1) continue
+    const dx = p.x - c.x
+    const dy = p.y - c.y
+    const len = Math.hypot(dx, dy) || 1
+    const d = 0.12 + hash(i, 15, 4) * 0.38
+    const x = p.x + (dx / len) * d
+    const y = p.y + (dy / len) * d
+    if (blockedProp(map, x, y)) continue
     g.save()
-    g.lineJoin = 'round'
-    g.lineCap = 'round'
-    g.strokeStyle = 'rgba(255, 252, 246, 0.4)'
-    g.lineWidth = Math.max(1, tp * 0.04)
-    g.filter = `blur(${Math.max(1, tp * 0.06)}px)`
-    strokeRing(g, shore, X, Y)
-    g.stroke()
+    g.translate(X(x), Y(y))
+    g.rotate(hash(i, 16, 5) * Math.PI)
+    const tuft = tufts[i % Math.max(1, tufts.length)]
+    if (tuft && hash(i, 17, 6) > 0.35) {
+      const s = tp * (0.36 + hash(i, 18, 7) * 0.22)
+      g.drawImage(tuft, -s / 2, -s * 0.7, s, s * (tuft.height / tuft.width))
+    } else {
+      const name: IslandSpriteName = hash(i, 19, 8) > 0.66 ? 'shell_scallop' : hash(i, 19, 8) > 0.33 ? 'flowers' : 'rock_a'
+      const image = islandSprite(name)
+      if (image) {
+        const s = tp * 0.42
+        g.drawImage(image, -s / 2, -s * 0.6, s, s * (image.height / Math.max(1, image.width)))
+      }
+    }
     g.restore()
   }
+}
+
+/** A broken line of foam that drifts along the shore. Drawn every frame, not baked. */
+export function drawAnimatedFoam(
+  g: CanvasRenderingContext2D,
+  map: OverMap,
+  screenX: (x: number) => number,
+  screenY: (y: number) => number,
+  tilePx: number,
+  time: number,
+  view: { w: number; h: number },
+): void {
+  const rings = [map.island, ...map.ponds.map((pond) => pondOutline(pond))]
+  g.save()
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  g.lineWidth = Math.max(1.4, tilePx * 0.045)
+  for (const ring of rings) {
+    if (ring.length < 4) continue
+    const c = centroid(ring)
+    for (let i = 0; i < ring.length; i++) {
+      const phase = hash(i, ring.length, 2)
+      const sweep = (phase + time * 0.12) % 1
+      if (sweep > 0.42) continue
+      const a = ring[i]
+      const b = ring[(i + 1) % ring.length]
+      const ax = screenX(a.x)
+      const ay = screenY(a.y)
+      if (ax < -30 || ay < -30 || ax > view.w + 30 || ay > view.h + 30) continue
+      const dx = a.x - c.x
+      const dy = a.y - c.y
+      const len = Math.hypot(dx, dy) || 1
+      const wob = Math.sin(time * 1.7 + i * 0.65) * 0.05
+      const ox = (dx / len) * wob
+      const oy = (dy / len) * wob
+      g.globalAlpha = 0.28 + 0.4 * sweep
+      g.strokeStyle = 'rgba(255, 252, 246, 1)'
+      g.beginPath()
+      g.moveTo(screenX(a.x + ox), screenY(a.y + oy))
+      g.lineTo(screenX(b.x + ox), screenY(b.y + oy))
+      g.stroke()
+    }
+  }
+  g.restore()
 }

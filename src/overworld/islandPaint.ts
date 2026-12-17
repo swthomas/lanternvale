@@ -1,7 +1,7 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
 import { type OverMap } from './map.ts'
-import { featherGrassEdge, maskGrassFromDesert, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
+import { breakEdge, featherGrassEdge, maskGrassFromDesert, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -68,7 +68,7 @@ export function paintTexturedIsland(
     g.fillRect(0, 0, g.canvas.width, g.canvas.height)
   }
   const coast = smoothRing(map.island, 3)
-  paintFeatheredCoast(g, coast, X, Y, tp)
+  paintFeatheredCoast(g, coast, X, Y, tp, sandPat)
   fill(scalePoly(map.island, 1.05), sandPat)
   fill(map.island, sandPat)
   for (const bar of map.clearings) {
@@ -94,7 +94,7 @@ export function paintTexturedIsland(
     }
     g.restore()
   }
-  const grassPoly = scalePoly(map.island, theme === 'grove' ? 0.84 : 0.8)
+  const grassPoly = breakEdge(scalePoly(map.island, theme === 'grove' ? 0.84 : 0.8), 0.48, 4)
   if (!phonics) {
     fill(grassPoly, grassPat)
     featherGrassEdge(g, grassPoly, X, Y, sandPat, tp)
@@ -133,7 +133,14 @@ export function paintTexturedIsland(
     }
     g.restore()
     g.globalAlpha = 1
+    g.save()
+    g.beginPath()
+    g.rect(X((forest?.minX ?? 40) - 4), 0, g.canvas.width, g.canvas.height)
+    g.clip()
+    featherGrassEdge(g, grassPoly, X, Y, sandPat, tp)
+    g.restore()
   }
+  paintSeamLife(g, map, grassPoly, X, Y, tp)
   if (!phonics) {
     g.save()
     for (let i = 0; i < 22; i++) {

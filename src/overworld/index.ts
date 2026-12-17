@@ -12,6 +12,7 @@ import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, s
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
+import { drawAnimatedFoam } from './pathPaint'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
@@ -1550,6 +1551,7 @@ export class Overworld {
     const fit = ground / tp
     g.imageSmoothingEnabled = true
     g.drawImage(layer, (left + this.worldPad) * ground, (top + this.worldPad) * ground, this.devW * fit, this.devH * fit, 0, 0, this.devW, this.devH)
+    drawAnimatedFoam(g, this.map, (x) => this.screenX(x), (y) => this.screenY(y), tp, this.t, { w: this.devW, h: this.devH })
     this.drawClouds()
     g.imageSmoothingEnabled = false
     const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
