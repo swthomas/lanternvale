@@ -10,7 +10,7 @@ import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
-import { traceCoverage, traceDone, tracePath, type TraceMark } from './trace'
+import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
@@ -217,13 +217,35 @@ export class Overworld {
       this.wordStep = 0
     }
     if (level === 7 && fresh) this.pictureIndex = 0
-    if (level === 8 && fresh) {
+    if (level === 8 && (fresh || this.review.length === 0)) {
       this.review = buildReview(this.missedLetters, this.missedWords)
       this.reviewIndex = 0
       this.wordStep = 0
     }
+    if (level === 5) this.standNear('G')
+    if (level === 6) this.standNear('P')
+    if (level === 8) {
+      const item = this.review[this.reviewIndex]
+      const letter = !item ? 'S' : item.kind === 'sound' ? item.letter : item.letters[this.wordStep]
+      if (letter) this.standNear(letter)
+    }
     this.blend = null
     this.syncGate()
+  }
+
+  /** Stand a couple of steps from a meadow letter so the whole post is on screen. */
+  private standNear(letter: string): void {
+    const cell = this.map.letters.find((spot) => spot.area === 'meadow' && spot.letter === letter)
+    if (!cell) return
+    for (const [dx, dy] of [[1.8, 0.4], [2.2, 0.2], [-1.8, 0.4], [0.6, 1.8], [1.5, 1.2]] as const) {
+      const x = cell.x + 0.5 + dx
+      const y = cell.y + 0.5 + dy
+      if (!canStand(this.map, x, y)) continue
+      this.body = newBody(x, y)
+      this.cam.x = x
+      this.cam.y = y
+      return
+    }
   }
 
   syncGate(): void {
@@ -274,6 +296,7 @@ export class Overworld {
     if (this.level === 2) return listenTarget(this.listen)
     if (this.level === 3 || this.level === 5) return this.currentSound()
     if (this.level === 4 || this.level === 6) return this.currentWordLetter()
+    if (this.level === 7) return null
     if (this.level === 8) {
       const item = this.review[this.reviewIndex]
       if (!item) return null
@@ -1664,7 +1687,7 @@ export class Overworld {
         items.push({
           y: spot.y,
           draw: () => {
-            drawWordPicture(g, word, this.screenX(spot.x), this.screenY(spot.y), tp * 1.5)
+            drawWordPicture(g, word, this.screenX(spot.x), this.screenY(spot.y) - tp * 0.35, tp * 1.25)
           },
         })
       })
@@ -1967,7 +1990,7 @@ export class Overworld {
     }
     if (!found) {
       const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.06 : 0
-      const ly = footY - tp * (theme.id === 'stump' || theme.id === 'post' ? 0.58 : 0.32)
+      const ly = footY - tp * (theme.id === 'post' ? 1.44 : theme.id === 'stump' ? 0.58 : 0.32)
       if (theme.contrast === 'light-on-dark') {
         const shade = g.createRadialGradient(cx, ly, tp * 0.04, cx, ly, tp * 0.5)
         shade.addColorStop(0, 'rgba(48, 24, 10, 0.5)')
@@ -2244,9 +2267,19 @@ export class Overworld {
         const alpha = mnemonicAlpha(this.soundIndex, count)
         const letter = this.currentSound()
         if (letter && alpha > 0.04) {
+          const card = tp * 1.35
+          const cy = ty + th + 10 + card / 2
           g.save()
+          g.globalAlpha = Math.min(1, alpha + 0.15)
+          g.fillStyle = '#fff6e0'
+          g.strokeStyle = '#6b3d22'
+          g.lineWidth = 3
+          g.beginPath()
+          g.roundRect(this.devW / 2 - card / 2, cy - card / 2, card, card, 12)
+          g.fill()
+          g.stroke()
           g.globalAlpha = alpha
-          drawHint(g, letter, this.devW / 2, this.devH * 0.22, tp * 2.4)
+          drawHint(g, letter, this.devW / 2, cy, card * 0.82)
           g.restore()
         }
       }
@@ -2302,8 +2335,8 @@ export class Overworld {
     document.body.dataset.need = round?.target ?? ''
     document.body.dataset.cards = round?.cards.join('') ?? ''
     const bannerW = Math.min(w * 0.72, 520)
-    const bannerH = Math.max(72, h * 0.1)
-    const bannerY = Math.max(78, h * 0.1)
+    const bannerH = Math.max(120, h * 0.16)
+    const bannerY = Math.max(78, h * 0.08)
     g.fillStyle = '#fff6e0'
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 4
@@ -2312,10 +2345,15 @@ export class Overworld {
     g.fill()
     g.stroke()
     g.fillStyle = '#4a2810'
-    g.font = `700 ${Math.round(bannerH * 0.34)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText(visit.done ? 'A coin for you!' : `Big ${round?.target ?? ''}`, w / 2, bannerY + bannerH * 0.38)
+    if (visit.done) {
+      g.font = `700 ${Math.round(bannerH * 0.28)}px "Trebuchet MS", sans-serif`
+      g.fillText('A coin for you!', w / 2, bannerY + bannerH * 0.38)
+    } else {
+      g.font = `800 ${Math.round(bannerH * 0.62)}px Palatino, "Times New Roman", serif`
+      g.fillText(round?.target ?? '', w / 2, bannerY + bannerH * 0.42)
+    }
     for (let i = 0; i < 5; i++) {
       g.beginPath()
       g.fillStyle = i < (visit.done ? 5 : visit.index) ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
@@ -2435,41 +2473,63 @@ export class Overworld {
     if (!trace) return
     document.body.dataset.trace = '1'
     const g = this.g
-    g.fillStyle = '#f3e2c4'
-    g.fillRect(0, 0, this.devW, this.devH)
+    const w = this.devW
+    const h = this.devH
+    if (!drawRoom(g, 'cottage', w, h)) drawRoom(g, 'hut', w, h)
     const box = trace.box
+    g.save()
+    g.shadowColor = 'rgba(60, 30, 10, 0.28)'
+    g.shadowBlur = 16
+    g.shadowOffsetY = 6
     g.fillStyle = '#fffaf0'
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 6
     g.beginPath()
     g.roundRect(box.x, box.y, box.w, box.h, 24)
     g.fill()
+    g.shadowColor = 'transparent'
     g.stroke()
+    g.restore()
     const path = tracePath(trace.letter)
-    g.fillStyle = '#c4a574'
-    for (const point of path) {
+    const filled = traceCursor(path, trace.marks, 0.2)
+    const radius = Math.max(8, box.w * 0.022)
+    path.forEach((point, index) => {
+      const x = box.x + point[0] * box.w
+      const y = box.y + point[1] * box.h
       g.beginPath()
-      g.arc(box.x + point[0] * box.w, box.y + point[1] * box.h, Math.max(7, box.w * 0.018), 0, Math.PI * 2)
+      g.fillStyle = index < filled ? '#e0a020' : index === 0 ? '#3e6b4f' : '#c4a574'
+      g.arc(x, y, index === 0 ? radius * 1.45 : radius, 0, Math.PI * 2)
       g.fill()
-    }
-    g.strokeStyle = '#4a2810'
-    g.lineWidth = Math.max(10, box.w * 0.03)
-    g.lineCap = 'round'
-    g.lineJoin = 'round'
-    g.beginPath()
-    trace.marks.forEach((mark, index) => {
-      const x = box.x + mark.x * box.w
-      const y = box.y + mark.y * box.h
-      if (index === 0) g.moveTo(x, y)
-      else g.lineTo(x, y)
+      if (index === 0) {
+        g.lineWidth = 3
+        g.strokeStyle = '#24312b'
+        g.stroke()
+      }
     })
-    g.stroke()
+    if (filled === 0 && path.length > 2) {
+      const start = traceStart(trace.letter)
+      const x = box.x + start.point[0] * box.w
+      const y = box.y + start.point[1] * box.h
+      const ang = Math.atan2(start.dir[1], start.dir[0])
+      g.save()
+      g.translate(x + Math.cos(ang) * radius * 3.2, y + Math.sin(ang) * radius * 3.2)
+      g.rotate(ang)
+      g.fillStyle = '#3e6b4f'
+      g.beginPath()
+      g.moveTo(16, 0)
+      g.lineTo(-8, 10)
+      g.lineTo(-8, -10)
+      g.closePath()
+      g.fill()
+      g.restore()
+    }
     g.fillStyle = '#4a2810'
-    g.font = `700 ${Math.round(this.devH * 0.04)}px "Trebuchet MS", sans-serif`
+    g.font = `700 ${Math.round(h * 0.045)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
-    g.fillText(`Trace ${trace.letter}`, this.devW / 2, box.y - 18)
+    g.textBaseline = 'middle'
+    g.fillText(`Trace ${trace.letter}`, w / 2, box.y + 28)
     const exitH = 64
-    this.exitBox = { x: 18, y: this.devH - exitH - 24, w: 140, h: exitH }
+    this.exitBox = { x: 18, y: h - exitH - 24, w: 140, h: exitH }
     g.fillStyle = '#8a5a32'
     g.beginPath()
     g.roundRect(this.exitBox.x, this.exitBox.y, this.exitBox.w, this.exitBox.h, 14)
@@ -2496,8 +2556,14 @@ export class Overworld {
     if (!trace) return
     const path = tracePath(trace.letter)
     if (traceDone(path, trace.marks, 0.2)) {
-      this.sfx.chime()
+      this.purse += 1
+      this.levelCoins += 1
+      this.sfx.coin()
+      this.sfx.cheer()
+      this.toast('A coin for you!')
+      this.onPurse?.()
       this.trace = null
+      delete document.body.dataset.trace
       return
     }
     if (trace.marks.length > 8 && traceCoverage(path, trace.marks, 0.2) < 0.3) this.noteMiss('letter', trace.letter)

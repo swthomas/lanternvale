@@ -26,9 +26,9 @@ export const PHONICS_FOREST_SPAWN = { x: 49.2, y: 14.6 }
 export const PHONICS_MEADOW_SPAWN = { x: 47.2, y: 33.2 }
 /** Three picture spots for the sorting game, kept off the road. */
 export const MEADOW_PICTURES = [
-  { x: 41.2, y: 31.2 },
-  { x: 44.2, y: 28.4 },
-  { x: 40.2, y: 28.4 },
+  { x: 43.8, y: 32.4 },
+  { x: 44.2, y: 35.2 },
+  { x: 50.8, y: 31.4 },
 ]
 
 const NODES: PathNode[] = [
@@ -403,6 +403,14 @@ export function buildPhonicsWorld(): OverMap {
   for (const cell of letters) {
     solid[at(cell.x, cell.y)] = false
     fluid[at(cell.x, cell.y)] = false
+  }
+  for (let i = bushes.length - 1; i >= 0; i--) {
+    const bush = bushes[i]
+    if (MEADOW_PICTURES.some((spot) => Math.hypot(bush.x + 0.5 - spot.x, bush.y + 0.5 - spot.y) < 2.3)) bushes.splice(i, 1)
+  }
+  for (let i = decor.length - 1; i >= 0; i--) {
+    const bit = decor[i]
+    if (bit.tile === 2 && MEADOW_PICTURES.some((spot) => Math.hypot(bit.x + 0.5 - spot.x, bit.y + 0.5 - spot.y) < 2.1)) decor.splice(i, 1)
   }
   for (let i = water.length - 1; i >= 0; i--) {
     if (!fluid[at(water[i].x, water[i].y)]) water.splice(i, 1)

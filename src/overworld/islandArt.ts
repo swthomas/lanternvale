@@ -68,7 +68,7 @@ const SPECS: Record<IslandSpriteName, Spec> = {
   cactus: { tiles: 2.15, anchor: [0, 6] },
   shrub: { tiles: 1.15, anchor: [0, 8] },
   stump: { tiles: 1.05, wide: true, anchor: [0, 10] },
-  post: { tiles: 1.15, wide: true, anchor: [0, 8] },
+  post: { tiles: 2.12, anchor: [0, 8] },
   cottage: { tiles: 3.1, anchor: [0, 6] },
 }
 

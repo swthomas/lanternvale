@@ -59,6 +59,23 @@ test('twins start with c o s and keep confusing letters apart', () => {
 
 test('a generous trace accepts a wobbly path and rejects a scribble in the corner', () => {
   const path = tracePath('C')
+  assert.ok(path.length >= 12)
+  let minStep = Infinity
+  let maxStep = 0
+  for (let i = 1; i < path.length; i++) {
+    const step = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1])
+    minStep = Math.min(minStep, step)
+    maxStep = Math.max(maxStep, step)
+    if (i < path.length - 1) {
+      const ax = path[i][0] - path[i - 1][0]
+      const ay = path[i][1] - path[i - 1][1]
+      const bx = path[i + 1][0] - path[i][0]
+      const by = path[i + 1][1] - path[i][1]
+      const dot = (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by))
+      assert.ok(dot > 0.9, `C kinks at ${i} (${dot.toFixed(2)})`)
+    }
+  }
+  assert.ok(maxStep / minStep < 1.8, 'dots are evenly spaced')
   const marks = path.map(([x, y]) => ({ x: x + 0.04, y: y - 0.03 }))
   assert.ok(traceCoverage(path, marks, 0.2) >= 0.72)
   assert.equal(traceDone(path, marks, 0.2), true)
