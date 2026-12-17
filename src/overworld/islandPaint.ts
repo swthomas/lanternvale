@@ -205,6 +205,17 @@ export function paintTexturedIsland(
       g.restore()
     }
   }
+  if (phonics) {
+    g.save()
+    trace(map.island)
+    g.clip()
+    const wash = g.createLinearGradient(0, Y(28), 0, Y(34))
+    wash.addColorStop(0, 'rgba(176, 206, 96, 0)')
+    wash.addColorStop(1, 'rgba(176, 206, 96, 0.42)')
+    g.fillStyle = wash
+    g.fillRect(0, Y(28), g.canvas.width, g.canvas.height)
+    g.restore()
+  }
   const warm = g.createRadialGradient(X(originX), Y(originY), tp * 3, X(originX), Y(originY), tp * 24)
   warm.addColorStop(0, 'rgba(255, 214, 150, 0.1)')
   warm.addColorStop(0.7, 'rgba(255, 214, 150, 0)')

@@ -16,12 +16,20 @@ import {
 import { soundRound } from './phonics.ts'
 
 const W = 78
-const H = 36
+const H = 50
 const CX = 38
 const CY = 17
 
 /** Level 4 starts on the forest road, on the east side of the bridge. */
 export const PHONICS_FOREST_SPAWN = { x: 49.2, y: 14.6 }
+/** Levels 5 to 8 start in the meadow, south of the forest. */
+export const PHONICS_MEADOW_SPAWN = { x: 47.2, y: 33.2 }
+/** Three picture spots for the sorting game, kept off the road. */
+export const MEADOW_PICTURES = [
+  { x: 41.2, y: 31.2 },
+  { x: 44.2, y: 28.4 },
+  { x: 40.2, y: 28.4 },
+]
 
 const NODES: PathNode[] = [
   { id: 'camp', x: 15, y: 20 },
@@ -33,6 +41,11 @@ const NODES: PathNode[] = [
   { id: 'cabin', x: 51.5, y: 11.8 },
   { id: 'glade', x: 55.5, y: 21.5 },
   { id: 'east', x: 65.5, y: 15.2 },
+  { id: 'lip', x: 50, y: 27 },
+  { id: 'gate', x: 48, y: 31.2 },
+  { id: 'mnear', x: 46.2, y: 34.2 },
+  { id: 'mfar', x: 53.8, y: 34.2 },
+  { id: 'cot', x: 53.8, y: 31.4 },
 ]
 
 const EDGES: PathEdge[] = [
@@ -46,6 +59,11 @@ const EDGES: PathEdge[] = [
   { a: 'far', b: 'glade', bridge: false },
   { a: 'cabin', b: 'east', bridge: false },
   { a: 'glade', b: 'east', bridge: false },
+  { a: 'glade', b: 'lip', bridge: false },
+  { a: 'lip', b: 'gate', bridge: false },
+  { a: 'gate', b: 'mnear', bridge: false },
+  { a: 'mnear', b: 'mfar', bridge: true },
+  { a: 'mfar', b: 'cot', bridge: false },
 ]
 
 function angDist(a: number, b: number): number {
@@ -81,6 +99,9 @@ function coastPoint(angle: number): { x: number; y: number } {
   const south = bump(angle, 1.55, 0.4)
   y += south * 3.6
   x += south * 1.4
+  const meadow = bump(angle, 1.22, 0.46)
+  y += meadow * 14
+  x += meadow * 3.2
   return { x, y }
 }
 
@@ -126,13 +147,18 @@ export function buildPhonicsWorld(): OverMap {
   const island = outline()
   const near = nodeById('near')
   const far = nodeById('far')
+  const mnear = nodeById('mnear')
+  const mfar = nodeById('mfar')
   const bridge = { x1: near.x, y1: near.y, x2: far.x, y2: far.y, half: 0.5 }
+  const meadowBridge = { x1: mnear.x, y1: mnear.y, x2: mfar.x, y2: mfar.y, half: 0.5 }
+  const bridges = [bridge, meadowBridge]
   const midX = (near.x + far.x) / 2
   const midY = (near.y + far.y) / 2
   const ponds: Pond[] = [
     { cx: midX, cy: midY, rx: 3.05, ry: 2.35, salt: 0.7 },
     { cx: 23.2, cy: 17.4, rx: 1.45, ry: 0.95, salt: 1.1 },
     { cx: 57.2, cy: 23.5, rx: 2.1, ry: 0.85, salt: 1.6 },
+    { cx: (mnear.x + mfar.x) / 2, cy: mnear.y, rx: 2.35, ry: 1.45, salt: 0.9 },
   ]
   const roads: Road[] = EDGES.map((edge, index) => {
     const a = nodeById(edge.a)
@@ -152,7 +178,7 @@ export function buildPhonicsWorld(): OverMap {
         if (distSeg(line[i].x, line[i].y, line[i + 1].x, line[i + 1].y, x, y) < gap) return true
       }
     }
-    return distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y) < gap
+    return bridges.some((span) => distSeg(span.x1, span.y1, span.x2, span.y2, x, y) < gap)
   }
   const wet = (x: number, y: number, pad: number) => {
     for (const pond of ponds) {
@@ -200,21 +226,25 @@ export function buildPhonicsWorld(): OverMap {
       }
     }
   }
-  carve(bridge.x1, bridge.y1, bridge.x2, bridge.y2)
+  for (const span of bridges) carve(span.x1, span.y1, span.x2, span.y2)
 
   const letters: LetterSpot[] = []
-  const take = (letter: string, area: 'desert' | 'forest', x: number, y: number) => {
+  const take = (letter: string, area: 'desert' | 'forest' | 'meadow', x: number, y: number) => {
     for (let ring = 0; ring <= 8; ring += 0.5) {
       const steps = ring === 0 ? 1 : 10
       for (let i = 0; i < steps; i++) {
         const ang = (i / steps) * Math.PI * 2
         const px = Math.round(x + Math.cos(ang) * ring)
         const py = Math.round(y + Math.sin(ang) * ring * 0.85)
-        if (area === 'desert' ? px > 34 : px < 46) continue
+        if (area === 'desert' && px > 34) continue
+        if (area === 'forest' && px < 46) continue
+        if (area === 'meadow' && py < 29) continue
         if (!dryLand(px + 0.5, py + 0.5, 1.5)) continue
         if (nearRoad(px + 0.5, py + 0.5, 1.55)) continue
-        if (letters.some((cell) => Math.hypot(cell.x - px, cell.y - py) < 3.6)) continue
-        letters.push({ letter, x: px, y: py, theme: area === 'desert' ? 'rock' : 'stump', area })
+        const apart = area === 'meadow' ? 2.15 : 3.6
+        if (letters.some((cell) => Math.hypot(cell.x - px, cell.y - py) < apart)) continue
+        const theme = area === 'desert' ? 'rock' : area === 'forest' ? 'stump' : 'post'
+        letters.push({ letter, x: px, y: py, theme, area })
         return
       }
     }
@@ -241,6 +271,14 @@ export function buildPhonicsWorld(): OverMap {
     ['S', 54, 10],
   ]
   for (const [letter, x, y] of forestWish) take(letter, 'forest', x, y)
+  const meadowWish: [string, number, number][] = [
+    ['B', 40, 30], ['F', 46, 30], ['L', 39, 31], ['P', 52, 33],
+    ['G', 41, 33], ['O', 46, 34], ['C', 44, 32], ['K', 50, 34],
+    ['E', 37, 32], ['U', 48, 36], ['R', 42, 35], ['H', 53, 34],
+    ['T', 38, 34], ['D', 45, 31], ['N', 51, 31],
+    ['S', 36, 31], ['A', 37, 34], ['M', 43, 36], ['D', 36, 30],
+  ]
+  for (const [letter, x, y] of meadowWish) take(letter, 'meadow', x, y)
 
   const houses: OverMap['houses'] = []
   const cabin = { x: 51, y: 7, roof: 'blue' as const, spot: null }
@@ -264,13 +302,13 @@ export function buildPhonicsWorld(): OverMap {
   }
   for (let y = 3; y < H - 3; y++) {
     for (let x = 3; x < W - 3; x++) {
-      if (x < 40) continue
+      if (x < 40 || y > 29) continue
       if (hash(x, y, 4) > 0.2) continue
       const kind = hash(x, y, 6) < 0.55 ? 'leaf' : 'palm'
       pushTree(x, y, kind, 0.85 + hash(x, y, 2) * 0.35, kind === 'palm' ? 2.35 : 2.15)
     }
   }
-  for (let y = 4; y < H - 4 && trees.filter((tree) => tree.kind === 'leaf').length < 34; y++) {
+  for (let y = 4; y < 30 && trees.filter((tree) => tree.kind === 'leaf').length < 34; y++) {
     for (let x = 46; x < W - 4 && trees.filter((tree) => tree.kind === 'leaf').length < 34; x++) {
       if (hash(x, y, 8) > 0.72) continue
       pushTree(x, y, 'leaf', 0.9 + hash(x, y, 3) * 0.25, 2.15)
@@ -286,6 +324,12 @@ export function buildPhonicsWorld(): OverMap {
     for (let x = 4; x < 36 && trees.filter((tree) => tree.kind === 'cactus').length < 12; x++) {
       if (hash(x, y, 12) > 0.09) continue
       pushTree(x, y, 'cactus', 0.9 + hash(x, y, 7) * 0.25, 2.3)
+    }
+  }
+  for (let y = 30; y < H - 4 && trees.filter((tree) => tree.y >= 30).length < 14; y++) {
+    for (let x = 38; x < 68 && trees.filter((tree) => tree.y >= 30).length < 14; x++) {
+      if (hash(x, y, 21) > 0.14) continue
+      pushTree(x, y, 'leaf', 0.88, 2.3)
     }
   }
 
@@ -332,6 +376,12 @@ export function buildPhonicsWorld(): OverMap {
       pushDecor(x, y, 2, 1.6)
     }
   }
+  for (let y = 30; y < H - 4; y++) {
+    for (let x = 38; x < 68; x++) {
+      if (hash(x, y, 23) > 0.1) continue
+      pushDecor(x, y, 2, 1.5)
+    }
+  }
 
   const props = (
     [
@@ -341,9 +391,11 @@ export function buildPhonicsWorld(): OverMap {
   ).filter((prop) => dryLand(prop.x, prop.y, 1.1) && !nearRoad(prop.x, prop.y, 1.5) && !tooClose(prop.x, prop.y, 2.2))
   const falls = { x: 55, y: 23.6, kind: 'falls' as const, scale: 0.9 }
   if (pointInPolygon(island, falls.x, falls.y) && !nearRoad(falls.x, falls.y, 1.4) && !tooClose(falls.x, falls.y, 2)) props.push(falls)
+  const cottage = { x: 56, y: 28, kind: 'cottage' as const, scale: 1 }
+  if (dryLand(cottage.x, cottage.y, 0.9) && !nearRoad(cottage.x, cottage.y, 1.2) && !tooClose(cottage.x, cottage.y, 1.35)) props.push(cottage)
 
   const spawn = { x: 15.4, y: 20.3 }
-  const keepOpen = [spawn, PHONICS_FOREST_SPAWN]
+  const keepOpen = [spawn, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN, ...MEADOW_PICTURES]
   for (const spot of keepOpen) {
     solid[at(Math.floor(spot.x), Math.floor(spot.y))] = false
     fluid[at(Math.floor(spot.x), Math.floor(spot.y))] = false
@@ -392,11 +444,12 @@ export function buildPhonicsWorld(): OverMap {
     glints,
     island,
     graph: { nodes: NODES.map((node) => ({ ...node })), edges: EDGES.map((edge) => ({ ...edge })) },
-    bridges: [bridge],
+    bridges,
     props,
     biomes: [
       { name: 'desert', minX: 6, maxX: 39, tint: 'rgba(214, 170, 96, 0.0)' },
       { name: 'forest', minX: 42, maxX: 72, tint: 'rgba(64, 130, 72, 0.0)' },
+      { name: 'meadow', minX: 36, maxX: 70, tint: 'rgba(170, 200, 90, 0.0)' },
     ],
   }
 }

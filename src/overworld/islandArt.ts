@@ -30,6 +30,8 @@ export type IslandSpriteName =
   | 'cactus'
   | 'shrub'
   | 'stump'
+  | 'post'
+  | 'cottage'
 
 type Spec = {
   /** Draw height in tiles, unless `wide` is set (then this is the width). */
@@ -66,6 +68,8 @@ const SPECS: Record<IslandSpriteName, Spec> = {
   cactus: { tiles: 2.15, anchor: [0, 6] },
   shrub: { tiles: 1.15, anchor: [0, 8] },
   stump: { tiles: 1.05, wide: true, anchor: [0, 10] },
+  post: { tiles: 1.15, wide: true, anchor: [0, 8] },
+  cottage: { tiles: 3.1, anchor: [0, 6] },
 }
 
 const NAMES = Object.keys(SPECS) as IslandSpriteName[]
@@ -166,11 +170,13 @@ export function holderTiles(name: 'coconut' | 'shell_scallop'): number {
 
 const FACING_COL = { down: 0, left: 1, right: 2, up: 3 } as const
 const heroSheets: { boy: HTMLImageElement | null; girl: HTMLImageElement | null } = { boy: null, girl: null }
-const rooms: { hut: HTMLImageElement | null; treehouse: HTMLImageElement | null; market: HTMLImageElement | null } = {
+const rooms: { hut: HTMLImageElement | null; treehouse: HTMLImageElement | null; market: HTMLImageElement | null; cottage: HTMLImageElement | null } = {
   hut: null,
   treehouse: null,
   market: null,
+  cottage: null,
 }
+const hints = new Map<string, HTMLImageElement>()
 const wordPictures = new Map<string, HTMLImageElement>()
 let shadowCanvas: HTMLCanvasElement | null = null
 
@@ -192,24 +198,36 @@ function shadowSprite(): HTMLCanvasElement {
 
 export async function loadHeroSheet(base: string): Promise<void> {
   const root = base.endsWith('/') ? base : `${base}/`
-  const [boy, girl, hut, tree, market, room] = await Promise.all([
+  const [boy, girl, hut, tree, market, room, cottage, cottageRoom] = await Promise.all([
     loadImage(`${root}art/island/hero_boy.webp`),
     loadImage(`${root}art/island/hero_girl.webp`),
     loadImage(`${root}art/island/hut_interior.webp`),
     loadImage(`${root}art/island/treehouse_interior.webp`),
     loadImage(`${root}art/island/market.webp`),
     loadImage(`${root}art/island/market_interior.webp`),
+    loadImage(`${root}art/island/cottage.webp`),
+    loadImage(`${root}art/island/cottage-interior.webp`),
   ])
   heroSheets.boy = boy
   heroSheets.girl = girl
   rooms.hut = hut
   rooms.treehouse = tree
   rooms.market = room
+  rooms.cottage = cottageRoom
   if (market) images.set('market', market)
+  if (cottage) images.set('cottage', cottage)
+  const words = ['map', 'pan', 'pin', 'mat', 'pot', 'top', 'hot', 'red', 'ten', 'bed', 'sun', 'cup', 'mud', 'hug', 'step', 'flag', 'drip', 'clap']
+  const hintLetters = ['s', 'a', 't', 'p', 'i', 'n', 'm', 'd', 'g', 'o', 'c', 'k', 'e', 'u', 'r', 'h', 'b', 'f', 'l']
   await Promise.all(
-    ['map', 'pan', 'pin', 'mat'].map(async (word) => {
+    words.map(async (word) => {
       const picture = await loadImage(`${root}art/island/word-${word}.webp`)
       if (picture) wordPictures.set(word, picture)
+    }),
+  )
+  await Promise.all(
+    hintLetters.map(async (letter) => {
+      const picture = await loadImage(`${root}art/island/hint-${letter}.webp`)
+      if (picture) hints.set(letter, picture)
     }),
   )
 }
@@ -244,6 +262,14 @@ export function drawPaintedHero(
 }
 
 /** Painted hut or treehouse room, covering the canvas. */
+export function drawHint(g: CanvasRenderingContext2D, letter: string, x: number, y: number, size: number): boolean {
+  const image = hints.get(letter.toLowerCase())
+  if (!image) return false
+  const w = size * (image.width / image.height)
+  g.drawImage(image, x - w / 2, y - size / 2, w, size)
+  return true
+}
+
 export function drawWordPicture(g: CanvasRenderingContext2D, word: string, x: number, y: number, size: number): boolean {
   const image = wordPictures.get(word)
   if (!image) return false
@@ -252,7 +278,7 @@ export function drawWordPicture(g: CanvasRenderingContext2D, word: string, x: nu
   return true
 }
 
-export function drawRoom(g: CanvasRenderingContext2D, kind: 'hut' | 'treehouse' | 'market', width: number, height: number): boolean {
+export function drawRoom(g: CanvasRenderingContext2D, kind: 'hut' | 'treehouse' | 'market' | 'cottage', width: number, height: number): boolean {
   const image = rooms[kind]
   if (!image) return false
   const scale = Math.max(width / image.width, height / image.height)

@@ -8,12 +8,12 @@ export type SpotId = 'letters' | 'numbers' | 'reward' | 'hunt'
 export type Spot = { id: SpotId; x: number; y: number; icon: string }
 export type House = { x: number; y: number; roof: 'red' | 'blue'; spot: SpotId | null }
 export type Coin = { x: number; y: number }
-export type LetterSpot = { letter: string; x: number; y: number; theme?: string; area?: 'desert' | 'forest' }
+export type LetterSpot = { letter: string; x: number; y: number; theme?: string; area?: 'desert' | 'forest' | 'meadow' }
 
 export type PathNode = { id: string; x: number; y: number }
 export type PathEdge = { a: string; b: string; bridge: boolean }
 export type Bridge = { x1: number; y1: number; x2: number; y2: number; half: number }
-export type Prop = { x: number; y: number; kind: 'lighthouse' | 'treehouse' | 'boat' | 'dock' | 'falls' | 'gazebo' | 'market'; scale: number }
+export type Prop = { x: number; y: number; kind: 'lighthouse' | 'treehouse' | 'boat' | 'dock' | 'falls' | 'gazebo' | 'market' | 'cottage'; scale: number }
 
 /** A to Z, in order, along a short walk. The whole path covers the village. */
 export const ALPHABET_CELLS: LetterSpot[] = [

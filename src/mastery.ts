@@ -30,11 +30,17 @@ export type WorldSave = {
   shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
-  /** 1 alphabet, 2 listen, 3 sounds, 4 word blending. */
-  level: 1 | 2 | 3 | 4
+  /** 1 alphabet through 8 review. */
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
   level1Done: boolean
   level2Done: boolean
   level3Done: boolean
+  level4Done: boolean
+  level5Done: boolean
+  level6Done: boolean
+  level7Done: boolean
+  missedLetters: string[]
+  missedWords: string[]
   listenOrder: string[]
   listenIndex: number
   soundIndex: number
@@ -72,6 +78,12 @@ export function emptyWorld(): WorldSave {
     level1Done: false,
     level2Done: false,
     level3Done: false,
+    level4Done: false,
+    level5Done: false,
+    level6Done: false,
+    level7Done: false,
+    missedLetters: [],
+    missedWords: [],
     listenOrder: [],
     listenIndex: 0,
     soundIndex: 0,
@@ -166,10 +178,16 @@ function readWorld(value: unknown): WorldSave {
     matchCorrect: clampCount(row.matchCorrect, 999),
     shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
-    level: row.level === 2 || row.level === 3 || row.level === 4 ? row.level : 1,
+    level: row.level === 2 || row.level === 3 || row.level === 4 || row.level === 5 || row.level === 6 || row.level === 7 || row.level === 8 ? row.level : 1,
     level1Done: row.level1Done === true,
     level2Done: row.level2Done === true,
     level3Done: row.level3Done === true,
+    level4Done: row.level4Done === true,
+    level5Done: row.level5Done === true,
+    level6Done: row.level6Done === true,
+    level7Done: row.level7Done === true,
+    missedLetters: Array.isArray(row.missedLetters) ? row.missedLetters.filter((item): item is string => typeof item === 'string').slice(0, 12) : [],
+    missedWords: Array.isArray(row.missedWords) ? row.missedWords.filter((item): item is string => typeof item === 'string').slice(0, 12) : [],
     listenOrder: Array.isArray(row.listenOrder)
       ? row.listenOrder.filter((item): item is string => typeof item === 'string' && item.length === 1).map((item) => item.toUpperCase())
       : [],

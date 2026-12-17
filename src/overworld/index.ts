@@ -4,11 +4,13 @@ import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoi
 import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
-import { buildPhonicsWorld, PHONICS_FOREST_SPAWN } from './phonicsMap'
-import { CVC_WORDS, SOUND_COUNT, soundRound } from './phonics'
+import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
+import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { heroSource, rewardStandOff } from './heroSheet'
-import { blitIsland, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
+import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
+import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
+import { traceCoverage, traceDone, tracePath, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
@@ -71,16 +73,28 @@ export class Overworld {
   shotsLeft = 0
   lastScore = 0
   lastGoal = 3
-  level: 1 | 2 | 3 | 4 = 1
+  level: GameLevel = 1
   level1Done = false
   level2Done = false
   level3Done = false
+  level4Done = false
+  level5Done = false
+  level6Done = false
+  level7Done = false
   soundIndex = 0
   wordIndex = 0
   wordStep = 0
+  pictureIndex = 0
+  pictureCool = 0
+  review: ReviewItem[] = []
+  reviewIndex = 0
+  missedLetters: string[] = []
+  missedWords: string[] = []
+  twins: TwinsVisit | null = null
+  trace: { letter: string; marks: TraceMark[]; box: { x: number; y: number; w: number; h: number } } | null = null
   listen: ListenState = newListen(pickListenRound(() => Math.random()))
   levelCoins = 0
-  onLevelComplete: ((level: 1 | 2 | 3 | 4) => void) | null = null
+  onLevelComplete: ((level: GameLevel) => void) | null = null
   onGate: (() => void) | null = null
   demos: string[] = []
 
@@ -117,6 +131,7 @@ export class Overworld {
   private doorCool = 0
   private cardBoxes: { x: number; y: number; w: number; h: number }[] = []
   private exitBox: { x: number; y: number; w: number; h: number } | null = null
+  private traceBox: { x: number; y: number; w: number; h: number } | null = null
   private heroVeil = false
   private blend: { word: string; life: number } | null = null
   private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean; pending: number | null; cell: string } | null = null
@@ -177,14 +192,14 @@ export class Overworld {
   }
 
   /** Swap the village, the grove, or the phonics island. */
-  enterLevel(level: 1 | 2 | 3 | 4, fresh = false): void {
+  enterLevel(level: GameLevel, fresh = false): void {
     this.level = level
     this.theme = level === 2 || level === 4 ? 'grove' : 'village'
     this.art = null
     this.worldLayer = null
     this.worldStamp = ''
     this.map = level === 2 ? buildGrove() : level >= 3 ? buildPhonicsWorld() : buildMap()
-    const spawn = level === 4 ? PHONICS_FOREST_SPAWN : this.map.spawn
+    const spawn = level === 4 ? PHONICS_FOREST_SPAWN : level >= 5 ? PHONICS_MEADOW_SPAWN : this.map.spawn
     this.body = newBody(spawn.x, spawn.y)
     this.path = []
     this.guide = []
@@ -196,9 +211,15 @@ export class Overworld {
     this.cam.x = this.body.x
     this.cam.y = this.body.y
     if (level === 2 && (fresh || this.listen.order.length < 2)) this.listen = newListen(pickListenRound(() => Math.random()))
-    if (level === 3 && fresh) this.soundIndex = 0
-    if (level === 4 && fresh) {
+    if ((level === 3 || level === 5) && fresh) this.soundIndex = 0
+    if ((level === 4 || level === 6) && fresh) {
       this.wordIndex = 0
+      this.wordStep = 0
+    }
+    if (level === 7 && fresh) this.pictureIndex = 0
+    if (level === 8 && fresh) {
+      this.review = buildReview(this.missedLetters, this.missedWords)
+      this.reviewIndex = 0
       this.wordStep = 0
     }
     this.blend = null
@@ -215,20 +236,50 @@ export class Overworld {
     return this.level === 2 ? listenTarget(this.listen) : null
   }
 
+  private soundList(): string[] {
+    return this.level === 5 ? ['G', 'O', 'C', 'K', 'E', 'U', 'R', 'H', 'B', 'F', 'L'] : soundRound()
+  }
+
+  currentPictureSound(): string | null {
+    return L7_ROUNDS[this.pictureIndex]?.sound ?? null
+  }
+
+  shownReview(): string | null {
+    const item = this.review[this.reviewIndex]
+    if (!item || item.kind !== 'sound') return null
+    return item.letter
+  }
+
   currentSound(): string | null {
-    if (this.level !== 3 || this.soundIndex >= SOUND_COUNT) return null
-    return soundRound()[this.soundIndex] ?? null
+    if (this.level !== 3 && this.level !== 5) return null
+    return this.soundList()[this.soundIndex] ?? null
+  }
+
+  private wordList(): { word: string; letters: [string, string, string] }[] {
+    return this.level === 6 ? L6_WORDS : CVC_WORDS
   }
 
   currentWordLetter(): string | null {
-    if (this.level !== 4 || this.wordIndex >= CVC_WORDS.length) return null
-    return CVC_WORDS[this.wordIndex].letters[this.wordStep] ?? null
+    if (this.level === 8) {
+      const item = this.review[this.reviewIndex]
+      if (!item || item.kind !== 'word') return null
+      return item.letters[this.wordStep] ?? null
+    }
+    if (this.level !== 4 && this.level !== 6) return null
+    const word = this.wordList()[this.wordIndex]
+    return word?.letters[this.wordStep] ?? null
   }
 
   private shownLetter(): string | null {
     if (this.level === 2) return listenTarget(this.listen)
-    if (this.level === 3) return this.currentSound()
-    if (this.level === 4) return this.currentWordLetter()
+    if (this.level === 3 || this.level === 5) return this.currentSound()
+    if (this.level === 4 || this.level === 6) return this.currentWordLetter()
+    if (this.level === 8) {
+      const item = this.review[this.reviewIndex]
+      if (!item) return null
+      if (item.kind === 'sound') return item.letter
+      return item.letters[this.wordStep] ?? null
+    }
     return letterOf(this.alpha.found)
   }
 
@@ -241,8 +292,7 @@ export class Overworld {
     this.levelCoins = 0
     this.misses = 0
     if (this.level === 2) this.enterLevel(2, true)
-    else if (this.level === 3) this.enterLevel(3, true)
-    else if (this.level === 4) this.enterLevel(4, true)
+    else if (this.level >= 3) this.enterLevel(this.level, true)
     else {
       this.alpha = newAlpha()
       this.progress.lit.letters = 0
@@ -586,6 +636,10 @@ export class Overworld {
       if (!k) return
       e.preventDefault()
       this.sfx.unlock()
+      if (this.twins) {
+        if (k === 'act' && !e.repeat) this.confirmTwin()
+        return
+      }
       if (this.visit) {
         if (k === 'left' && !e.repeat) this.moveCard(-1, 0)
         if (k === 'right' && !e.repeat) this.moveCard(1, 0)
@@ -623,11 +677,30 @@ export class Overworld {
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.running || !e.isPrimary) return
       this.sfx.unlock()
-      if (this.visit) {
+      if (this.trace) {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
-        this.pickHut(sx, sy)
+        this.tracePointer(sx, sy, true)
+        const move = (ev: PointerEvent) => {
+          const box = this.canvas.getBoundingClientRect()
+          this.tracePointer(((ev.clientX - box.left) / box.width) * this.devW, ((ev.clientY - box.top) / box.height) * this.devH, false)
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          this.finishTraceStroke()
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        return
+      }
+      if (this.twins || this.visit) {
+        const rect = this.canvas.getBoundingClientRect()
+        const sx = ((e.clientX - rect.left) / rect.width) * this.devW
+        const sy = ((e.clientY - rect.top) / rect.height) * this.devH
+        if (this.twins) this.pickTwins(sx, sy)
+        else this.pickHut(sx, sy)
         return
       }
       if (this.mode === 'throws') {
@@ -712,6 +785,15 @@ export class Overworld {
       }
       return
     }
+    if (this.twins) {
+      const asking = this.twins.message
+      this.twins = tickTwins(this.twins, dt)
+      if (asking === 'yes' && this.twins.message === '') {
+        const round = currentTwins(this.twins)
+        if (round) this.onHut?.({ kind: 'ask', letter: round.target })
+      }
+      return
+    }
     if (this.doorCool > 0) this.doorCool = Math.max(0, this.doorCool - dt)
     if (this.mode === 'throws' && this.round) {
       this.stepThrows(dt)
@@ -776,8 +858,10 @@ export class Overworld {
     }
     if (this.mode === 'roam') {
       if (this.level === 2) this.stepListen(dt)
-      else if (this.level === 3) this.stepSound(dt)
-      else if (this.level === 4) this.stepWords(dt)
+      else if (this.level === 3 || this.level === 5) this.stepSound(dt)
+      else if (this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')) this.stepWords(dt)
+      else if (this.level === 7) this.stepPictures(dt)
+      else if (this.level === 8) this.stepReview(dt)
       else {
         this.stepAlphabet(dt)
         this.stepGuide(dt)
@@ -899,19 +983,28 @@ export class Overworld {
     if (Math.floor(this.body.x) === VILLAGE_GATE.x && Math.floor(this.body.y) === VILLAGE_GATE.y) this.onGate?.()
   }
 
+  private letterArea(): 'desert' | 'forest' | 'meadow' | null {
+    if (this.level === 3) return 'desert'
+    if (this.level === 4) return 'forest'
+    if (this.level === 5 || this.level === 6 || this.level === 8) return 'meadow'
+    return null
+  }
+
   private stepSound(_dt: number): void {
     const target = this.currentSound()
     if (!target) return
-    const cell = this.map.letters.find((item) => item.area === 'desert' && item.letter === target)
+    const area = this.letterArea()
+    const cell = this.map.letters.find((item) => item.area === area && item.letter === target)
     if (!cell || Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y) > 0.72) return
     this.soundIndex += 1
     this.hop = 0.55
     this.letterPop[target] = 0.45
     this.levelCoins += 1
     this.sfx.chime()
-    const finished = this.soundIndex >= SOUND_COUNT
+    const finished = this.soundIndex >= this.soundList().length
     if (finished) {
-      this.level3Done = true
+      if (this.level === 5) this.level5Done = true
+      else this.level3Done = true
       this.sfx.cheer()
     }
     this.onAlphabet?.({
@@ -922,15 +1015,26 @@ export class Overworld {
       finished,
       reward: false,
     })
-    if (finished) this.onLevelComplete?.(3)
+    if (finished) this.onLevelComplete?.(this.level)
+  }
+
+  private activeWord(): { word: string; letters: [string, string, string] } | null {
+    if (this.level === 8) {
+      const item = this.review[this.reviewIndex]
+      if (!item || item.kind !== 'word') return null
+      return { word: item.word, letters: item.letters }
+    }
+    if (this.level !== 4 && this.level !== 6) return null
+    return this.wordList()[this.wordIndex] ?? null
   }
 
   private stepWords(_dt: number): void {
     if (this.blend) return
-    const word = CVC_WORDS[this.wordIndex]
+    const word = this.activeWord()
     const target = this.currentWordLetter()
     if (!word || !target) return
-    const cell = this.map.letters.find((item) => item.area === 'forest' && item.letter === target)
+    const area = this.letterArea()
+    const cell = this.map.letters.find((item) => item.area === area && item.letter === target)
     if (!cell || Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y) > 0.72) return
     this.hop = 0.55
     this.letterPop[target] = 0.45
@@ -941,18 +1045,26 @@ export class Overworld {
         kind: 'correct',
         letter: target,
         need: word.letters[this.wordStep] ?? target,
-        found: this.wordIndex,
+        found: this.level === 8 ? this.reviewIndex : this.wordIndex,
         finished: false,
         reward: false,
       })
       return
     }
     this.blend = { word: word.word, life: 2.4 }
-    this.wordIndex += 1
     this.wordStep = 0
     this.levelCoins += 1
     this.sfx.cheer()
-    const finished = this.wordIndex >= CVC_WORDS.length
+    if (this.level === 8) {
+      this.reviewIndex += 1
+      const finished = this.reviewIndex >= this.review.length
+      this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: word.word, need: word.word, found: this.reviewIndex, finished, reward: false })
+      if (finished) this.onLevelComplete?.(8)
+      return
+    }
+    this.wordIndex += 1
+    const finished = this.wordIndex >= this.wordList().length
+    if (finished && this.level === 6) this.level6Done = true
     this.onAlphabet?.({
       kind: finished ? 'done' : 'correct',
       letter: word.word,
@@ -961,7 +1073,62 @@ export class Overworld {
       finished,
       reward: false,
     })
-    if (finished) this.onLevelComplete?.(4)
+    if (finished) this.onLevelComplete?.(this.level)
+  }
+
+  private stepPictures(dt: number): void {
+    if (this.pictureCool > 0) {
+      this.pictureCool = Math.max(0, this.pictureCool - dt)
+      return
+    }
+    const round = L7_ROUNDS[this.pictureIndex]
+    if (!round) return
+    for (let i = 0; i < round.choices.length; i++) {
+      const spot = MEADOW_PICTURES[i]
+      if (!spot || Math.hypot(spot.x - this.body.x, spot.y - this.body.y) > 0.9) continue
+      const word = round.choices[i]
+      if (word[0].toUpperCase() !== round.sound) {
+        this.noteMiss('letter', round.sound)
+        this.noteMiss('word', word)
+        this.pictureCool = 0.7
+        this.onAlphabet?.({ kind: 'wrong', letter: word, need: round.sound, found: this.pictureIndex, finished: false, reward: false })
+        return
+      }
+      this.pictureIndex += 1
+      this.hop = 0.55
+      this.levelCoins += 1
+      this.sfx.chime()
+      const finished = this.pictureIndex >= L7_ROUNDS.length
+      if (finished) {
+        this.level7Done = true
+        this.sfx.cheer()
+      }
+      this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: round.sound, need: round.sound, found: this.pictureIndex, finished, reward: false })
+      if (finished) this.onLevelComplete?.(7)
+      return
+    }
+  }
+
+  private stepReview(_dt: number): void {
+    const item = this.review[this.reviewIndex]
+    if (!item || item.kind === 'word') return
+    const cell = this.map.letters.find((spot) => spot.area === 'meadow' && spot.letter === item.letter)
+    if (!cell || Math.hypot(cell.x + 0.5 - this.body.x, cell.y + 0.5 - this.body.y) > 0.72) return
+    this.reviewIndex += 1
+    this.hop = 0.55
+    this.letterPop[item.letter] = 0.45
+    this.sfx.chime()
+    const finished = this.reviewIndex >= this.review.length
+    this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: item.letter, need: item.letter, found: this.reviewIndex, finished, reward: false })
+    if (finished) this.onLevelComplete?.(8)
+  }
+
+  noteMiss(kind: 'letter' | 'word', value: string): void {
+    const list = kind === 'letter' ? this.missedLetters : this.missedWords
+    const key = value.toLowerCase()
+    if (list.some((item) => item.toLowerCase() === key)) return
+    list.push(kind === 'letter' ? value.toUpperCase() : value.toLowerCase())
+    if (list.length > 12) list.shift()
   }
 
   private stepListen(dt: number): void {
@@ -1203,6 +1370,19 @@ export class Overworld {
   }
 
   private enterDoor(door: HutVisit['door']): void {
+    if (door.kind === 'cottage') {
+      this.twins = startTwins()
+      this.visit = null
+      this.trace = null
+      this.path = []
+      this.keys = { left: false, right: false, up: false, down: false }
+      this.sfx.door()
+      document.body.dataset.hut = 'play'
+      this.onHud?.()
+      const round = currentTwins(this.twins)
+      if (round) this.onHut?.({ kind: 'ask', letter: round.target })
+      return
+    }
     this.visit = startVisit(door)
     this.path = []
     this.keys = { left: false, right: false, up: false, down: false }
@@ -1293,6 +1473,14 @@ export class Overworld {
   }
 
   private draw(): void {
+    if (this.trace) {
+      this.drawTrace()
+      return
+    }
+    if (this.twins) {
+      this.drawTwins()
+      return
+    }
     if (this.visit) {
       this.drawHut()
       return
@@ -1395,7 +1583,9 @@ export class Overworld {
                   ? 'waterfall_cliff'
                   : prop.kind === 'market'
                     ? 'market'
-                    : 'gazebo'
+                    : prop.kind === 'cottage'
+                      ? 'cottage'
+                      : 'gazebo'
       const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.05 : 0
       const foot = prop.kind === 'dock' ? prop.y - 0.15 : prop.y
       items.push({
@@ -1466,6 +1656,19 @@ export class Overworld {
       if (!inView(sign.x, sign.y)) continue
       items.push({ y: sign.y + 1, draw: () => g.drawImage(art.sign, this.screenX(sign.x), this.screenY(sign.y) - tp * 0.2, tp, tp * 1.2) })
     }
+    if (this.level === 7) {
+      const round = L7_ROUNDS[this.pictureIndex]
+      round?.choices.forEach((word, index) => {
+        const spot = MEADOW_PICTURES[index]
+        if (!spot || !inView(spot.x, spot.y, 2)) return
+        items.push({
+          y: spot.y,
+          draw: () => {
+            drawWordPicture(g, word, this.screenX(spot.x), this.screenY(spot.y), tp * 1.5)
+          },
+        })
+      })
+    }
     if (this.level === 1 && inView(VILLAGE_GATE.x, VILLAGE_GATE.y)) {
       items.push({
         y: VILLAGE_GATE.y + 1,
@@ -1505,7 +1708,8 @@ export class Overworld {
       })
     }
     const shown = this.shownLetter()
-    const pool = this.level === 3 ? this.map.letters.filter((cell) => cell.area === 'desert') : this.level === 4 ? this.map.letters.filter((cell) => cell.area === 'forest') : this.map.letters
+    const area = this.letterArea()
+    const pool = area ? this.map.letters.filter((cell) => cell.area === area) : this.map.letters
     for (const cell of lettersToDraw(pool, shown)) {
       if (!inView(cell.x, cell.y, 3)) continue
       items.push({
@@ -1645,14 +1849,15 @@ export class Overworld {
     for (const house of this.map.houses) paint(house.roof === 'red' ? 'hut_a' : 'hut_b', house.x + 1.5, house.y + 2.95)
     for (const prop of this.map.props) {
       const name: IslandSpriteName =
-        prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : 'gazebo'
+        prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : prop.kind === 'cottage' ? 'cottage' : prop.kind === 'market' ? 'market' : 'gazebo'
       paint(name, prop.x, prop.y)
     }
     const shown = this.shownLetter()
-    const pool = this.level === 3 ? this.map.letters.filter((cell) => cell.area === 'desert') : this.level === 4 ? this.map.letters.filter((cell) => cell.area === 'forest') : this.map.letters
+    const area = this.letterArea()
+    const pool = area ? this.map.letters.filter((cell) => cell.area === area) : this.map.letters
     for (const cell of lettersToDraw(pool, shown)) {
       const token: IslandSpriteName =
-        cell.theme === 'shell' ? 'shell_scallop' : cell.theme === 'rock' ? 'rock_a' : cell.theme === 'stump' ? 'stump' : cell.theme === 'stone' ? 'rock_c' : 'coconut'
+        cell.theme === 'shell' ? 'shell_scallop' : cell.theme === 'rock' ? 'rock_a' : cell.theme === 'post' ? 'post' : cell.theme === 'stump' ? 'stump' : cell.theme === 'stone' ? 'rock_c' : 'coconut'
       paint(token, cell.x + 0.5, cell.y + 0.82, 0.7)
     }
     return canvas.toDataURL('image/png')
@@ -1753,8 +1958,8 @@ export class Overworld {
     g.beginPath()
     g.arc(cx, footY - tp * 0.32, tp * 0.48, 0, Math.PI * 2)
     g.fill()
-    const token: IslandSpriteName =
-      theme.id === 'shell' ? 'shell_scallop' : theme.id === 'rock' ? 'rock_a' : theme.id === 'stump' ? 'stump' : theme.id === 'stone' ? 'rock_c' : 'coconut'
+      const token: IslandSpriteName =
+      theme.id === 'shell' ? 'shell_scallop' : theme.id === 'rock' ? 'rock_a' : theme.id === 'post' ? 'post' : theme.id === 'stump' ? 'stump' : theme.id === 'stone' ? 'rock_c' : 'coconut'
     const painted = blitIsland(g, token, cx, footY, tp, scale)
     if (!painted) {
       const picture = theme.id === 'shell' ? (found ? art.shellOpen : art.shell) : found ? art.coconutOpen : art.coconut
@@ -1762,7 +1967,7 @@ export class Overworld {
     }
     if (!found) {
       const shake = (this.letterShake[letter] ?? 0) > 0 ? Math.sin(this.t * 40) * tp * 0.06 : 0
-      const ly = footY - tp * (theme.id === 'stump' ? 0.58 : 0.32)
+      const ly = footY - tp * (theme.id === 'stump' || theme.id === 'post' ? 0.58 : 0.32)
       if (theme.contrast === 'light-on-dark') {
         const shade = g.createRadialGradient(cx, ly, tp * 0.04, cx, ly, tp * 0.5)
         shade.addColorStop(0, 'rgba(48, 24, 10, 0.5)')
@@ -1827,7 +2032,8 @@ export class Overworld {
   private drawLetterGuide(): void {
     if (this.mode !== 'roam') return
     const letter = this.shownLetter()
-    const pool = this.level === 3 ? this.map.letters.filter((item) => item.area === 'desert') : this.level === 4 ? this.map.letters.filter((item) => item.area === 'forest') : this.map.letters
+    const area = this.letterArea()
+    const pool = area ? this.map.letters.filter((item) => item.area === area) : this.map.letters
     const cell = letter ? pool.find((item) => item.letter === letter) : undefined
     if (!cell) return
     const g = this.g
@@ -1965,7 +2171,8 @@ export class Overworld {
   private drawHintArrow(): void {
     if (this.mode !== 'roam' || this.visit) return
     const letter = this.shownLetter()
-    const pool = this.level === 3 ? this.map.letters.filter((item) => item.area === 'desert') : this.level === 4 ? this.map.letters.filter((item) => item.area === 'forest') : this.map.letters
+    const area = this.letterArea()
+    const pool = area ? this.map.letters.filter((item) => item.area === area) : this.map.letters
     const cell = letter ? pool.find((item) => item.letter === letter) : undefined
     if (!letter || !cell) return
     const sx = this.screenX(cell.x + 0.5)
@@ -2009,11 +2216,12 @@ export class Overworld {
     }
   }
 
-  /** Level 3 says listen. Level 4 shows the letters already collected, not the next one. */
+  /** Sounds say listen. Word levels show the picture and the letters already collected. */
   private drawPhonicsTray(): void {
     const g = this.g
     const tp = this.tilePx
-    if (this.level === 3) {
+    const wordLevel = this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')
+    if (!wordLevel) {
       const label = 'Listen'
       g.font = `700 ${Math.round(tp * 0.46)}px "Trebuchet MS", sans-serif`
       const tw = g.measureText(label).width + tp * 0.7
@@ -2031,10 +2239,22 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText(label, this.devW / 2, ty + th / 2 + 1)
+      if (this.level === 3 || this.level === 5) {
+        const count = this.soundList().length
+        const alpha = mnemonicAlpha(this.soundIndex, count)
+        const letter = this.currentSound()
+        if (letter && alpha > 0.04) {
+          g.save()
+          g.globalAlpha = alpha
+          drawHint(g, letter, this.devW / 2, this.devH * 0.22, tp * 2.4)
+          g.restore()
+        }
+      }
       return
     }
-    const word = CVC_WORDS[this.wordIndex]
-    if (!word) return
+    const reviewWord = this.level === 8 && this.review[this.reviewIndex]?.kind === 'word' ? this.review[this.reviewIndex] : null
+    const word = reviewWord && reviewWord.kind === 'word' ? reviewWord : this.wordList()[this.wordIndex]
+    if (!word || !('letters' in word)) return
     const slot = Math.max(tp * 0.85, 36)
     const gap = tp * 0.14
     const pic = slot * 1.25
@@ -2066,6 +2286,221 @@ export class Overworld {
         g.fillText(word.letters[i], x + slot / 2, y + slot / 2 + 1)
       }
     }
+  }
+
+  private drawTwins(): void {
+    const visit = this.twins
+    if (!visit) return
+    document.body.dataset.hut = visit.done ? 'reward' : 'play'
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    if (!drawRoom(g, 'cottage', w, h)) {
+      drawRoom(g, 'hut', w, h)
+    }
+    const round = currentTwins(visit)
+    document.body.dataset.need = round?.target ?? ''
+    document.body.dataset.cards = round?.cards.join('') ?? ''
+    const bannerW = Math.min(w * 0.72, 520)
+    const bannerH = Math.max(72, h * 0.1)
+    const bannerY = Math.max(78, h * 0.1)
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 4
+    g.beginPath()
+    g.roundRect((w - bannerW) / 2, bannerY, bannerW, bannerH, 18)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.round(bannerH * 0.34)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(visit.done ? 'A coin for you!' : `Big ${round?.target ?? ''}`, w / 2, bannerY + bannerH * 0.38)
+    for (let i = 0; i < 5; i++) {
+      g.beginPath()
+      g.fillStyle = i < (visit.done ? 5 : visit.index) ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
+      g.arc(w / 2 + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
+      g.fill()
+    }
+    const exitH = Math.max(64, h * 0.08)
+    this.exitBox = { x: 18, y: h - exitH - 28, w: Math.max(120, w * 0.18), h: exitH }
+    this.traceBox = { x: 18, y: h - exitH * 2 - 46, w: Math.max(140, w * 0.22), h: exitH }
+    const paintButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
+      g.fillStyle = '#8a5a32'
+      g.strokeStyle = '#4a2810'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 14)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#fff6e0'
+      g.font = `700 ${Math.round(box.h * 0.36)}px "Trebuchet MS", sans-serif`
+      g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
+    }
+    paintButton(this.exitBox, 'Exit')
+    paintButton(this.traceBox, 'Trace')
+    if (!round || visit.done) {
+      this.cardBoxes = []
+      return
+    }
+    const columns = 2
+    const cardW = Math.min(w * 0.28, (w - 80) / 2)
+    const cardH = cardW
+    const gap = 16
+    const left = (w - (cardW * 2 + gap)) / 2
+    const top = bannerY + bannerH + 28
+    this.cardBoxes = round.cards.map((_, index) => ({
+      x: left + (index % columns) * (cardW + gap),
+      y: top + Math.floor(index / columns) * (cardH + gap),
+      w: cardW,
+      h: cardH,
+    }))
+    round.cards.forEach((letter, index) => {
+      const box = this.cardBoxes[index]
+      g.save()
+      if (visit.faded === index) g.globalAlpha = 0.28
+      g.fillStyle = '#a56b3c'
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 16)
+      g.fill()
+      g.fillStyle = '#fffaf0'
+      g.beginPath()
+      g.roundRect(box.x + 8, box.y + 8, box.w - 16, box.h - 16, 10)
+      g.fill()
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(cardH * 0.48)}px Palatino, "Times New Roman", serif`
+      g.fillText(letter, box.x + box.w / 2, box.y + box.h / 2)
+      g.restore()
+    })
+  }
+
+  private pickTwins(sx: number, sy: number): void {
+    const visit = this.twins
+    if (!visit) return
+    const hit = (box: { x: number; y: number; w: number; h: number } | null) => !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
+    if (hit(this.exitBox)) {
+      this.leaveTwins(visit.done)
+      return
+    }
+    if (hit(this.traceBox)) {
+      const letter = currentTwins(visit)?.target ?? 'C'
+      this.trace = { letter, marks: [], box: { x: this.devW * 0.2, y: this.devH * 0.16, w: this.devW * 0.6, h: this.devH * 0.62 } }
+      return
+    }
+    const card = this.cardBoxes.findIndex((box) => hit(box))
+    if (card < 0) return
+    const before = visit
+    this.twins = chooseTwin(visit, card)
+    if (this.twins.message === 'try') {
+      this.noteMiss('letter', before.rounds[before.index]?.target ?? '')
+      this.sfx.bump()
+      this.onHut?.({ kind: 'wrong', letter: before.rounds[before.index]?.target ?? '' })
+    } else if (this.twins.message === 'yes') {
+      this.sfx.coin()
+      this.onHut?.({ kind: 'right', letter: before.rounds[before.index]?.target ?? '' })
+    }
+    if (this.twins.done) this.onHut?.({ kind: 'reward', letter: before.rounds[before.index]?.target ?? '' })
+  }
+
+  private confirmTwin(): void {
+    if (!this.twins) return
+    this.pickTwins(this.cardBoxes[this.twins.cursor]?.x ?? -1, this.cardBoxes[this.twins.cursor]?.y ?? -1)
+  }
+
+  private leaveTwins(reward = true): void {
+    const door = buildingDoors(this.map).find((item) => item.kind === 'cottage')
+    this.twins = null
+    this.trace = null
+    this.cardBoxes = []
+    this.exitBox = null
+    this.traceBox = null
+    if (door) {
+      const outY = door.y + 0.75
+      this.body.x = canStand(this.map, door.x, outY) ? door.x : door.x
+      this.body.y = canStand(this.map, door.x, outY) ? outY : door.y
+      this.cam.x = this.body.x
+      this.cam.y = this.body.y
+    }
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    if (reward) {
+      this.purse += 1
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  private drawTrace(): void {
+    const trace = this.trace
+    if (!trace) return
+    document.body.dataset.trace = '1'
+    const g = this.g
+    g.fillStyle = '#f3e2c4'
+    g.fillRect(0, 0, this.devW, this.devH)
+    const box = trace.box
+    g.fillStyle = '#fffaf0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 6
+    g.beginPath()
+    g.roundRect(box.x, box.y, box.w, box.h, 24)
+    g.fill()
+    g.stroke()
+    const path = tracePath(trace.letter)
+    g.fillStyle = '#c4a574'
+    for (const point of path) {
+      g.beginPath()
+      g.arc(box.x + point[0] * box.w, box.y + point[1] * box.h, Math.max(7, box.w * 0.018), 0, Math.PI * 2)
+      g.fill()
+    }
+    g.strokeStyle = '#4a2810'
+    g.lineWidth = Math.max(10, box.w * 0.03)
+    g.lineCap = 'round'
+    g.lineJoin = 'round'
+    g.beginPath()
+    trace.marks.forEach((mark, index) => {
+      const x = box.x + mark.x * box.w
+      const y = box.y + mark.y * box.h
+      if (index === 0) g.moveTo(x, y)
+      else g.lineTo(x, y)
+    })
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.round(this.devH * 0.04)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.fillText(`Trace ${trace.letter}`, this.devW / 2, box.y - 18)
+    const exitH = 64
+    this.exitBox = { x: 18, y: this.devH - exitH - 24, w: 140, h: exitH }
+    g.fillStyle = '#8a5a32'
+    g.beginPath()
+    g.roundRect(this.exitBox.x, this.exitBox.y, this.exitBox.w, this.exitBox.h, 14)
+    g.fill()
+    g.fillStyle = '#fff6e0'
+    g.fillText('Back', this.exitBox.x + 70, this.exitBox.y + 32)
+  }
+
+  private tracePointer(sx: number, sy: number, down: boolean): void {
+    const trace = this.trace
+    if (!trace) return
+    if (down && this.exitBox && sx >= this.exitBox.x && sx <= this.exitBox.x + this.exitBox.w && sy >= this.exitBox.y && sy <= this.exitBox.y + this.exitBox.h) {
+      this.trace = null
+      delete document.body.dataset.trace
+      return
+    }
+    const box = trace.box
+    if (sx < box.x || sy < box.y || sx > box.x + box.w || sy > box.y + box.h) return
+    trace.marks.push({ x: (sx - box.x) / box.w, y: (sy - box.y) / box.h })
+  }
+
+  private finishTraceStroke(): void {
+    const trace = this.trace
+    if (!trace) return
+    const path = tracePath(trace.letter)
+    if (traceDone(path, trace.marks, 0.2)) {
+      this.sfx.chime()
+      this.trace = null
+      return
+    }
+    if (trace.marks.length > 8 && traceCoverage(path, trace.marks, 0.2) < 0.3) this.noteMiss('letter', trace.letter)
   }
 
   private drawPrompt(): void {
@@ -2116,7 +2551,8 @@ export class Overworld {
     g.fillText(`★ ${this.progress.stars}`, x + tp * 0.25, y + h / 2 + 1)
     g.fillStyle = '#24312b'
     g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
-    if (this.level === 3 || this.level === 4) this.drawPhonicsTray()
+    if (this.level >= 3) this.drawPhonicsTray()
+    document.body.dataset.level = String(this.level)
     if (performance.now() < this.toastUntil) {
       g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`
       const tw = g.measureText(this.toastText).width + tp * 0.8
