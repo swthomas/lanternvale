@@ -398,8 +398,7 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   window.clearTimeout(promptTimer)
   view?.style.setProperty('display', 'none')
   overworld?.show(returnTo)
-  dpad.hidden = !showPad
-  document.body.classList.toggle('pad', showPad)
+  syncPad()
   showHud(true)
   mark('')
   paintAlphabet()
@@ -458,12 +457,25 @@ function speakTarget(): void {
   say([soundFile(letter)], () => undefined)
 }
 
+function insideBuilding(): boolean {
+  return document.body.dataset.hut === 'play' || document.body.dataset.hut === 'reward' || document.body.dataset.trace === '1'
+}
+
+/** The d-pad is for walking the island. Building games draw their own targets in that corner. */
+function syncPad(): void {
+  const show = showPad && phase === 'explore' && !insideBuilding()
+  dpad.hidden = !show
+  document.body.classList.toggle('pad', show)
+  if (!show) overworld?.setPad(0, 0)
+}
+
 function paintAlphabet(): void {
+  syncPad()
   const box = document.getElementById('alphabet')
   const badge = document.getElementById('letter-badge')
   const strip = document.getElementById('letter-strip')
   if (!box || !badge || !strip) return
-  const insideHut = document.body.dataset.hut === 'play' || document.body.dataset.hut === 'reward'
+  const insideHut = insideBuilding()
   const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut
   box.hidden = !roaming
   if (!roaming) {
@@ -1238,6 +1250,8 @@ async function main(): Promise<void> {
       ? {
           state: () => overworld?.debug(),
           teleport: (x: number, y: number) => overworld?.teleport(x, y),
+          doors: () => overworld?.doors() ?? [],
+          controls: () => overworld?.controls() ?? { exit: null, trace: null },
           overview: () => overworld?.overviewURL() ?? '',
           interact: () => overworld?.interactNow() ?? false,
           spots: () => overworld?.map.spots ?? [],
@@ -1267,6 +1281,8 @@ declare global {
       over?: {
         state: () => Record<string, unknown> | undefined
         teleport: (x: number, y: number) => void
+        doors: () => { kind: string; x: number; y: number }[]
+        controls: () => { exit: { x: number; y: number; w: number; h: number } | null; trace: { x: number; y: number; w: number; h: number } | null }
         overview: () => string
         interact: () => boolean
         spots: () => { id: string; x: number; y: number }[]

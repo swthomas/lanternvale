@@ -213,6 +213,60 @@ test('reduced motion snaps the camera', async ({ page }) => {
   expect(s.particles).toBeLessThan(8)
 })
 
+test('the d-pad hides inside a building and comes back outside', async ({ page }) => {
+  await start(page, 'hero-boy', '&pad=1')
+  const pad = page.locator('#dpad')
+  await expect(pad).toBeVisible()
+  for (const kind of ['market', 'hut', 'treehouse']) {
+    await walkInto(page, kind)
+    await expect(pad).toBeHidden()
+    await clickControl(page, 'exit')
+    await expect(page.locator('body')).not.toHaveAttribute('data-hut', { timeout: 3000 })
+    await expect(pad).toBeVisible()
+    await page.waitForTimeout(1500)
+  }
+})
+
+test('the d-pad hides in the cottage and on the trace board', async ({ page }) => {
+  await start(page, 'hero-boy', '&level=5&pad=1')
+  const pad = page.locator('#dpad')
+  await expect(pad).toBeVisible()
+  await walkInto(page, 'cottage')
+  await expect(pad).toBeHidden()
+  await clickControl(page, 'trace')
+  await page.waitForFunction(() => document.body.dataset.trace === '1')
+  await expect(pad).toBeHidden()
+  await clickControl(page, 'exit')
+  await page.waitForFunction(() => document.body.dataset.trace !== '1')
+  await expect(pad).toBeHidden()
+  await clickControl(page, 'exit')
+  await expect(page.locator('body')).not.toHaveAttribute('data-hut', { timeout: 3000 })
+  await expect(pad).toBeVisible()
+})
+
+async function walkInto(page: Page, kind: string): Promise<void> {
+  const door = await page.evaluate((wanted) => {
+    const doors = window.__lanternvale!.over!.doors()
+    const found = doors.find((item) => item.kind === wanted)
+    if (!found) throw new Error(`no ${wanted} door`)
+    return found
+  }, kind)
+  await page.evaluate(({ x, y }) => window.__lanternvale!.over!.teleport(x, y), door)
+  await page.keyboard.down('ArrowDown')
+  try {
+    await page.waitForFunction(() => document.body.dataset.hut === 'play', undefined, { timeout: 4000 })
+  } finally {
+    await page.keyboard.up('ArrowDown')
+  }
+  await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
+}
+
+async function clickControl(page: Page, which: 'exit' | 'trace'): Promise<void> {
+  const box = await page.evaluate((name) => window.__lanternvale!.over!.controls()[name], which)
+  if (!box) throw new Error(`no ${which} button`)
+  await page.mouse.click(box.x + box.w / 2, box.y + box.h / 2)
+}
+
 test('two d-pad buttons move on a diagonal', async ({ page }) => {
   await start(page, 'hero-boy', '&pad=1')
   const before = await state(page)

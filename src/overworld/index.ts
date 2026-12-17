@@ -478,6 +478,26 @@ export class Overworld {
     }
   }
 
+  /** Door steps a test can walk onto. */
+  doors(): { kind: string; x: number; y: number }[] {
+    return buildingDoors(this.map).map((door) => ({ kind: door.kind, x: door.x, y: door.y }))
+  }
+
+  /** Exit and Trace buttons in page pixels, once the room has been drawn. */
+  controls(): { exit: { x: number; y: number; w: number; h: number } | null; trace: { x: number; y: number; w: number; h: number } | null } {
+    const rect = this.canvas.getBoundingClientRect()
+    const toPage = (box: { x: number; y: number; w: number; h: number } | null) => {
+      if (!box || this.devW <= 0 || this.devH <= 0) return null
+      return {
+        x: rect.left + (box.x / this.devW) * rect.width,
+        y: rect.top + (box.y / this.devH) * rect.height,
+        w: (box.w / this.devW) * rect.width,
+        h: (box.h / this.devH) * rect.height,
+      }
+    }
+    return { exit: toPage(this.exitBox), trace: toPage(this.traceBox) }
+  }
+
   startHunt(glyphs: string[], answer: number): void {
     const carried = this.hunt?.correct ?? 0
     this.mode = 'hunt'
@@ -2423,6 +2443,7 @@ export class Overworld {
     if (hit(this.traceBox)) {
       const letter = currentTwins(visit)?.target ?? 'C'
       this.trace = { letter, marks: [], box: { x: this.devW * 0.2, y: this.devH * 0.16, w: this.devW * 0.6, h: this.devH * 0.62 } }
+      this.onHud?.()
       return
     }
     const card = this.cardBoxes.findIndex((box) => hit(box))
@@ -2544,6 +2565,7 @@ export class Overworld {
     if (down && this.exitBox && sx >= this.exitBox.x && sx <= this.exitBox.x + this.exitBox.w && sy >= this.exitBox.y && sy <= this.exitBox.y + this.exitBox.h) {
       this.trace = null
       delete document.body.dataset.trace
+      this.onHud?.()
       return
     }
     const box = trace.box
@@ -2564,6 +2586,7 @@ export class Overworld {
       this.onPurse?.()
       this.trace = null
       delete document.body.dataset.trace
+      this.onHud?.()
       return
     }
     if (trace.marks.length > 8 && traceCoverage(path, trace.marks, 0.2) < 0.3) this.noteMiss('letter', trace.letter)
