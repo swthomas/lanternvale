@@ -14,6 +14,8 @@ import { emptySave, loadSave } from '../src/mastery.ts'
 import { mulberry32 } from '../src/content.ts'
 import { isAllowedTarget } from '../src/reward/registry.ts'
 import { canStand, clampCamera, findPath, followCamera, MAX_SPEED, newBody, normalise, step } from '../src/overworld/physics.ts'
+import { beachInner, BEACH_MIN } from '../src/overworld/beach.ts'
+import { organicShore } from '../src/overworld/pathPaint.ts'
 import { dwell, DWELL_SECONDS, spotUnderfoot, takeCoins } from '../src/overworld/rules.ts'
 
 const map = buildMap()
@@ -780,4 +782,44 @@ test('the meadow opens after the first few letters and the lesson doors are gone
   assert.equal(meadowOpen(2), false)
   assert.equal(meadowOpen(3), true)
   assert.deepEqual(map.spots.map((spot) => spot.id), ['reward'])
+})
+
+test('sand lies between the grass and the sea along the coast', () => {
+  const world = buildPhonicsWorld()
+  const outer = organicShore(world.island)
+  const inner = beachInner(outer)
+  assert.equal(outer.length, inner.length)
+  for (let i = 0; i < inner.length; i++) {
+    const grass = inner[i]
+    assert.ok(pointInPolygon(outer, grass.x, grass.y), `grass vertex ${i} is on the island`)
+    assert.ok(distanceToPolygon(outer, grass.x, grass.y) >= BEACH_MIN - 0.05, `grass vertex ${i} keeps a beach`)
+    const next = inner[(i + 1) % inner.length]
+    const mid = { x: (grass.x + next.x) / 2, y: (grass.y + next.y) / 2 }
+    assert.ok(pointInPolygon(outer, mid.x, mid.y), `grass edge ${i} stays on land`)
+    assert.ok(distanceToPolygon(outer, mid.x, mid.y) >= BEACH_MIN - 0.08, `grass edge ${i} keeps a beach`)
+  }
+  for (let i = 0; i < outer.length; i += 3) {
+    const shore = outer[i]
+    const grass = inner[i]
+    const dx = grass.x - shore.x
+    const dy = grass.y - shore.y
+    const len = Math.hypot(dx, dy) || 1
+    const sand = { x: shore.x + (dx / len) * 0.2, y: shore.y + (dy / len) * 0.2 }
+    assert.equal(pointInPolygon(inner, sand.x, sand.y), false, `sample ${i} is sand, not grass`)
+  }
+})
+
+test('the oasis blocks walking the way the sea does', () => {
+  const world = buildPhonicsWorld()
+  const oasis = world.ponds.find((pond) => pond.cx < 30 && pond.cy < 22)
+  assert.ok(oasis)
+  assert.equal(canStand(world, oasis.cx, oasis.cy), false)
+  assert.equal(canStand(world, 4, 4), false)
+  let dry = oasis.cx + 2
+  while (dry < oasis.cx + 5 && !canStand(world, dry, oasis.cy)) dry += 0.15
+  assert.equal(canStand(world, dry, oasis.cy), true)
+  const body = newBody(dry, oasis.cy)
+  for (let i = 0; i < 90; i++) step(body, world, { x: -1, y: 0 }, 1 / 30)
+  assert.equal(insidePond(oasis, body.x, body.y), false)
+  assert.equal(canStand(world, body.x, body.y), true)
 })

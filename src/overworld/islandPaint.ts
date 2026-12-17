@@ -1,7 +1,8 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
 import { hash, type OverMap } from './map.ts'
-import { SEA_COLOR, grassSeam, keepSandBeach, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
+import { beachInner, dampInner } from './beach.ts'
+import { SEA_COLOR, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds } from './pathPaint.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -82,7 +83,27 @@ export function paintTexturedIsland(
     }
     g.restore()
   }
-  const grassPoly = grassSeam(map.island)
+  const grassPoly = beachInner(coast)
+  const damp = dampInner(coast)
+  const desertEdge = map.biomes?.find((biome) => biome.name === 'desert')?.maxX
+  g.save()
+  g.fillStyle = 'rgba(168, 132, 78, 0.55)'
+  for (let i = 0; i < coast.length; i++) {
+    const a = coast[i]
+    const b = coast[(i + 1) % coast.length]
+    const ia = damp[i]
+    const ib = damp[(i + 1) % damp.length]
+    if (!a || !b || !ia || !ib) continue
+    if (desertEdge != null && a.x < desertEdge - 1 && b.x < desertEdge - 1) continue
+    g.beginPath()
+    g.moveTo(X(a.x), Y(a.y))
+    g.lineTo(X(b.x), Y(b.y))
+    g.lineTo(X(ib.x), Y(ib.y))
+    g.lineTo(X(ia.x), Y(ia.y))
+    g.closePath()
+    g.fill()
+  }
+  g.restore()
   {
     const layer = document.createElement('canvas')
     layer.width = g.canvas.width
@@ -96,7 +117,6 @@ export function paintTexturedIsland(
       gg.closePath()
       gg.fillStyle = grassPat
       gg.fill()
-      keepSandBeach(gg, coast, X, Y, tp)
       if (phonics) {
         gg.globalCompositeOperation = 'destination-in'
         gg.save()
@@ -131,7 +151,7 @@ export function paintTexturedIsland(
       g.restore()
     }
   }
-  if (phonics) paintBiomeGround(g, map, X, Y, tp)
+  if (phonics) paintBiomeGround(g, map, X, Y, tp, grassPoly)
   if (!phonics) {
     const coastDots = map.island
     g.fillStyle = 'rgba(92, 70, 42, 0.45)'
@@ -142,7 +162,6 @@ export function paintTexturedIsland(
       g.fill()
     }
   }
-  softenShores(g, map, X, Y, tp)
   paintDirtRoads(g, map, X, Y, tp)
   repaintPonds(g, map, X, Y, tp, sandPat, shallowPat, deepPat)
   paintWoodenBridges(g, map, X, Y, tp)

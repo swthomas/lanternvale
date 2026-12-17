@@ -103,12 +103,12 @@ export function maskGrassFromDesert(ctx: CanvasRenderingContext2D, map: OverMap,
 }
 
 /** Forest floor and meadow colour, feathered into the grass. */
-export function paintBiomeGround(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
+export function paintBiomeGround(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number, grass?: Pt[]): void {
   const forestTex = islandTexture('tex_forest')
   const forest = map.biomes?.find((biome) => biome.name === 'forest')
   const seam = forest?.minX ?? 42
   g.save()
-  tracePoly(g, map.island, X, Y)
+  tracePoly(g, grass && grass.length > 3 ? grass : map.island, X, Y)
   g.clip()
   if (forestTex) {
     const layer = document.createElement('canvas')
@@ -818,7 +818,7 @@ export function paintSeamPatches(
     .filter((image): image is HTMLImageElement => !!image)
   const desertEdge = map.biomes?.find((biome) => biome.name === 'desert')?.maxX
   const c = centroid(grass)
-  for (let i = 0; i < grass.length; i += 5) {
+  for (let i = 0; i < grass.length; i += 3) {
     const a = grass[i]
     if (!a) continue
     if (desertEdge != null && a.x < desertEdge - 1) continue
@@ -839,12 +839,12 @@ export function paintSeamPatches(
       g.fill()
     }
     const tuft = tufts[i % Math.max(1, tufts.length)]
-    if (tuft && hash(i, 48, 2) > 0.22) {
-      const along = -0.06 + hash(i, 49, 5) * 0.12
+    if (tuft && hash(i, 48, 2) > 0.08) {
+      const along = 0.02 + hash(i, 49, 5) * 0.08
       g.save()
       g.translate(X(a.x + ux * along), Y(a.y + uy * along))
       g.rotate(hash(i, 50, 6) * Math.PI)
-      const s = tp * (0.26 + hash(i, 51, 7) * 0.18)
+      const s = tp * (0.34 + hash(i, 51, 7) * 0.22)
       g.drawImage(tuft, -s / 2, -s * 0.8, s, s * (tuft.height / tuft.width))
       g.restore()
     }
