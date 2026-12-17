@@ -12,7 +12,7 @@ import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, s
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
-import { drawAnimatedFoam } from './pathPaint'
+import { SEA_COLOR, drawAnimatedFoam } from './pathPaint'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
@@ -1859,7 +1859,7 @@ export class Overworld {
     canvas.height = 1024
     const g = canvas.getContext('2d')
     if (!g) return ''
-    g.fillStyle = '#1c8ec4'
+    g.fillStyle = SEA_COLOR
     g.fillRect(0, 0, canvas.width, canvas.height)
     const layer = this.ensureWorld()
     g.imageSmoothingEnabled = true
@@ -2062,7 +2062,7 @@ export class Overworld {
     if (this.reduced) return
     const g = this.g
     g.save()
-    g.fillStyle = 'rgba(255, 255, 255, 0.55)'
+    g.fillStyle = 'rgba(255, 255, 255, 0.08)'
     for (let i = 0; i < 3; i++) {
       const drift = ((this.t * 8 + i * 280) % (this.devW + 220)) - 80
       const y = 36 + i * 28

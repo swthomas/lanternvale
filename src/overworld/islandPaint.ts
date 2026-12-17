@@ -1,7 +1,7 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
-import { type OverMap } from './map.ts'
-import { breakEdge, featherGrassEdge, maskGrassFromDesert, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
+import { hash, type OverMap } from './map.ts'
+import { SEA_COLOR, grassSeam, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -39,11 +39,6 @@ export function paintTexturedIsland(
 
   const originX = phonics ? map.island.reduce((sum, p) => sum + p.x, 0) / Math.max(1, map.island.length) : ISLAND_CX
   const originY = phonics ? map.island.reduce((sum, p) => sum + p.y, 0) / Math.max(1, map.island.length) : ISLAND_CY
-  const scalePoly = (poly: { x: number; y: number }[], scale: number) =>
-    poly.map((p, i) => {
-      const wobble = scale + Math.sin(i * 0.55 + 1.2) * 0.03
-      return { x: originX + (p.x - originX) * wobble, y: originY + (p.y - originY) * wobble }
-    })
   const trace = (poly: { x: number; y: number }[]) => {
     g.beginPath()
     poly.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
@@ -55,22 +50,15 @@ export function paintTexturedIsland(
     g.fill()
   }
 
-  g.fillStyle = deepPat
+  g.fillStyle = SEA_COLOR
   g.fillRect(0, 0, g.canvas.width, g.canvas.height)
-  const sea = g.createRadialGradient(X(originX), Y(originY), tp * 8, X(originX), Y(originY), Math.max(g.canvas.width, g.canvas.height) * 0.65)
-  sea.addColorStop(0, 'rgba(46, 168, 196, 0.18)')
-  sea.addColorStop(0.55, 'rgba(14, 90, 150, 0.12)')
-  sea.addColorStop(1, 'rgba(6, 48, 110, 0.45)')
-  g.fillStyle = sea
-  g.fillRect(0, 0, g.canvas.width, g.canvas.height)
-  if (phonics) {
-    g.fillStyle = 'rgba(12, 98, 164, 0.82)'
-    g.fillRect(0, 0, g.canvas.width, g.canvas.height)
+  for (let i = 0; i < 160; i++) {
+    g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0, 40, 70, 0.045)'
+    g.fillRect((hash(i, 2, 1) * g.canvas.width) | 0, (hash(i, 3, 2) * g.canvas.height) | 0, 3, 2)
   }
-  const coast = smoothRing(map.island, 3)
+  const coast = organicShore(map.island)
   paintFeatheredCoast(g, coast, X, Y, tp, sandPat)
-  fill(scalePoly(map.island, 1.05), sandPat)
-  fill(map.island, sandPat)
+  fill(coast, sandPat)
   for (const bar of map.clearings) {
     if (phonics) continue
     g.save()
@@ -94,10 +82,9 @@ export function paintTexturedIsland(
     }
     g.restore()
   }
-  const grassPoly = breakEdge(scalePoly(map.island, theme === 'grove' ? 0.84 : 0.8), 0.48, 4)
+  const grassPoly = grassSeam(coast)
   if (!phonics) {
     fill(grassPoly, grassPat)
-    featherGrassEdge(g, grassPoly, X, Y, sandPat, tp)
   } else {
     const layer = document.createElement('canvas')
     layer.width = g.canvas.width
@@ -117,30 +104,10 @@ export function paintTexturedIsland(
       gg.restore()
       g.drawImage(layer, 0, 0)
     }
-    g.save()
-    trace(map.island)
-    g.clip()
-    for (const bar of map.clearings) {
-      const dune = g.createRadialGradient(X(bar.cx), Y(bar.cy), tp * 0.15, X(bar.cx), Y(bar.cy), Math.max(bar.rx, bar.ry) * tp)
-      dune.addColorStop(0, 'rgba(240, 206, 132, 0.62)')
-      dune.addColorStop(0.6, 'rgba(206, 158, 86, 0.22)')
-      dune.addColorStop(1, 'rgba(206, 158, 86, 0)')
-      g.globalAlpha = 1
-      g.fillStyle = dune
-      g.beginPath()
-      g.ellipse(X(bar.cx), Y(bar.cy), bar.rx * tp, bar.ry * tp, bar.salt, 0, Math.PI * 2)
-      g.fill()
-    }
-    g.restore()
     g.globalAlpha = 1
-    g.save()
-    g.beginPath()
-    g.rect(X((forest?.minX ?? 40) - 4), 0, g.canvas.width, g.canvas.height)
-    g.clip()
-    featherGrassEdge(g, grassPoly, X, Y, sandPat, tp)
-    g.restore()
   }
   paintSeamLife(g, map, grassPoly, X, Y, tp)
+  paintSeamPatches(g, map, grassPoly, X, Y, tp, grassPat, sandPat)
   if (!phonics) {
     g.save()
     for (let i = 0; i < 22; i++) {
@@ -165,12 +132,6 @@ export function paintTexturedIsland(
     }
   }
   if (phonics) paintBiomeGround(g, map, X, Y, tp)
-  const warm = g.createRadialGradient(X(originX), Y(originY), tp * 3, X(originX), Y(originY), tp * 24)
-  warm.addColorStop(0, 'rgba(255, 214, 150, 0.1)')
-  warm.addColorStop(0.7, 'rgba(255, 214, 150, 0)')
-  warm.addColorStop(1, 'rgba(36, 22, 10, 0.14)')
-  g.fillStyle = warm
-  g.fillRect(0, 0, g.canvas.width, g.canvas.height)
   if (!phonics) {
     const coastDots = map.island
     g.fillStyle = 'rgba(92, 70, 42, 0.45)'
@@ -189,18 +150,4 @@ export function paintTexturedIsland(
   return true
 }
 
-function smoothRing(poly: { x: number; y: number }[], passes: number): { x: number; y: number }[] {
-  let cur = poly
-  for (let pass = 0; pass < passes; pass++) {
-    const next: { x: number; y: number }[] = []
-    for (let i = 0; i < cur.length; i++) {
-      const a = cur[i]
-      const b = cur[(i + 1) % cur.length]
-      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 })
-      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 })
-    }
-    cur = next
-  }
-  return cur
-}
 
