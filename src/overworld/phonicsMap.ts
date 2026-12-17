@@ -1,5 +1,7 @@
 import {
+  channelOutline,
   distanceToPolygon,
+  fitPondReach,
   hash,
   insidePond,
   pointInPolygon,
@@ -23,7 +25,7 @@ const CY = 17
 /** Level 4 starts on the forest road, on the east side of the bridge. */
 export const PHONICS_FOREST_SPAWN = { x: 49.2, y: 14.6 }
 /** Levels 5 to 8 start in the meadow, south of the forest. */
-export const PHONICS_MEADOW_SPAWN = { x: 47.2, y: 33.2 }
+export const PHONICS_MEADOW_SPAWN = { x: 47.2, y: 31.5 }
 /** Three picture spots for the sorting game, kept off the road. */
 export const MEADOW_PICTURES = [
   { x: 43.8, y: 32.4 },
@@ -118,6 +120,7 @@ function nodeById(id: string): PathNode {
 }
 
 function bend(a: PathNode, b: PathNode, salt: number, amount: number): { x: number; y: number }[] {
+  if (amount <= 0) return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }]
   const dx = b.x - a.x
   const dy = b.y - a.y
   const len = Math.hypot(dx, dy) || 1
@@ -154,17 +157,23 @@ export function buildPhonicsWorld(): OverMap {
   const bridges = [bridge, meadowBridge]
   const midX = (near.x + far.x) / 2
   const midY = (near.y + far.y) / 2
+  const forestPond: Pond = { cx: midX, cy: midY, rx: 1.5, ry: 1.5, salt: 0.7 }
+  const meadowPond: Pond = { cx: (mnear.x + mfar.x) / 2, cy: mnear.y, rx: 1.5, ry: 1.5, salt: 0.9 }
+  forestPond.outline = channelOutline(near.x, near.y, far.x, far.y)
+  meadowPond.outline = channelOutline(mnear.x, mnear.y, mfar.x, mfar.y)
+  fitPondReach(forestPond)
+  fitPondReach(meadowPond)
   const ponds: Pond[] = [
-    { cx: midX, cy: midY, rx: 3.05, ry: 2.35, salt: 0.7 },
+    forestPond,
     { cx: 23.2, cy: 17.4, rx: 1.45, ry: 0.95, salt: 1.1 },
     { cx: 57.2, cy: 23.5, rx: 2.1, ry: 0.85, salt: 1.6 },
-    { cx: (mnear.x + mfar.x) / 2, cy: mnear.y, rx: 2.35, ry: 1.45, salt: 0.9 },
+    meadowPond,
   ]
   const roads: Road[] = EDGES.map((edge, index) => {
     const a = nodeById(edge.a)
     const b = nodeById(edge.b)
     return {
-      points: bend(a, b, index + 1, edge.bridge ? 0.18 : 0.55),
+      points: bend(a, b, index + 1, edge.bridge ? 0 : 0.55),
       half: 0.5,
       kind: 'path',
       salt: 0.35 + index * 0.17,

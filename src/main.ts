@@ -1261,7 +1261,7 @@ async function main(): Promise<void> {
       : undefined,
   }
   const capBadge = document.getElementById('nocap')
-  if (capBadge) capBadge.hidden = params.get('nocap') !== '1'
+  if (capBadge) capBadge.hidden = params.get('test') !== '1' && params.get('debug') !== '1'
   const alreadyStopped = !testMode && sessionBlocked(save, new Date(), noCap)
   if (alreadyStopped) {
     if (!save.stoppedOn) {

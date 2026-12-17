@@ -1,5 +1,5 @@
 import { islandSprite, islandTexture, type IslandSpriteName, type IslandTextureName } from './islandArt.ts'
-import { hash, insidePond, pondOutline, roadLine, type OverMap } from './map.ts'
+import { hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
 
 type Pt = { x: number; y: number }
 type XY = (n: number) => number
@@ -195,76 +195,73 @@ export function featherGrassEdge(g: CanvasRenderingContext2D, poly: Pt[], X: XY,
   g.restore()
 }
 
-/** Wet sand and foam where land meets the sea or a pond. */
+function strokeRing(g: CanvasRenderingContext2D, ring: Pt[], X: XY, Y: XY): void {
+  g.beginPath()
+  ring.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+  g.closePath()
+}
+
+/** One soft turquoise fringe around the island, instead of stacked colour bands. */
+export function paintFeatheredCoast(g: CanvasRenderingContext2D, coast: Pt[], X: XY, Y: XY, tp: number): void {
+  if (coast.length < 4) return
+  const width = g.canvas.width
+  const height = g.canvas.height
+  const mask = document.createElement('canvas')
+  mask.width = width
+  mask.height = height
+  const mg = mask.getContext('2d')
+  if (!mg) return
+  mg.fillStyle = '#ffffff'
+  mg.fillRect(0, 0, width, height)
+  mg.globalCompositeOperation = 'destination-out'
+  strokeRing(mg, coast, X, Y)
+  mg.fill()
+  const soft = document.createElement('canvas')
+  soft.width = width
+  soft.height = height
+  const sg = soft.getContext('2d')
+  if (!sg) return
+  sg.filter = `blur(${Math.max(8, tp * 1.35)}px)`
+  sg.drawImage(mask, 0, 0)
+  const fringe = document.createElement('canvas')
+  fringe.width = width
+  fringe.height = height
+  const fg = fringe.getContext('2d')
+  if (!fg) return
+  fg.fillStyle = 'rgba(126, 206, 214, 0.9)'
+  fg.fillRect(0, 0, width, height)
+  fg.globalCompositeOperation = 'destination-in'
+  fg.drawImage(soft, 0, 0)
+  g.drawImage(fringe, 0, 0)
+}
+
+/** Wet sand inside the beach, and a thin foam line that follows the shore. */
 export function softenShores(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const coast = map.island
   if (coast.length < 4) return
   g.save()
   g.lineJoin = 'round'
   g.lineCap = 'round'
-  tracePoly(g, coast, X, Y)
-  g.clip()
-  for (const [width, alpha] of [
-    [1.7, 0.16],
-    [0.9, 0.28],
-    [0.38, 0.4],
-  ] as const) {
-    g.globalAlpha = alpha
-    g.strokeStyle = 'rgba(150, 116, 70, 1)'
-    g.lineWidth = tp * width
-    tracePoly(g, coast, X, Y)
-    g.stroke()
-  }
+  g.filter = `blur(${Math.max(4, tp * 0.42)}px)`
+  g.strokeStyle = 'rgba(168, 132, 86, 0.55)'
+  g.lineWidth = tp * 0.85
+  strokeRing(g, coast, X, Y)
+  g.stroke()
   g.restore()
-  const foam = islandTexture('shore_foam')
-  if (foam) {
-    stampAlong(g, coast, true, X, Y, tp, foam, 1.8, 0.85, 0.9)
-    for (const pond of map.ponds) {
-      const shore = pondOutline(pond)
-      stampAlong(g, shore, true, X, Y, tp, foam, 1.5, 0.7, 0.85)
-    }
-  }
-}
-
-function stampAlong(
-  g: CanvasRenderingContext2D,
-  ring: Pt[],
-  closed: boolean,
-  X: XY,
-  Y: XY,
-  tp: number,
-  image: HTMLImageElement,
-  every: number,
-  tiles: number,
-  alpha: number,
-): void {
-  let acc = 0
-  const last = closed ? ring.length : ring.length - 1
-  for (let i = 0; i < last; i++) {
-    const a = ring[i]
-    const b = ring[(i + 1) % ring.length]
-    const dx = b.x - a.x
-    const dy = b.y - a.y
-    const len = Math.hypot(dx, dy) || 1
-    const steps = Math.max(1, Math.ceil(len / 0.25))
-    for (let s = 0; s < steps; s++) {
-      acc += len / steps
-      if (acc < every) continue
-      acc = 0
-      const t = s / steps
-      const x = a.x + dx * t
-      const y = a.y + dy * t
-      const ang = Math.atan2(dy, dx)
-      const w = tp * tiles * (0.85 + hash(i, s, 3) * 0.3)
-      const h = w * (image.height / image.width)
-      g.save()
-      g.translate(X(x), Y(y))
-      g.rotate(ang)
-      g.globalAlpha = alpha
-      g.drawImage(image, -w / 2, -h * 0.35, w, h)
-      g.restore()
-    }
-  }
+  g.save()
+  g.lineJoin = 'round'
+  g.lineCap = 'round'
+  g.strokeStyle = 'rgba(255, 252, 246, 0.34)'
+  g.lineWidth = Math.max(2.2, tp * 0.09)
+  g.filter = `blur(${Math.max(1, tp * 0.08)}px)`
+  strokeRing(g, coast, X, Y)
+  g.stroke()
+  g.filter = 'none'
+  g.strokeStyle = 'rgba(255, 252, 246, 0.7)'
+  g.lineWidth = Math.max(1.1, tp * 0.035)
+  strokeRing(g, coast, X, Y)
+  g.stroke()
+  g.restore()
 }
 
 function nearPath(map: OverMap, x: number, y: number, gap: number): boolean {
@@ -346,7 +343,7 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   const image = dirtImage()
   if (!image) return
   const fill = pattern(g, image, 7, tp)
-  const roads = map.roads.filter((road) => !road.bridge)
+  const roads = map.roads
   g.save()
   tracePoly(g, map.island, X, Y)
   g.clip()
@@ -373,7 +370,6 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   g.globalAlpha = 1
   const degree = new Map<string, number>()
   for (const edge of map.graph.edges) {
-    if (edge.bridge) continue
     degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1)
     degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1)
   }
@@ -417,69 +413,109 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   }
 }
 
-/** Wooden plank decks, with rails, a water shadow, and a post at each bank. */
+function inWater(map: OverMap, x: number, y: number): boolean {
+  if (map.island.length > 0 && !pointInPolygon(map.island, x, y)) return true
+  return map.ponds.some((pond) => pointInPolygon(pondOutline(pond), x, y))
+}
+
+/** Wooden decks only where there is water, plus a short post on each bank. */
 export function paintWoodenBridges(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const deck = islandTexture('bridge_deck')
   const end = islandTexture('bridge_end')
-  const shadow = islandTexture('bridge_shadow')
   if (!deck || !end) return
   for (const bridge of map.bridges) {
     const dx = bridge.x2 - bridge.x1
     const dy = bridge.y2 - bridge.y1
     const len = Math.hypot(dx, dy) || 1
     const ang = Math.atan2(dy, dx)
+    let first = 1
+    let last = 0
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48
+      if (!inWater(map, bridge.x1 + dx * t, bridge.y1 + dy * t)) continue
+      if (t < first) first = t
+      if (t > last) last = t
+    }
+    if (last <= first) continue
+    const span = len * tp
+    const abut = 0.36 / len
+    const t0 = Math.max(0, first - abut)
+    const t1 = Math.min(1, last + abut)
+    const x0 = (t0 - 0.5) * span
+    const x1 = (t1 - 0.5) * span
     const deckH = (bridge.half * 2 + 0.42) * tp
-    const span = (len + 0.9) * tp
     g.save()
     g.translate(X((bridge.x1 + bridge.x2) / 2), Y((bridge.y1 + bridge.y2) / 2))
     g.rotate(ang)
-    if (shadow) {
-      g.globalAlpha = 0.85
-      g.drawImage(shadow, -span / 2, deckH * 0.22, span * 1.04, deckH * 0.7)
-      g.globalAlpha = 1
-    }
+    const wx0 = (first - 0.5) * span
+    const wx1 = (last - 0.5) * span
+    const shade = g.createLinearGradient(0, deckH * 0.02, 0, deckH * 0.62)
+    shade.addColorStop(0, 'rgba(24, 48, 64, 0)')
+    shade.addColorStop(0.5, 'rgba(24, 48, 64, 0.2)')
+    shade.addColorStop(1, 'rgba(24, 48, 64, 0)')
+    g.fillStyle = shade
+    g.beginPath()
+    g.roundRect(wx0, -deckH * 0.22, Math.max(1, wx1 - wx0), deckH * 0.46, deckH * 0.18)
+    g.fill()
     const unit = deckH * (deck.width / deck.height)
-    for (let x = -span / 2; x < span / 2 - 0.5; x += unit * 0.96) {
-      const w = Math.min(unit, span / 2 - x)
+    for (let x = x0; x < x1 - 0.5; x += unit * 0.96) {
+      const w = Math.min(unit, x1 - x)
       g.drawImage(deck, 0, 0, deck.width * (w / unit), deck.height, x, -deckH / 2, w, deckH)
     }
-    const endW = deckH * (end.width / end.height)
-    g.drawImage(end, -span / 2 - endW * 0.42, -deckH / 2, endW, deckH)
+    const cap = Math.min(tp * 0.72, (x1 - x0) * 0.22)
+    g.drawImage(end, x0 - cap * 0.15, -deckH / 2, cap, deckH)
     g.save()
-    g.translate(span / 2 + endW * 0.42, 0)
+    g.translate(x1 + cap * 0.15, 0)
     g.scale(-1, 1)
-    g.drawImage(end, 0, -deckH / 2, endW, deckH)
+    g.drawImage(end, 0, -deckH / 2, cap, deckH)
     g.restore()
     g.restore()
   }
 }
 
-/** Paint the ponds again so a path can never show on the water. */
+function centroid(poly: Pt[]): Pt {
+  let x = 0
+  let y = 0
+  for (const p of poly) {
+    x += p.x
+    y += p.y
+  }
+  return { x: x / poly.length, y: y / poly.length }
+}
+
+function scaleAbout(poly: Pt[], c: Pt, scale: number): Pt[] {
+  return poly.map((p) => ({ x: c.x + (p.x - c.x) * scale, y: c.y + (p.y - c.y) * scale }))
+}
+
+/** Feathered banks, then shallow and deep water. No hard sand rim. */
 export function repaintPonds(
   g: CanvasRenderingContext2D,
   map: OverMap,
   X: XY,
   Y: XY,
+  tp: number,
   sand: string | CanvasPattern,
   shallow: string | CanvasPattern,
   deep: string | CanvasPattern,
 ): void {
   for (const pond of map.ponds) {
     const shore = pondOutline(pond)
-    fillPoly(
-      g,
-      shore.map((p) => ({ x: pond.cx + (p.x - pond.cx) * 1.18, y: pond.cy + (p.y - pond.cy) * 1.18 })),
-      X,
-      Y,
-      sand,
-    )
+    const c = centroid(shore)
+    g.save()
+    g.filter = `blur(${Math.max(3, tp * 0.28)}px)`
+    g.globalAlpha = 0.85
+    fillPoly(g, scaleAbout(shore, c, 1.22), X, Y, sand)
+    g.restore()
     fillPoly(g, shore, X, Y, shallow)
-    fillPoly(
-      g,
-      shore.map((p) => ({ x: pond.cx + (p.x - pond.cx) * 0.62, y: pond.cy + (p.y - pond.cy) * 0.62 })),
-      X,
-      Y,
-      deep,
-    )
+    fillPoly(g, scaleAbout(shore, c, 0.62), X, Y, deep)
+    g.save()
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    g.strokeStyle = 'rgba(255, 252, 246, 0.4)'
+    g.lineWidth = Math.max(1, tp * 0.04)
+    g.filter = `blur(${Math.max(1, tp * 0.06)}px)`
+    strokeRing(g, shore, X, Y)
+    g.stroke()
+    g.restore()
   }
 }

@@ -151,8 +151,70 @@ export function shoreScale(pond: Pond, angle: number): number {
   return 0.86 + Math.sin(angle * 3 + pond.salt) * 0.14 + Math.sin(angle * 5.2 + pond.salt * 1.3) * 0.07
 }
 
+/** A stream channel under a bridge. 36 samples, so collision and paint share it. */
+export function channelOutline(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  half = 1.75,
+  inset = 2.5,
+): { x: number; y: number }[] {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  const nx = -uy
+  const ny = ux
+  const ax = x1 + ux * inset
+  const ay = y1 + uy * inset
+  const bx = x2 - ux * inset
+  const by = y2 - uy * inset
+  const straight = Math.max(0.2, Math.hypot(bx - ax, by - ay))
+  const cap = Math.PI * half
+  const perim = straight * 2 + cap * 2
+  const pts: { x: number; y: number }[] = []
+  for (let i = 0; i < SHORE_STEPS; i++) {
+    let d = (i / SHORE_STEPS) * perim
+    if (d < straight) {
+      const t = d / straight
+      const wob = Math.sin(t * Math.PI * 2.4 + 0.6) * 0.14
+      pts.push({ x: ax + (bx - ax) * t + nx * (half + wob), y: ay + (by - ay) * t + ny * (half + wob) })
+    } else if (d < straight + cap) {
+      const theta = ((d - straight) / cap) * Math.PI
+      pts.push({
+        x: bx + nx * half * Math.cos(theta) + ux * half * Math.sin(theta),
+        y: by + ny * half * Math.cos(theta) + uy * half * Math.sin(theta),
+      })
+    } else if (d < straight * 2 + cap) {
+      const t = (d - straight - cap) / straight
+      const wob = Math.sin(t * Math.PI * 2.4 + 1.3) * 0.14
+      pts.push({ x: bx + (ax - bx) * t - nx * (half + wob), y: by + (ay - by) * t - ny * (half + wob) })
+    } else {
+      const theta = ((d - straight * 2 - cap) / cap) * Math.PI
+      pts.push({
+        x: ax - nx * half * Math.cos(theta) - ux * half * Math.sin(theta),
+        y: ay - ny * half * Math.cos(theta) - uy * half * Math.sin(theta),
+      })
+    }
+  }
+  return pts
+}
+
+/** Stretch a pond's reach so a long channel is not rejected as "too far from centre". */
+export function fitPondReach(pond: Pond): void {
+  const poly = pond.outline
+  if (!poly?.length) return
+  let maxR = 0.2
+  for (const p of poly) maxR = Math.max(maxR, Math.hypot(p.x - pond.cx, p.y - pond.cy))
+  pond.rx = Math.max(pond.rx, maxR)
+  pond.ry = Math.max(pond.ry, maxR)
+}
+
 /** True when a world point lies inside the wobbly shore. */
 export function insidePond(pond: Pond, x: number, y: number): boolean {
+  if (pond.outline && pond.outline.length === SHORE_STEPS) return pointInPolygon(pond.outline, x, y)
   const dx = (x - pond.cx) / Math.max(0.2, pond.rx)
   const dy = (y - pond.cy) / Math.max(0.2, pond.ry)
   const dist = Math.hypot(dx, dy)
@@ -221,6 +283,16 @@ export function roadLine(road: Road): { x: number; y: number }[] {
   const pts = road.points
   if (pts.length === 0) return []
   if (pts.length === 1) return [{ x: pts[0].x, y: pts[0].y }]
+  if (road.bridge) {
+    const a = pts[0]
+    const b = pts[pts.length - 1]
+    const line: { x: number; y: number }[] = []
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8
+      line.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+    return line
+  }
   const src = [pts[0], ...pts, pts[pts.length - 1]]
   const curved: { x: number; y: number }[] = []
   const steps = 12

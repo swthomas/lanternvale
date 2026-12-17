@@ -1,5 +1,5 @@
 import type { House, LetterSpot, OverMap, PathEdge, PathNode, Pond, Prop, Road } from './map.ts'
-import { insidePond, roadLine } from './map.ts'
+import { channelOutline, fitPondReach, insidePond, roadLine } from './map.ts'
 
 /**
  * One island. Level 1 is the beach. Level 2 is the jungle side of the same
@@ -147,6 +147,7 @@ function hash(x: number, y: number, salt = 0): number {
 }
 
 function bend(a: PathNode, b: PathNode, salt: number, amount: number): { x: number; y: number }[] {
+  if (amount <= 0) return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }]
   const dx = b.x - a.x
   const dy = b.y - a.y
   const len = Math.hypot(dx, dy) || 1
@@ -182,7 +183,7 @@ export function buildIsland(mode: Mode): OverMap {
   const roads: Road[] = graph.edges.map((edge, index) => {
     const ends = dockEnd(edge, nodeById(nodes, edge.a), nodeById(nodes, edge.b))
     return {
-      points: bend(ends.a, ends.b, index + 1, edge.bridge ? 0.18 : 0.55),
+      points: bend(ends.a, ends.b, index + 1, edge.bridge ? 0 : 0.55),
       half: 0.5,
       kind: 'path',
       salt: 0.4 + index * 0.17,
@@ -195,6 +196,12 @@ export function buildIsland(mode: Mode): OverMap {
       const ends = dockEnd(edge, nodeById(nodes, edge.a), nodeById(nodes, edge.b))
       return { x1: ends.a.x, y1: ends.a.y, x2: ends.b.x, y2: ends.b.y, half: 0.5 }
     })
+  const lagoonIndex = graph.edges.filter((edge) => edge.bridge).findIndex((edge) => edge.a.includes('lagoon') || edge.b.includes('lagoon'))
+  const lagoonSpan = lagoonIndex >= 0 ? bridges[lagoonIndex] : undefined
+  if (lagoonSpan) {
+    lagoon.outline = channelOutline(lagoonSpan.x1, lagoonSpan.y1, lagoonSpan.x2, lagoonSpan.y2)
+    fitPondReach(lagoon)
+  }
 
   const ground = new Array<number>(W * H).fill(0)
   const solid = new Array<boolean>(W * H).fill(false)

@@ -82,6 +82,22 @@ test('a generous trace accepts a wobbly path and rejects a scribble in the corne
   assert.equal(traceDone(path, [{ x: 0.02, y: 0.02 }], 0.2), false)
 })
 
+test('the sea is not walkable, and a bridge is', () => {
+  const world = buildPhonicsWorld()
+  assert.equal(canStand(world, 4, 8), false)
+  assert.equal(canStand(world, 28, 42), false)
+  for (const bridge of world.bridges) {
+    const x = (bridge.x1 + bridge.x2) / 2
+    const y = (bridge.y1 + bridge.y2) / 2
+    assert.equal(canStand(world, x, y), true)
+    const len = Math.hypot(bridge.x2 - bridge.x1, bridge.y2 - bridge.y1) || 1
+    const nx = -(bridge.y2 - bridge.y1) / len
+    const ny = (bridge.x2 - bridge.x1) / len
+    assert.equal(canStand(world, x + nx * 1.15, y + ny * 1.15), false)
+    assert.equal(canStand(world, x - nx * 1.15, y - ny * 1.15), false)
+  }
+})
+
 test('the meadow cottage is on land and the new letters can be stood on', () => {
   const world = buildPhonicsWorld()
   assert.ok(world.biomes?.some((biome) => biome.name === 'meadow'))

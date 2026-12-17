@@ -1,7 +1,7 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
-import { pondOutline, type OverMap } from './map.ts'
-import { featherGrassEdge, maskGrassFromDesert, paintBiomeGround, paintDirtRoads, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
+import { type OverMap } from './map.ts'
+import { featherGrassEdge, maskGrassFromDesert, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintWoodenBridges, repaintPonds, softenShores } from './pathPaint.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -68,33 +68,7 @@ export function paintTexturedIsland(
     g.fillRect(0, 0, g.canvas.width, g.canvas.height)
   }
   const coast = smoothRing(map.island, 3)
-  const band = document.createElement('canvas')
-  band.width = g.canvas.width
-  band.height = g.canvas.height
-  const bg = band.getContext('2d')
-  if (bg) {
-    bg.imageSmoothingEnabled = true
-    const rings = phonics ? 7 : 28
-    for (let i = rings; i >= 1; i--) {
-      const t = i / rings
-      const fade = (1 - t) * (1 - t)
-      bg.globalAlpha = phonics ? 0.16 + fade * 0.55 : 0.05 + fade * 0.9
-      bg.fillStyle = !phonics && i % 2 === 0 ? shallowPat : phonics ? shallowPat : 'rgba(110, 214, 226, 0.9)'
-      bg.beginPath()
-      offsetRing(coast, (phonics ? 0.3 : 0.15) + t * (phonics ? 2.4 : 3.4), originX, originY).forEach((p, index) =>
-        index === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y)),
-      )
-      bg.closePath()
-      bg.fill()
-    }
-    bg.globalAlpha = 1
-    bg.globalCompositeOperation = 'destination-out'
-    bg.beginPath()
-    coast.forEach((p, index) => (index === 0 ? bg.moveTo(X(p.x), Y(p.y)) : bg.lineTo(X(p.x), Y(p.y))))
-    bg.closePath()
-    bg.fill()
-    g.drawImage(band, 0, 0)
-  }
+  paintFeatheredCoast(g, coast, X, Y, tp)
   fill(scalePoly(map.island, 1.05), sandPat)
   fill(map.island, sandPat)
   for (const bar of map.clearings) {
@@ -200,17 +174,9 @@ export function paintTexturedIsland(
       g.fill()
     }
   }
-  for (const pond of map.ponds) {
-    const shore = pondOutline(pond)
-    fill(shore.map((p) => ({ x: pond.cx + (p.x - pond.cx) * 1.18, y: pond.cy + (p.y - pond.cy) * 1.18 })), sandPat)
-    fill(shore, shallowPat)
-    const inner = shore.map((p) => ({ x: pond.cx + (p.x - pond.cx) * 0.62, y: pond.cy + (p.y - pond.cy) * 0.62 }))
-    fill(inner, deepPat)
-  }
-
   softenShores(g, map, X, Y, tp)
   paintDirtRoads(g, map, X, Y, tp)
-  repaintPonds(g, map, X, Y, sandPat, shallowPat, deepPat)
+  repaintPonds(g, map, X, Y, tp, sandPat, shallowPat, deepPat)
   paintWoodenBridges(g, map, X, Y, tp)
 
   return true
@@ -231,11 +197,3 @@ function smoothRing(poly: { x: number; y: number }[], passes: number): { x: numb
   return cur
 }
 
-function offsetRing(poly: { x: number; y: number }[], dist: number, originX = ISLAND_CX, originY = ISLAND_CY): { x: number; y: number }[] {
-  return poly.map((point) => {
-    const dx = point.x - originX
-    const dy = point.y - originY
-    const len = Math.hypot(dx, dy) || 1
-    return { x: point.x + (dx / len) * dist, y: point.y + (dy / len) * dist }
-  })
-}
