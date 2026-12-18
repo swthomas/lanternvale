@@ -9,7 +9,7 @@ import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, 
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
-import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
+import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
@@ -49,6 +49,92 @@ const KEY_MAP: Record<string, 'left' | 'right' | 'up' | 'down' | 'act'> = {
 }
 
 const STICKERS = ['lantern', 'spark', 'meadow']
+
+const FISH_TONES = [
+  { body: '#e6b14a', fin: '#c9842c', belly: '#fff8ea' },
+  { body: '#e4846a', fin: '#c85c44', belly: '#fff4ef' },
+  { body: '#e8a25c', fin: '#c67c34', belly: '#fff6ea' },
+  { body: '#ef9454', fin: '#d46c32', belly: '#fff3e6' },
+  { body: '#e3b06e', fin: '#c48840', belly: '#fff7ee' },
+]
+
+/** A side-view fish. The letter is drawn afterwards, upright, so a left-swimming fish does not mirror it. */
+function drawLetterFish(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  face: number,
+  wag: number,
+  tone: (typeof FISH_TONES)[number],
+  glyph: string,
+): void {
+  g.save()
+  g.translate(x, y)
+  g.rotate(Math.sin(wag * 0.35) * 0.05)
+  g.scale(face < 0 ? -1 : 1, 1)
+  g.fillStyle = 'rgba(16, 42, 64, 0.22)'
+  g.beginPath()
+  g.ellipse(8, r * 0.46, r * 1.02, r * 0.28, 0, 0, Math.PI * 2)
+  g.fill()
+  g.save()
+  g.translate(-r * 0.9, 0)
+  g.rotate(Math.sin(wag) * 0.42)
+  g.fillStyle = tone.fin
+  g.beginPath()
+  g.moveTo(r * 0.12, 0)
+  g.quadraticCurveTo(-r * 0.28, -r * 0.02, -r * 0.58, -r * 0.46)
+  g.quadraticCurveTo(-r * 0.12, 0, -r * 0.52, r * 0.46)
+  g.quadraticCurveTo(-r * 0.22, r * 0.04, r * 0.12, 0)
+  g.fill()
+  g.restore()
+  g.fillStyle = tone.body
+  g.beginPath()
+  g.ellipse(r * 0.08, 0, r * 1.0, r * 0.56, 0, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = 'rgba(255, 248, 230, 0.32)'
+  g.beginPath()
+  g.ellipse(r * 0.18, -r * 0.2, r * 0.48, r * 0.14, -0.25, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = tone.belly
+  g.beginPath()
+  g.ellipse(r * 0.14, r * 0.05, r * 0.5, r * 0.32, 0, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = tone.fin
+  g.beginPath()
+  g.moveTo(-r * 0.02, -r * 0.4)
+  g.quadraticCurveTo(r * 0.18, -r * 0.9, r * 0.5, -r * 0.34)
+  g.quadraticCurveTo(r * 0.14, -r * 0.46, -r * 0.02, -r * 0.4)
+  g.fill()
+  g.beginPath()
+  g.ellipse(r * 0.32, r * 0.3, r * 0.2, r * 0.09, 0.4, 0, Math.PI * 2)
+  g.fill()
+  g.strokeStyle = 'rgba(92, 52, 24, 0.4)'
+  g.lineWidth = Math.max(1.5, r * 0.04)
+  g.beginPath()
+  g.ellipse(r * 0.08, 0, r * 1.0, r * 0.56, 0, 0, Math.PI * 2)
+  g.stroke()
+  g.fillStyle = '#fffaf0'
+  g.beginPath()
+  g.arc(r * 0.7, -r * 0.08, r * 0.13, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = '#2c2118'
+  g.beginPath()
+  g.arc(r * 0.74, -r * 0.08, r * 0.065, 0, Math.PI * 2)
+  g.fill()
+  g.restore()
+  g.save()
+  g.font = `800 ${Math.round(r * 0.72)}px "Trebuchet MS", "Segoe UI", sans-serif`
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineJoin = 'round'
+  g.lineWidth = Math.max(3, r * 0.08)
+  g.strokeStyle = '#fffaf0'
+  g.strokeText(glyph, x + face * r * 0.1, y + r * 0.08)
+  g.fillStyle = '#3a2412'
+  g.fillText(glyph, x + face * r * 0.1, y + r * 0.08)
+  g.restore()
+}
 
 type HuntStone = { x: number; y: number; index: number; glyph: string; wobble: number }
 
@@ -136,6 +222,7 @@ export class Overworld {
   private cardBoxes: { x: number; y: number; w: number; h: number }[] = []
   private exitBox: { x: number; y: number; w: number; h: number } | null = null
   private hearBox: { x: number; y: number; w: number; h: number } | null = null
+  private bannerBox: { x: number; y: number; w: number; h: number } | null = null
   private traceBox: { x: number; y: number; w: number; h: number } | null = null
   private heroVeil = false
   private blend: { word: string; life: number } | null = null
@@ -493,6 +580,7 @@ export class Overworld {
     exit: { x: number; y: number; w: number; h: number } | null
     trace: { x: number; y: number; w: number; h: number } | null
     hear: { x: number; y: number; w: number; h: number } | null
+    banner: { x: number; y: number; w: number; h: number } | null
   } {
     const rect = this.canvas.getBoundingClientRect()
     const toPage = (box: { x: number; y: number; w: number; h: number } | null) => {
@@ -504,7 +592,7 @@ export class Overworld {
         h: (box.h / this.devH) * rect.height,
       }
     }
-    return { exit: toPage(this.exitBox), trace: toPage(this.traceBox), hear: toPage(this.hearBox) }
+    return { exit: toPage(this.exitBox), trace: toPage(this.traceBox), hear: toPage(this.hearBox), banner: toPage(this.bannerBox) }
   }
 
   /** Letter floats in page pixels, once the treehouse has been drawn. */
@@ -1620,6 +1708,7 @@ export class Overworld {
     this.reel = null
     this.exitBox = null
     this.hearBox = null
+    this.bannerBox = null
     if (door) {
       const outY = door.y + 0.75
       const stand = canStand(this.map, door.x, outY)
@@ -1684,6 +1773,7 @@ export class Overworld {
     delete document.body.dataset.hut
     delete document.body.dataset.reel
     this.hearBox = null
+    this.bannerBox = null
     const g = this.g
     if (this.shake > 0) {
       g.save()
@@ -2277,65 +2367,50 @@ export class Overworld {
     g.fillStyle = sea
     g.fillRect(0, water.y, w, h - water.y)
     g.save()
-    g.globalAlpha = 0.28
-    g.strokeStyle = 'rgba(255,255,255,0.55)'
-    for (let i = 0; i < 7; i++) {
-      const y = water.y + 36 + i * (h * 0.09)
-      const shift = Math.sin(this.t * 0.35 + i) * 18
+    for (let i = 0; i < 8; i++) {
+      const y = water.y + 28 + i * (h * 0.085)
+      const shift = Math.sin(this.t * 0.4 + i * 0.8) * 16
+      g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.38)' : 'rgba(18, 70, 96, 0.16)'
+      g.lineWidth = i % 2 === 0 ? 2 : 3
       g.beginPath()
       g.moveTo(0, y)
-      g.bezierCurveTo(w * 0.3, y + 8 + shift, w * 0.7, y - 8 - shift, w, y + 4)
+      g.bezierCurveTo(w * 0.28, y + 10 + shift, w * 0.62, y - 12 - shift, w, y + 3)
       g.stroke()
+    }
+    g.fillStyle = 'rgba(255, 248, 220, 0.35)'
+    for (let i = 0; i < 14; i++) {
+      const spark = (this.t * 0.15 + i * 0.37) % 1
+      const sx = ((i * 97) % 100) / 100 * w
+      const sy = water.y + 40 + ((i * 53) % 70) / 100 * (h * 0.55)
+      g.globalAlpha = 0.15 + 0.35 * Math.sin(this.t * 1.4 + i)
+      g.beginPath()
+      g.ellipse(sx, sy + spark * 8, 7, 2.2, 0.2, 0, Math.PI * 2)
+      g.fill()
     }
     g.restore()
     const boxes = reelBoxes(game, w, h, this.reduced ? 0 : this.t)
     const hooked = game.cast ? boxes.find((box) => box.id === game.cast?.id) : undefined
     for (const box of boxes) {
+      const fish = game.floats.find((float) => float.id === box.id)
       const rising = game.cast?.kind === 'reel' && game.cast.id === box.id ? Math.min(1, game.cast.t / REEL_PULL) : 0
       const x = box.x
       const y = box.y + (deckH - 8 - box.y) * rising
+      const face = (fish?.vx ?? 1) >= 0 ? 1 : -1
       g.save()
-      g.strokeStyle = 'rgba(255,255,255,0.4)'
+      g.strokeStyle = 'rgba(255,255,255,0.45)'
       g.lineWidth = 2
       for (let ring = 0; ring < 2; ring++) {
         const wave = ((this.t * 0.28 + ring * 0.45 + box.id) % 1)
-        g.globalAlpha = 0.35 * (1 - wave)
+        g.globalAlpha = 0.4 * (1 - wave)
         g.beginPath()
-        g.ellipse(x, y + box.r * 0.72, box.r * (0.65 + wave * 0.5), box.r * (0.18 + wave * 0.1), 0, 0, Math.PI * 2)
+        g.ellipse(x - face * box.r * 0.2, y + box.r * 0.55, box.r * (0.7 + wave * 0.55), box.r * (0.16 + wave * 0.08), 0, 0, Math.PI * 2)
         g.stroke()
       }
-      g.globalAlpha = 1
-      g.fillStyle = 'rgba(40, 24, 10, 0.22)'
-      g.beginPath()
-      g.ellipse(x + 4, y + box.r * 0.2, box.r, box.r * 0.92, 0, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#a56b3c'
-      g.beginPath()
-      g.arc(x, y, box.r, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#e7c48a'
-      g.beginPath()
-      g.arc(x, y, box.r * 0.82, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#fff6e4'
-      g.beginPath()
-      g.arc(x, y, box.r * 0.62, 0, Math.PI * 2)
-      g.fill()
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 3
-      g.stroke()
-      const glyph = game.floats.find((float) => float.id === box.id)?.glyph ?? ''
-      g.font = `800 ${Math.round(box.r * 0.86)}px "Trebuchet MS", "Segoe UI", sans-serif`
-      g.textAlign = 'center'
-      g.textBaseline = 'middle'
-      g.lineJoin = 'round'
-      g.lineWidth = Math.max(4, box.r * 0.09)
-      g.strokeStyle = '#fffaf0'
-      g.strokeText(glyph, x, y + 1)
-      g.fillStyle = '#3a2412'
-      g.fillText(glyph, x, y + 1)
       g.restore()
+      const tone = FISH_TONES[(box.id - 1) % FISH_TONES.length] ?? FISH_TONES[0]
+      drawLetterFish(g, x, y, box.r, face, this.t * 8 + box.id, tone, fish?.glyph ?? '')
       box.y = y
+      box.x = x + face * box.r * 1.05
     }
     if (game.cast && hooked) {
       const drop = game.cast.kind === 'drop' ? Math.min(1, game.cast.t / REEL_DROP) : 1
@@ -2373,30 +2448,54 @@ export class Overworld {
       }
       g.restore()
     }
-    const woods = ['#c9894e', '#e2b56a', '#b5783e', '#d7a45c']
+    const plankH = deckH / 5
+    const woods = ['#d7a15a', '#c4843c', '#e2b56e', '#b57234', '#c99248']
     for (let i = 0; i < 5; i++) {
-      g.fillStyle = woods[i % woods.length] ?? '#c9894e'
-      g.fillRect(0, i * (deckH / 5), w, deckH / 5 + 1)
-    }
-    g.fillStyle = '#6b3d22'
-    g.fillRect(0, deckH - 16, w, 18)
-    g.fillStyle = '#8a5a32'
-    for (let i = 0; i < 8; i++) {
-      const x = 24 + i * ((w - 48) / 7)
-      g.fillRect(x, deckH - 46, 14, 48)
-    }
-    g.strokeStyle = 'rgba(255,255,255,0.25)'
-    g.lineWidth = 2
-    for (let i = 0; i < 5; i++) {
+      g.fillStyle = woods[i % woods.length] ?? '#c99248'
+      g.fillRect(0, i * plankH, w, plankH - 2)
+      g.strokeStyle = 'rgba(255, 236, 200, 0.28)'
+      g.lineWidth = 1.5
       g.beginPath()
-      g.moveTo(0, i * (deckH / 5) + 4)
-      g.lineTo(w, i * (deckH / 5) + 4)
+      g.moveTo(0, i * plankH + 5)
+      g.quadraticCurveTo(w * 0.4, i * plankH + 2, w, i * plankH + 6)
+      g.stroke()
+      g.strokeStyle = 'rgba(90, 48, 18, 0.18)'
+      g.beginPath()
+      g.moveTo(0, i * plankH + plankH * 0.65)
+      g.quadraticCurveTo(w * 0.55, i * plankH + plankH * 0.45, w, i * plankH + plankH * 0.7)
       g.stroke()
     }
-    const bannerW = Math.min(w * 0.72, 520)
-    const bannerH = Math.max(72, h * 0.09)
-    const bannerX = (w - bannerW) / 2
-    const bannerY = Math.max(16, deckH * 0.18)
+    g.fillStyle = 'rgba(48, 24, 8, 0.35)'
+    g.fillRect(0, deckH - 8, w, 22)
+    g.fillStyle = '#6b3d22'
+    g.fillRect(0, deckH - 18, w, 16)
+    g.fillStyle = '#a56b3c'
+    g.fillRect(0, deckH - 18, w, 4)
+    const posts = 8
+    for (let i = 0; i < posts; i++) {
+      const x = 22 + i * ((w - 44) / (posts - 1))
+      g.fillStyle = '#7a4a28'
+      g.fillRect(x, deckH - 52, 16, 54)
+      g.fillStyle = '#c48b4a'
+      g.fillRect(x - 2, deckH - 58, 20, 8)
+    }
+    g.strokeStyle = '#e7c48a'
+    g.lineWidth = 3
+    g.beginPath()
+    g.moveTo(20, deckH - 36)
+    for (let i = 0; i < posts; i++) {
+      const x = 30 + i * ((w - 44) / (posts - 1))
+      g.quadraticCurveTo(x - 30, deckH - 28, x, deckH - 36)
+    }
+    g.stroke()
+    const cssW = this.canvas.clientWidth || w
+    const cssH = this.canvas.clientHeight || h
+    const banner = reelBanner(w, h, cssW, cssH)
+    this.bannerBox = banner
+    const bannerW = banner.w
+    const bannerH = banner.h
+    const bannerX = banner.x
+    const bannerY = banner.y
     g.save()
     g.shadowColor = 'rgba(60, 30, 10, 0.28)'
     g.shadowBlur = 12
@@ -2410,14 +2509,15 @@ export class Overworld {
     g.strokeStyle = '#6b3d22'
     g.stroke()
     g.fillStyle = '#4a2810'
-    g.font = `700 ${Math.round(bannerH * 0.36)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText(reelPrompt(game), w / 2, bannerY + bannerH * 0.4)
+    const bannerMid = bannerX + bannerW / 2
+    g.font = `700 ${Math.round(Math.min(bannerH * 0.34, bannerW / 16))}px "Trebuchet MS", sans-serif`
+    g.fillText(reelPrompt(game), bannerMid, bannerY + bannerH * 0.4)
     for (let i = 0; i < 5; i++) {
       g.beginPath()
       g.fillStyle = i < game.caught ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
-      g.arc(w / 2 + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
+      g.arc(bannerMid + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
       g.fill()
     }
     g.restore()

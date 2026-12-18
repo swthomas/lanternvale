@@ -1292,7 +1292,7 @@ async function main(): Promise<void> {
           state: () => overworld?.debug(),
           teleport: (x: number, y: number) => overworld?.teleport(x, y),
           doors: () => overworld?.doors() ?? [],
-          controls: () => overworld?.controls() ?? { exit: null, trace: null, hear: null },
+          controls: () => overworld?.controls() ?? { exit: null, trace: null, hear: null, banner: null },
           reels: () => overworld?.reels() ?? [],
           overview: () => overworld?.overviewURL() ?? '',
           interact: () => overworld?.interactNow() ?? false,
@@ -1328,6 +1328,7 @@ declare global {
           exit: { x: number; y: number; w: number; h: number } | null
           trace: { x: number; y: number; w: number; h: number } | null
           hear: { x: number; y: number; w: number; h: number } | null
+          banner: { x: number; y: number; w: number; h: number } | null
         }
         reels: () => { id: number; letter: string; x: number; y: number; r: number }[]
         overview: () => string

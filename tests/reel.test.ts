@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   castReel,
+  GROWNUPS_CSS,
   hitReel,
   pickReelTarget,
+  reelBanner,
   reelBoxes,
   reelMode,
   reelPrompt,
@@ -11,6 +13,7 @@ import {
   REEL_PULL,
   REEL_ROUNDS,
   REEL_SPLASH,
+  separates,
   startReel,
   tickReel,
   type ReelEvent,
@@ -109,6 +112,35 @@ test('hit testing uses the same boxes as the floats and ignores a second tap', (
   const busy = castReel(game, boxes[0]!.id)
   assert.equal(hitReel(busy, boxes[1]!.x, boxes[1]!.y, 768, 1024, 0), null)
   assert.equal(castReel(busy, boxes[1]!.id).cast?.id, boxes[0]!.id)
+})
+
+test('the prompt banner stays clear of the Grown-ups button', () => {
+  const screens = [
+    { cssW: 768, cssH: 1024, dpr: 1 },
+    { cssW: 768, cssH: 1024, dpr: 1.25 },
+    { cssW: 1280, cssH: 720, dpr: 1 },
+    { cssW: 1280, cssH: 800, dpr: 2 },
+    { cssW: 900, cssH: 700, dpr: 1 },
+  ]
+  for (const screen of screens) {
+    const scale = Math.min(1.25, Math.max(1, screen.dpr))
+    const cap = screen.cssH > 720 ? 720 / screen.cssH : 1
+    const width = Math.round(screen.cssW * cap * scale)
+    const height = Math.round(screen.cssH * cap * scale)
+    const banner = reelBanner(width, height, screen.cssW, screen.cssH)
+    const sx = width / screen.cssW
+    const sy = height / screen.cssH
+    const grown = { x: GROWNUPS_CSS.x * sx, y: GROWNUPS_CSS.y * sy, w: GROWNUPS_CSS.w * sx, h: GROWNUPS_CSS.h * sy }
+    const clearance = Math.max(
+      banner.x - (grown.x + grown.w),
+      grown.x - (banner.x + banner.w),
+      banner.y - (grown.y + grown.h),
+      grown.y - (banner.y + banner.h),
+    )
+    assert.ok(clearance >= 12, `${screen.cssW}x${screen.cssH}@${screen.dpr} gap ${clearance.toFixed(1)}`)
+    assert.ok(banner.w > 160)
+    assert.ok(banner.x >= 0 && banner.x + banner.w <= width + 1)
+  }
 })
 
 test('floats drift slowly and stay on the water', () => {

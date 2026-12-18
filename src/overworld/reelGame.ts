@@ -317,13 +317,52 @@ export function hitReel(game: ReelGame, sx: number, sy: number, width: number, h
   let best: number | null = null
   let bestD = Infinity
   for (const box of reelBoxes(game, width, height, time)) {
-    const dist = Math.hypot(sx - box.x, sy - box.y)
-    if (dist <= box.r && dist < bestD) {
+    const rx = box.r * 1.15
+    const ry = box.r * 0.9
+    const nx = (sx - box.x) / rx
+    const ny = (sy - box.y) / ry
+    const dist = nx * nx + ny * ny
+    if (dist <= 1 && dist < bestD) {
       best = box.id
       bestD = dist
     }
   }
   return best
+}
+
+/** CSS area kept clear for the Grown-ups button, including its shadow and a margin. */
+export const GROWNUPS_CSS = { x: 16, y: 6, w: 196, h: 74 }
+
+export function separates(a: ReelButton, b: ReelButton, gap = 0): boolean {
+  return a.x + a.w + gap <= b.x || b.x + b.w + gap <= a.x || a.y + a.h + gap <= b.y || b.y + b.h + gap <= a.y
+}
+
+/** Prompt card in canvas pixels. It stays off the Grown-ups button on a phone, an iPad, or a desktop window. */
+export function reelBanner(width: number, height: number, cssW: number, cssH: number): ReelButton {
+  const sx = width / Math.max(1, cssW)
+  const sy = height / Math.max(1, cssH)
+  const reserved = {
+    x: GROWNUPS_CSS.x * sx,
+    y: GROWNUPS_CSS.y * sy,
+    w: GROWNUPS_CSS.w * sx,
+    h: GROWNUPS_CSS.h * sy,
+  }
+  const gap = Math.max(14, 16 * Math.min(sx, sy))
+  let bannerW = Math.min(width * 0.68, 520 * sx)
+  const bannerH = Math.max(62 * sy, Math.min(height * 0.082, 90 * sy))
+  let bannerX = (width - bannerW) / 2
+  let bannerY = Math.max(12 * sy, height * 0.018)
+  const hits = () => !separates({ x: bannerX, y: bannerY, w: bannerW, h: bannerH }, reserved, gap)
+  if (hits()) {
+    const below = reserved.y + reserved.h + gap
+    if (below + bannerH < height * 0.36) bannerY = below
+    if (hits()) {
+      bannerX = reserved.x + reserved.w + gap
+      bannerW = Math.max(200 * sx, Math.min(bannerW, width - bannerX - 16 * sx))
+    }
+    if (hits()) bannerY = below
+  }
+  return { x: bannerX, y: bannerY, w: bannerW, h: bannerH }
 }
 
 export function reelButtons(width: number, height: number): { exit: ReelButton; hear: ReelButton } {

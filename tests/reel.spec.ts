@@ -95,6 +95,31 @@ test('the treehouse reel can miss, catch, hear again, leave, and come back', asy
   await expect(pad).toBeHidden()
 })
 
+async function bannerClearsGrownUps(page: Page): Promise<void> {
+  const grown = await page.locator('#grownups').boundingBox()
+  const banner = await page.evaluate(() => window.__lanternvale!.over!.controls().banner)
+  expect(grown).toBeTruthy()
+  expect(banner).toBeTruthy()
+  if (!grown || !banner) return
+  const gap = 8
+  const clear =
+    grown.x + grown.width + gap <= banner.x ||
+    banner.x + banner.w + gap <= grown.x ||
+    grown.y + grown.height + gap <= banner.y ||
+    banner.y + banner.h + gap <= grown.y
+  expect(clear).toBe(true)
+}
+
+test('the prompt banner stays clear of Grown-ups on an iPad and a desktop window', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await start(page, '&level=5')
+  await enterTreehouse(page)
+  await bannerClearsGrownUps(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.waitForTimeout(400)
+  await bannerClearsGrownUps(page)
+})
+
 test('a finished reel shows the reward and adds a star', async ({ page }) => {
   await start(page, '&level=5')
   await enterTreehouse(page)
