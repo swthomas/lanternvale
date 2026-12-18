@@ -473,6 +473,70 @@ function dirtImage(): HTMLImageElement | null {
 }
 
 /** Worn dirt paths. Bridge edges are left bare so the deck can cross the water. */
+function inPond(map: OverMap, p: Pt): boolean {
+  return map.ponds.some((pond) => insidePond(pond, p.x, p.y))
+}
+
+function shoreCut(map: OverMap, land: Pt, water: Pt): Pt {
+  let dry = land
+  let wet = water
+  for (let k = 0; k < 10; k++) {
+    const mid = { x: (dry.x + wet.x) / 2, y: (dry.y + wet.y) / 2 }
+    if (inPond(map, mid)) wet = mid
+    else dry = mid
+  }
+  return dry
+}
+
+/** Stop a path at the water line so the bank keeps the path's own width. */
+function trimWater(map: OverMap, line: Pt[]): Pt[] {
+  let start = 0
+  let end = line.length - 1
+  while (start < end && line[start] && inPond(map, line[start])) start++
+  while (end > start && line[end] && inPond(map, line[end])) end--
+  if (end - start < 1) return []
+  const out: Pt[] = []
+  const before = line[start - 1]
+  const first = line[start]
+  const last = line[end]
+  const after = line[end + 1]
+  if (before && first) out.push(shoreCut(map, first, before))
+  for (let i = start; i <= end; i++) {
+    const p = line[i]
+    if (p) out.push(p)
+  }
+  if (last && after) out.push(shoreCut(map, last, after))
+  return out
+}
+
+function strokePath(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: XY): void {
+  g.beginPath()
+  line.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+  g.stroke()
+}
+
+/** Redraw trails that meet a pond, on top of the sand bank, at the normal path width. */
+export function paintPathApproaches(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
+  const image = dirtImage()
+  if (!image) return
+  g.save()
+  tracePoly(g, map.island, X, Y)
+  g.clip()
+  g.lineCap = 'butt'
+  g.lineJoin = 'round'
+  g.strokeStyle = pattern(g, image, 7, tp)
+  g.lineWidth = PATH_HALF * 1.7 * tp
+  for (const road of map.roads) {
+    if (road.bridge) continue
+    const raw = roadLine(road)
+    if (!raw.some((p) => inPond(map, p))) continue
+    const line = trimWater(map, raw)
+    if (line.length < 2) continue
+    strokePath(g, line, X, Y)
+  }
+  g.restore()
+}
+
 export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const image = dirtImage()
   if (!image) return
@@ -488,17 +552,23 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   g.globalAlpha = 1
   g.lineWidth = PATH_HALF * 1.7 * tp
   for (const road of roads) {
-    const line = roadLine(road)
+    if (road.bridge) continue
+    const line = trimWater(map, roadLine(road))
     if (line.length < 2) continue
-    g.beginPath()
-    line.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
-    g.stroke()
-    for (let i = 1; i < line.length; i += 2) {
-      if (hash(i, road.salt * 20, 7) < 0.35) continue
+    strokePath(g, line, X, Y)
+    let walked = 0
+    let since = 0.4
+    for (let i = 1; i < line.length; i++) {
       const prev = line[i - 1]
       const dx = line[i].x - prev.x
       const dy = line[i].y - prev.y
       const len = Math.hypot(dx, dy) || 1
+      walked += len
+      if (walked - since < 0.85) continue
+      since = walked
+      if (hash(i, road.salt * 20, 7) < 0.35) continue
+      if (map.ponds.some((pond) => insidePond(pond, line[i].x, line[i].y))) continue
+      if (map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, line[i].x, line[i].y) < 1.3)) continue
       const side = hash(i, 3, 8) > 0.5 ? 1 : -1
       const reach = PATH_HALF * (0.55 + hash(i, 4, 9) * 0.7)
       const x = line[i].x + (-dy / len) * side * reach
@@ -520,7 +590,7 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
     if ((degree.get(node.id) ?? 0) < 2) continue
     if (map.ponds.some((pond) => insidePond(pond, node.x, node.y))) continue
     g.beginPath()
-    g.arc(X(node.x), Y(node.y), PATH_HALF * tp, 0, Math.PI * 2)
+    g.arc(X(node.x), Y(node.y), PATH_HALF * 0.85 * tp, 0, Math.PI * 2)
     g.fill()
   }
   g.restore()
@@ -571,7 +641,6 @@ function quad(g: CanvasRenderingContext2D, pts: { x: number; y: number }[]): voi
 
 /** Painted deck: planks, rails, pilings, and a shadow, in the island's top-left light. */
 export function paintWoodenBridges(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
-  const dirt = dirtImage()
   for (const bridge of map.bridges) {
     const dx = bridge.x2 - bridge.x1
     const dy = bridge.y2 - bridge.y1
@@ -601,42 +670,6 @@ export function paintWoodenBridges(g: CanvasRenderingContext2D, map: OverMap, X:
       y: bridge.y1 + uy * t * len + py * side,
     })
     const S = (p: { x: number; y: number }) => ({ x: X(p.x), y: Y(p.y) })
-    const joinPath = (x: number, y: number) => {
-      g.save()
-      g.lineCap = 'round'
-      g.lineJoin = 'round'
-      g.lineWidth = PATH_HALF * 1.85 * tp
-      if (dirt) g.strokeStyle = pattern(g, dirt, 6, tp)
-      else g.strokeStyle = '#c4a06e'
-      for (const road of map.roads) {
-        if (road.bridge) continue
-        const line = roadLine(road)
-        if (line.length < 2) continue
-        const head = line[0]
-        const tail = line[line.length - 1]
-        if (!head || !tail) continue
-        const fromTail = Math.hypot(tail.x - x, tail.y - y) < 0.5
-        if (!fromTail && Math.hypot(head.x - x, head.y - y) > 0.5) continue
-        const pts = fromTail ? [...line].reverse() : line
-        let walked = 0
-        g.beginPath()
-        const origin = pts[0]
-        if (!origin) continue
-        g.moveTo(X(origin.x), Y(origin.y))
-        for (let i = 1; i < pts.length; i++) {
-          const prev = pts[i - 1]
-          const next = pts[i]
-          if (!prev || !next) continue
-          walked += Math.hypot(next.x - prev.x, next.y - prev.y)
-          g.lineTo(X(next.x), Y(next.y))
-          if (walked > 2.6) break
-        }
-        g.stroke()
-      }
-      g.restore()
-    }
-    joinPath(bridge.x1, bridge.y1)
-    joinPath(bridge.x2, bridge.y2)
     g.save()
     g.fillStyle = 'rgba(14, 32, 48, 0.28)'
     quad(g, [S(at(first, -half * 0.7)), S(at(first, half * 0.95)), S(at(last, half * 0.95)), S(at(last, -half * 0.7))].map((p) => ({
@@ -815,11 +848,40 @@ export function repaintPonds(
   for (const pond of map.ponds) {
     const shore = pondShore(pondOutline(pond), pond.salt)
     const bank = shift(shore, (i, n) => 0.2 + (smoothNoise(i, Math.max(8, n / 4), pond.salt * 5 + 2) - 0.5) * 0.08)
-    fillPoly(g, bank, X, Y, sand)
-    g.save()
-    g.globalAlpha = 0.45
-    ringBetween(g, shore, bank, X, Y, 'rgba(150, 116, 72, 1)')
-    g.restore()
+    const bridged = map.bridges.some((bridge) => insidePond(pond, (bridge.x1 + bridge.x2) / 2, (bridge.y1 + bridge.y2) / 2))
+    if (!bridged) {
+      fillPoly(g, bank, X, Y, sand)
+      g.save()
+      g.globalAlpha = 0.45
+      ringBetween(g, shore, bank, X, Y, 'rgba(150, 116, 72, 1)')
+      g.restore()
+    } else {
+      const layer = document.createElement('canvas')
+      layer.width = g.canvas.width
+      layer.height = g.canvas.height
+      const lg = layer.getContext('2d')
+      if (lg) {
+        fillPoly(lg, bank, X, Y, sand)
+        lg.save()
+        lg.globalAlpha = 0.45
+        ringBetween(lg, shore, bank, X, Y, 'rgba(150, 116, 72, 1)')
+        lg.restore()
+        lg.globalCompositeOperation = 'destination-out'
+        lg.lineCap = 'butt'
+        lg.lineJoin = 'round'
+        lg.strokeStyle = '#000'
+        lg.lineWidth = tp * 1.55
+        for (const road of map.roads) {
+          if (road.bridge) continue
+          const line = trimWater(map, roadLine(road))
+          if (line.length < 2) continue
+          const near = line.some((p) => map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, p.x, p.y) < 2.2))
+          if (!near) continue
+          strokePath(lg, line, X, Y)
+        }
+        g.drawImage(layer, 0, 0)
+      }
+    }
     const c = centroid(shore)
     let maxR = 1
     for (const p of shore) maxR = Math.max(maxR, Math.hypot(X(p.x) - X(c.x), Y(p.y) - Y(c.y)))

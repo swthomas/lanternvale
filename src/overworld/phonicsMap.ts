@@ -47,7 +47,8 @@ const NODES: PathNode[] = [
   { id: 'gate', x: 48, y: 31.2 },
   { id: 'mnear', x: 46.2, y: 34.2 },
   { id: 'mfar', x: 53.8, y: 34.2 },
-  { id: 'cot', x: 53.8, y: 31.4 },
+  { id: 'cotbend', x: 55.15, y: 31.7 },
+  { id: 'cot', x: 56.05, y: 27.98 },
 ]
 
 const EDGES: PathEdge[] = [
@@ -65,7 +66,8 @@ const EDGES: PathEdge[] = [
   { a: 'lip', b: 'gate', bridge: false },
   { a: 'gate', b: 'mnear', bridge: false },
   { a: 'mnear', b: 'mfar', bridge: true },
-  { a: 'mfar', b: 'cot', bridge: false },
+  { a: 'mfar', b: 'cotbend', bridge: false },
+  { a: 'cotbend', b: 'cot', bridge: false },
 ]
 
 function angDist(a: number, b: number): number {
@@ -172,7 +174,7 @@ export function buildPhonicsWorld(): OverMap {
   const roads: Road[] = EDGES.map((edge, index) => {
     const a = nodeById(edge.a)
     const b = nodeById(edge.b)
-    const intoBridge = edge.bridge || edge.a === 'gate' || edge.b === 'mfar' || edge.a === 'mfar'
+    const intoBridge = !!edge.bridge || (edge.a === 'gate' && edge.b === 'mnear') || edge.a === 'mfar' || edge.b === 'mfar' || edge.a === 'cotbend'
     return {
       points: bend(a, b, index + 1, intoBridge ? 0 : 0.55),
       half: 0.5,
@@ -428,7 +430,7 @@ export function buildPhonicsWorld(): OverMap {
   const falls = { x: 55, y: 23.6, kind: 'falls' as const, scale: 0.9 }
   if (pointInPolygon(island, falls.x, falls.y) && !nearRoad(falls.x, falls.y, 1.4) && !tooClose(falls.x, falls.y, 2)) props.push(falls)
   const cottage = { x: 56, y: 28, kind: 'cottage' as const, scale: 1 }
-  if (dryLand(cottage.x, cottage.y, 0.9) && !nearRoad(cottage.x, cottage.y, 1.2) && !tooClose(cottage.x, cottage.y, 1.35)) props.push(cottage)
+  if (dryLand(cottage.x, cottage.y, 0.9) && !tooClose(cottage.x, cottage.y, 1.35)) props.push(cottage)
 
   const spawn = { x: 15.4, y: 20.3 }
   const keepOpen = [spawn, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN, ...MEADOW_PICTURES]

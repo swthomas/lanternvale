@@ -2,7 +2,7 @@ import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
 import { hash, type OverMap } from './map.ts'
 import { beachInner, dampInner } from './beach.ts'
-import { SEA_COLOR, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds } from './pathPaint.ts'
+import { SEA_COLOR, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintPathApproaches, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds } from './pathPaint.ts'
 
 /** Painted ground. Returns false when the textures are not loaded yet. */
 export function paintTexturedIsland(
@@ -164,6 +164,7 @@ export function paintTexturedIsland(
   }
   paintDirtRoads(g, map, X, Y, tp)
   repaintPonds(g, map, X, Y, tp, sandPat, shallowPat, deepPat)
+  paintPathApproaches(g, map, X, Y, tp)
   paintWoodenBridges(g, map, X, Y, tp)
 
   return true
