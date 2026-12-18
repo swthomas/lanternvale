@@ -9,6 +9,7 @@ import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, 
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
+import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
@@ -62,6 +63,7 @@ export class Overworld {
   onAlphabet: ((event: AlphabetEvent) => void) | null = null
   onSpeak: ((letter: string, intro: boolean, game: RewardId) => void) | null = null
   onHut: ((event: { kind: 'ask' | 'right' | 'wrong' | 'reward'; letter: string }) => void) | null = null
+  onReel: ((event: { kind: 'ask' | 'right' | 'wrong' | 'reward' | 'hear'; letter: string; picked?: string; mode: 'name' | 'sound' }) => void) | null = null
   onHud: (() => void) | null = null
   onPurse: (() => void) | null = null
   onAlmost: (() => void) | null = null
@@ -129,9 +131,11 @@ export class Overworld {
   private readonly ro = () => this.resize()
   private mode: 'roam' | 'hunt' | 'throws' = 'roam'
   private visit: HutVisit | null = null
+  private reel: ReelGame | null = null
   private doorCool = 0
   private cardBoxes: { x: number; y: number; w: number; h: number }[] = []
   private exitBox: { x: number; y: number; w: number; h: number } | null = null
+  private hearBox: { x: number; y: number; w: number; h: number } | null = null
   private traceBox: { x: number; y: number; w: number; h: number } | null = null
   private heroVeil = false
   private blend: { word: string; life: number } | null = null
@@ -485,7 +489,11 @@ export class Overworld {
   }
 
   /** Exit and Trace buttons in page pixels, once the room has been drawn. */
-  controls(): { exit: { x: number; y: number; w: number; h: number } | null; trace: { x: number; y: number; w: number; h: number } | null } {
+  controls(): {
+    exit: { x: number; y: number; w: number; h: number } | null
+    trace: { x: number; y: number; w: number; h: number } | null
+    hear: { x: number; y: number; w: number; h: number } | null
+  } {
     const rect = this.canvas.getBoundingClientRect()
     const toPage = (box: { x: number; y: number; w: number; h: number } | null) => {
       if (!box || this.devW <= 0 || this.devH <= 0) return null
@@ -496,7 +504,20 @@ export class Overworld {
         h: (box.h / this.devH) * rect.height,
       }
     }
-    return { exit: toPage(this.exitBox), trace: toPage(this.traceBox) }
+    return { exit: toPage(this.exitBox), trace: toPage(this.traceBox), hear: toPage(this.hearBox) }
+  }
+
+  /** Letter floats in page pixels, once the treehouse has been drawn. */
+  reels(): { id: number; letter: string; x: number; y: number; r: number }[] {
+    if (!this.reel || this.devW <= 0) return []
+    const rect = this.canvas.getBoundingClientRect()
+    return reelBoxes(this.reel, this.devW, this.devH, this.t).map((box) => ({
+      id: box.id,
+      letter: this.reel?.floats.find((float) => float.id === box.id)?.letter ?? '',
+      x: rect.left + (box.x / this.devW) * rect.width,
+      y: rect.top + (box.y / this.devH) * rect.height,
+      r: (box.r / this.devW) * rect.width,
+    }))
   }
 
   startHunt(glyphs: string[], answer: number): void {
@@ -684,6 +705,10 @@ export class Overworld {
         if (k === 'act' && !e.repeat) this.confirmTwin()
         return
       }
+      if (this.reel) {
+        if (e.code === 'Escape' && !e.repeat) this.leaveReel(this.reel.done)
+        return
+      }
       if (this.visit) {
         if (k === 'left' && !e.repeat) this.moveCard(-1, 0)
         if (k === 'right' && !e.repeat) this.moveCard(1, 0)
@@ -739,11 +764,12 @@ export class Overworld {
         window.addEventListener('pointerup', up)
         return
       }
-      if (this.twins || this.visit) {
+      if (this.twins || this.visit || this.reel) {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
         if (this.twins) this.pickTwins(sx, sy)
+        else if (this.reel) this.pickReel(sx, sy)
         else this.pickHut(sx, sy)
         return
       }
@@ -820,6 +846,12 @@ export class Overworld {
 
   /** Public so tests can step the simulation without waiting on animation frames. */
   update(dt: number): void {
+    if (this.reel) {
+      const stepped = tickReel(this.reel, dt)
+      this.reel = stepped.game
+      if (stepped.event) this.onReelEvent(stepped.event)
+      return
+    }
     if (this.visit) {
       const asking = this.visit.message
       this.visit = tickVisit(this.visit, dt)
@@ -1413,7 +1445,50 @@ export class Overworld {
     return (wy - this.cam.y) * this.tilePx + this.devH / 2
   }
 
+  private reelLesson(): ReelLesson {
+    const missed = this.missedLetters.map((letter) => letter.toUpperCase())
+    if (this.level <= 1) {
+      const focus = letterOf(this.alpha.found)
+      const seen = Math.max(1, this.alpha.found + 1)
+      const pool: string[] = []
+      for (let i = 0; i < Math.min(26, seen); i++) {
+        const letter = letterOf(i)
+        if (letter) pool.push(letter)
+      }
+      return { level: this.level, focus, pool, missed }
+    }
+    if (this.level === 2) {
+      return { level: 2, focus: this.currentListen(), pool: this.listen.order.map((letter) => letter.toUpperCase()), missed }
+    }
+    if (this.level === 3 || this.level === 5) {
+      return { level: this.level, focus: this.currentSound(), pool: this.soundList(), missed }
+    }
+    if (this.level === 4 || this.level === 6) {
+      const pool = this.wordList().flatMap((word) => word.letters)
+      return { level: this.level, focus: this.currentWordLetter(), pool, missed }
+    }
+    if (this.level === 7) {
+      return { level: 7, focus: this.currentPictureSound(), pool: L7_ROUNDS.map((round) => round.sound), missed }
+    }
+    const review = this.review.flatMap((item) => (item.kind === 'sound' ? [item.letter] : item.letters))
+    return { level: 8, focus: this.shownLetter(), pool: review, missed }
+  }
+
   private enterDoor(door: HutVisit['door']): void {
+    if (door.kind === 'treehouse') {
+      this.reel = startReel(this.reelLesson())
+      this.visit = null
+      this.twins = null
+      this.trace = null
+      this.path = []
+      this.keys = { left: false, right: false, up: false, down: false }
+      this.sfx.door()
+      document.body.dataset.hut = 'play'
+      document.body.dataset.reel = 'play'
+      this.onHud?.()
+      this.onReel?.({ kind: 'ask', letter: this.reel.target, mode: this.reel.mode })
+      return
+    }
     if (door.kind === 'cottage') {
       this.twins = startTwins()
       this.visit = null
@@ -1435,6 +1510,11 @@ export class Overworld {
     this.onHud?.()
     const round = currentRound(this.visit)
     if (round) this.onHut?.({ kind: 'ask', letter: round.target })
+  }
+
+  reelSpoken(): { letter: string; mode: 'name' | 'sound'; done: boolean } | null {
+    if (!this.reel) return null
+    return { letter: this.reel.target, mode: this.reel.mode, done: this.reel.done }
   }
 
   hutPrompt(): { letter: string; done: boolean } | null {
@@ -1494,6 +1574,74 @@ export class Overworld {
     this.confirmHut()
   }
 
+  private onReelEvent(event: ReelEvent): void {
+    if (!this.reel) return
+    if (event.kind === 'wrong') {
+      this.sfx.bump()
+      const missed = this.reel.lesson.missed
+      if (!missed.includes(event.letter)) {
+        this.reel = { ...this.reel, lesson: { ...this.reel.lesson, missed: [...missed, event.letter] } }
+      }
+      this.noteMiss('letter', event.letter)
+    } else if (event.kind === 'right') {
+      this.sfx.chime()
+    } else if (event.kind === 'reward') {
+      this.sfx.cheer()
+    }
+    this.onReel?.(event)
+  }
+
+  private pickReel(sx: number, sy: number): void {
+    if (!this.reel) return
+    const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
+      !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
+    if (inside(this.exitBox)) {
+      this.leaveReel(this.reel.done)
+      return
+    }
+    if (inside(this.hearBox)) {
+      this.onReel?.({ kind: 'hear', letter: this.reel.target, mode: this.reel.mode })
+      return
+    }
+    if (this.reel.done) {
+      this.leaveReel(true)
+      return
+    }
+    const id = hitReel(this.reel, sx, sy, this.devW, this.devH, this.t)
+    if (id == null) return
+    this.reel = castReel(this.reel, id)
+    document.body.dataset.reelBusy = '1'
+  }
+
+  private leaveReel(reward = true): void {
+    if (!this.reel) return
+    const done = this.reel.done
+    const door = buildingDoors(this.map).find((item) => item.kind === 'treehouse')
+    this.reel = null
+    this.exitBox = null
+    this.hearBox = null
+    if (door) {
+      const outY = door.y + 0.75
+      const stand = canStand(this.map, door.x, outY)
+      this.body.x = door.x
+      this.body.y = stand ? outY : door.y
+      this.cam.x = this.body.x
+      this.cam.y = this.body.y
+    }
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    delete document.body.dataset.reel
+    delete document.body.dataset.need
+    delete document.body.dataset.reelBusy
+    if (reward && done) {
+      this.progress.stars += 1
+      this.purse += 1
+      this.sfx.chime()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
   private leaveHut(reward = true): void {
     if (!this.visit) return
     const door = this.visit.door
@@ -1525,11 +1673,17 @@ export class Overworld {
       this.drawTwins()
       return
     }
+    if (this.reel) {
+      this.drawReel()
+      return
+    }
     if (this.visit) {
       this.drawHut()
       return
     }
     delete document.body.dataset.hut
+    delete document.body.dataset.reel
+    this.hearBox = null
     const g = this.g
     if (this.shake > 0) {
       g.save()
@@ -2096,6 +2250,227 @@ export class Overworld {
       g.fill()
     }
     g.globalAlpha = 1
+  }
+
+  private drawReel(): void {
+    const game = this.reel
+    if (!game) return
+    document.body.dataset.hut = game.done ? 'reward' : 'play'
+    document.body.dataset.reel = game.done ? 'reward' : 'play'
+    document.body.dataset.need = game.target
+    document.body.dataset.reelMode = game.mode
+    document.body.dataset.round = String(game.caught)
+    document.body.dataset.reelBusy = game.cast || game.wait > 0 ? '1' : '0'
+    document.body.dataset.floats = game.floats.map((float) => float.glyph).join('')
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    const water = { x: w * 0.0, y: h * 0.16, w, h: h * 0.84 }
+    const deckH = h * 0.18
+    g.fillStyle = '#8ec8d8'
+    g.fillRect(0, 0, w, h)
+    const sea = g.createLinearGradient(0, water.y, 0, h)
+    sea.addColorStop(0, '#d5e7b0')
+    sea.addColorStop(0.16, '#8ed0c4')
+    sea.addColorStop(0.48, '#3c97be')
+    sea.addColorStop(1, '#165e8c')
+    g.fillStyle = sea
+    g.fillRect(0, water.y, w, h - water.y)
+    g.save()
+    g.globalAlpha = 0.28
+    g.strokeStyle = 'rgba(255,255,255,0.55)'
+    for (let i = 0; i < 7; i++) {
+      const y = water.y + 36 + i * (h * 0.09)
+      const shift = Math.sin(this.t * 0.35 + i) * 18
+      g.beginPath()
+      g.moveTo(0, y)
+      g.bezierCurveTo(w * 0.3, y + 8 + shift, w * 0.7, y - 8 - shift, w, y + 4)
+      g.stroke()
+    }
+    g.restore()
+    const boxes = reelBoxes(game, w, h, this.reduced ? 0 : this.t)
+    const hooked = game.cast ? boxes.find((box) => box.id === game.cast?.id) : undefined
+    for (const box of boxes) {
+      const rising = game.cast?.kind === 'reel' && game.cast.id === box.id ? Math.min(1, game.cast.t / REEL_PULL) : 0
+      const x = box.x
+      const y = box.y + (deckH - 8 - box.y) * rising
+      g.save()
+      g.strokeStyle = 'rgba(255,255,255,0.4)'
+      g.lineWidth = 2
+      for (let ring = 0; ring < 2; ring++) {
+        const wave = ((this.t * 0.28 + ring * 0.45 + box.id) % 1)
+        g.globalAlpha = 0.35 * (1 - wave)
+        g.beginPath()
+        g.ellipse(x, y + box.r * 0.72, box.r * (0.65 + wave * 0.5), box.r * (0.18 + wave * 0.1), 0, 0, Math.PI * 2)
+        g.stroke()
+      }
+      g.globalAlpha = 1
+      g.fillStyle = 'rgba(40, 24, 10, 0.22)'
+      g.beginPath()
+      g.ellipse(x + 4, y + box.r * 0.2, box.r, box.r * 0.92, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#a56b3c'
+      g.beginPath()
+      g.arc(x, y, box.r, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#e7c48a'
+      g.beginPath()
+      g.arc(x, y, box.r * 0.82, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#fff6e4'
+      g.beginPath()
+      g.arc(x, y, box.r * 0.62, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.stroke()
+      const glyph = game.floats.find((float) => float.id === box.id)?.glyph ?? ''
+      g.font = `800 ${Math.round(box.r * 0.86)}px "Trebuchet MS", "Segoe UI", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.lineJoin = 'round'
+      g.lineWidth = Math.max(4, box.r * 0.09)
+      g.strokeStyle = '#fffaf0'
+      g.strokeText(glyph, x, y + 1)
+      g.fillStyle = '#3a2412'
+      g.fillText(glyph, x, y + 1)
+      g.restore()
+      box.y = y
+    }
+    if (game.cast && hooked) {
+      const drop = game.cast.kind === 'drop' ? Math.min(1, game.cast.t / REEL_DROP) : 1
+      const hookY = deckH + (hooked.y - deckH) * drop
+      g.save()
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 4
+      g.lineCap = 'round'
+      g.beginPath()
+      g.moveTo(hooked.x, deckH - 6)
+      g.quadraticCurveTo(hooked.x + 16, (deckH + hookY) / 2, hooked.x, hookY)
+      g.stroke()
+      g.strokeStyle = '#c48b4a'
+      g.lineWidth = 7
+      g.beginPath()
+      g.arc(hooked.x - 14, hookY + 10, 16, Math.PI * 1.2, Math.PI * 0.08, true)
+      g.stroke()
+      if (game.cast.kind === 'splash') {
+        const spread = game.cast.t / 0.34
+        g.strokeStyle = 'rgba(255,255,255,0.7)'
+        g.globalAlpha = 1 - spread
+        g.beginPath()
+        g.ellipse(hooked.x, hooked.y + hooked.r * 0.4, hooked.r * (0.4 + spread), hooked.r * 0.2, 0, 0, Math.PI * 2)
+        g.stroke()
+      }
+      if (game.cast.kind === 'reel') {
+        g.fillStyle = '#ffd84a'
+        for (let i = 0; i < 6; i++) {
+          const a = this.t * 3 + i
+          g.globalAlpha = 0.35 + 0.4 * Math.sin(this.t * 6 + i)
+          g.beginPath()
+          g.arc(hooked.x + Math.cos(a) * hooked.r * 1.2, hooked.y + Math.sin(a) * hooked.r * 0.8, 4, 0, Math.PI * 2)
+          g.fill()
+        }
+      }
+      g.restore()
+    }
+    const woods = ['#c9894e', '#e2b56a', '#b5783e', '#d7a45c']
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = woods[i % woods.length] ?? '#c9894e'
+      g.fillRect(0, i * (deckH / 5), w, deckH / 5 + 1)
+    }
+    g.fillStyle = '#6b3d22'
+    g.fillRect(0, deckH - 16, w, 18)
+    g.fillStyle = '#8a5a32'
+    for (let i = 0; i < 8; i++) {
+      const x = 24 + i * ((w - 48) / 7)
+      g.fillRect(x, deckH - 46, 14, 48)
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.25)'
+    g.lineWidth = 2
+    for (let i = 0; i < 5; i++) {
+      g.beginPath()
+      g.moveTo(0, i * (deckH / 5) + 4)
+      g.lineTo(w, i * (deckH / 5) + 4)
+      g.stroke()
+    }
+    const bannerW = Math.min(w * 0.72, 520)
+    const bannerH = Math.max(72, h * 0.09)
+    const bannerX = (w - bannerW) / 2
+    const bannerY = Math.max(16, deckH * 0.18)
+    g.save()
+    g.shadowColor = 'rgba(60, 30, 10, 0.28)'
+    g.shadowBlur = 12
+    g.shadowOffsetY = 4
+    g.fillStyle = '#fff6e0'
+    g.beginPath()
+    g.roundRect(bannerX, bannerY, bannerW, bannerH, 18)
+    g.fill()
+    g.shadowColor = 'transparent'
+    g.lineWidth = 4
+    g.strokeStyle = '#6b3d22'
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.round(bannerH * 0.36)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(reelPrompt(game), w / 2, bannerY + bannerH * 0.4)
+    for (let i = 0; i < 5; i++) {
+      g.beginPath()
+      g.fillStyle = i < game.caught ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
+      g.arc(w / 2 + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+    if (game.done) {
+      g.save()
+      g.fillStyle = '#ffd84a'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 4
+      const cx = w / 2
+      const cy = h * 0.5
+      g.beginPath()
+      for (let i = 0; i < 10; i++) {
+        const radius = i % 2 === 0 ? 54 : 24
+        const angle = -Math.PI / 2 + (i * Math.PI) / 5
+        const px = cx + Math.cos(angle) * radius
+        const py = cy + Math.sin(angle) * radius
+        if (i === 0) g.moveTo(px, py)
+        else g.lineTo(px, py)
+      }
+      g.closePath()
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(h * 0.04)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.fillText('You reeled them all in', cx, cy + 92)
+      g.restore()
+    }
+    const buttons = reelButtons(w, h)
+    this.exitBox = buttons.exit
+    this.hearBox = buttons.hear
+    const paintButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
+      g.save()
+      g.shadowColor = 'rgba(40, 20, 8, 0.3)'
+      g.shadowBlur = 8
+      g.shadowOffsetY = 3
+      g.fillStyle = '#8a5a32'
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 14)
+      g.fill()
+      g.shadowColor = 'transparent'
+      g.lineWidth = 3
+      g.strokeStyle = '#4a2810'
+      g.stroke()
+      g.fillStyle = '#fff6e0'
+      g.font = `700 ${Math.round(box.h * 0.34)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
+      g.restore()
+    }
+    paintButton(buttons.exit, 'Exit')
+    paintButton(buttons.hear, 'Hear again')
   }
 
   private drawHut(): void {

@@ -213,6 +213,11 @@ h1 {
   bottom: 28px;
 }
 
+body[data-reel] #replay {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* The d-pad's down button sits in this corner on a portrait iPad. */
 body.pad #replay {
   right: 268px;

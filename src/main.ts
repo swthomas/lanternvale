@@ -416,6 +416,17 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
 }
 
 function speakTarget(): void {
+  const reel = overworld?.reelSpoken()
+  if (reel && !reel.done) {
+    if (reel.mode === 'sound') {
+      spoken('Listen.')
+      say([soundFile(reel.letter)], () => undefined)
+    } else {
+      spoken(`Find the letter ${reel.letter}.`)
+      say([findLetterFile(reel.letter), letterFile(reel.letter)], () => undefined)
+    }
+    return
+  }
   const hut = overworld?.hutPrompt()
   if (hut && !hut.done && hut.letter) {
     spoken(`Find the letter ${hut.letter}.`)
@@ -1174,6 +1185,35 @@ async function main(): Promise<void> {
       syncWorld()
     }
     overworld.onHud = () => paintAlphabet()
+    overworld.onReel = (event) => {
+      paintAlphabet()
+      if (event.kind === 'ask' || event.kind === 'hear') {
+        if (event.mode === 'sound') {
+          spoken('Listen.')
+          say([soundFile(event.letter)], () => undefined)
+        } else {
+          spoken(`Find the letter ${event.letter}.`)
+          say([findLetterFile(event.letter), letterFile(event.letter)], () => undefined)
+        }
+        return
+      }
+      if (event.kind === 'wrong') {
+        save.letters = recordAnswer(save.letters, false)
+        persist()
+        spoken(`That's ${event.picked ?? event.letter}.`)
+        const again = event.mode === 'sound' ? [soundFile(event.letter)] : [findLetterFile(event.letter), letterFile(event.letter)]
+        say([thatsFile(event.picked ?? event.letter), ...again], () => undefined)
+        return
+      }
+      if (event.kind === 'reward') {
+        spoken('A coin for you!')
+        return
+      }
+      save.letters = recordAnswer(save.letters, true)
+      persist()
+      spoken(`You found ${event.letter}!`)
+      say([foundFile(event.letter)], () => undefined)
+    }
     overworld.onHut = (event) => {
       paintAlphabet()
       if (event.kind === 'ask') {
@@ -1252,7 +1292,8 @@ async function main(): Promise<void> {
           state: () => overworld?.debug(),
           teleport: (x: number, y: number) => overworld?.teleport(x, y),
           doors: () => overworld?.doors() ?? [],
-          controls: () => overworld?.controls() ?? { exit: null, trace: null },
+          controls: () => overworld?.controls() ?? { exit: null, trace: null, hear: null },
+          reels: () => overworld?.reels() ?? [],
           overview: () => overworld?.overviewURL() ?? '',
           interact: () => overworld?.interactNow() ?? false,
           spots: () => overworld?.map.spots ?? [],
@@ -1283,7 +1324,12 @@ declare global {
         state: () => Record<string, unknown> | undefined
         teleport: (x: number, y: number) => void
         doors: () => { kind: string; x: number; y: number }[]
-        controls: () => { exit: { x: number; y: number; w: number; h: number } | null; trace: { x: number; y: number; w: number; h: number } | null }
+        controls: () => {
+          exit: { x: number; y: number; w: number; h: number } | null
+          trace: { x: number; y: number; w: number; h: number } | null
+          hear: { x: number; y: number; w: number; h: number } | null
+        }
+        reels: () => { id: number; letter: string; x: number; y: number; r: number }[]
         overview: () => string
         interact: () => boolean
         spots: () => { id: string; x: number; y: number }[]
