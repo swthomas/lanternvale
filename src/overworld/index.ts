@@ -3436,14 +3436,16 @@ export class Overworld {
     const h = this.devH
     this.paintTargetRange(g, w, h)
     if (game.mode === 'math') {
-      this.paintCountGroup(g, game.countA, w * 0.38, h * 0.28, Math.min(w, h) * 0.035)
+      const groupY = h * 0.22
+      const dot = Math.min(w, h) * 0.028
+      this.paintCountGroup(g, game.countA, w * 0.38, groupY, dot)
       if (game.countB > 0) {
         g.fillStyle = '#4a2810'
-        g.font = `700 ${Math.round(h * 0.05)}px "Trebuchet MS", sans-serif`
+        g.font = `700 ${Math.round(h * 0.04)}px "Trebuchet MS", sans-serif`
         g.textAlign = 'center'
-        g.fillText('+', w * 0.5, h * 0.28)
-        this.paintCountGroup(g, game.countB, w * 0.62, h * 0.28, Math.min(w, h) * 0.035)
-        g.fillText(game.prompt, w * 0.5, h * 0.36)
+        g.textBaseline = 'middle'
+        g.fillText(game.prompt.includes('-') ? '−' : '+', w * 0.5, groupY)
+        this.paintCountGroup(g, game.countB, w * 0.62, groupY, dot)
       }
     }
     const boxes = targetBoxes(game, w, h, this.reduced ? 0 : this.t)
@@ -3636,39 +3638,49 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    g.fillStyle = '#c9844a'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = '#8a4e28'
-    g.fillRect(0, 0, w, h * 0.16)
-    g.fillStyle = '#e7c48a'
-    g.fillRect(0, h * 0.72, w, h * 0.28)
-    g.fillStyle = '#f0d48a'
-    for (let i = 0; i < 8; i++) g.fillRect(w * 0.08 + i * w * 0.11, h * 0.18, 10, h * 0.5)
+    this.paintBarnInterior(g, w, h)
     if (round && !game.done) {
+      const cardW = Math.min(240, w * 0.3)
+      const cardH = game.mode === 'bond' ? 86 : 68
+      const cardY = h * 0.2
+      g.fillStyle = '#8a5a32'
+      g.beginPath()
+      g.roundRect(w / 2 - cardW / 2 - 6, cardY - 6, cardW + 12, cardH + 12, 16)
+      g.fill()
       g.fillStyle = '#fff6e0'
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 3
-      const cardW = Math.min(220, w * 0.28)
       g.beginPath()
-      g.roundRect(w / 2 - cardW / 2, h * 0.24, cardW, 70, 14)
+      g.roundRect(w / 2 - cardW / 2, cardY, cardW, cardH, 12)
       g.fill()
       g.stroke()
       g.fillStyle = '#4a2810'
       g.font = '700 32px "Trebuchet MS", sans-serif'
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(game.mode === 'bond' ? `Make ${round.total}` : round.prompt, w / 2, h * 0.24 + 36)
-      if (game.mode === 'bond') this.paintCountGroup(g, round.shown, w / 2, h * 0.36, 8)
+      g.fillText(game.mode === 'bond' ? `Make ${round.total}` : round.prompt, w / 2, cardY + (game.mode === 'bond' ? 28 : cardH / 2))
+      if (game.mode === 'bond') this.paintCountGroup(g, round.shown, w / 2, cardY + 60, 7)
     }
     for (const box of barnBoxes(game, w, h)) {
       const shake = game.shake > 0 ? Math.sin(this.t * 36) * 5 : 0
-      g.fillStyle = game.mode === 'rhyme' ? '#f6e2b4' : '#f3d7a0'
-      g.strokeStyle = '#6b3d22'
+      g.fillStyle = '#6b3d22'
+      g.fillRect(box.x + 10, box.y - 18, 12, 22)
+      g.fillRect(box.x + box.w - 22, box.y - 18, 12, 22)
+      g.fillStyle = '#c49258'
+      g.strokeStyle = '#5a3218'
       g.lineWidth = 4
       g.beginPath()
-      g.roundRect(box.x + shake, box.y, box.w, box.h, 16)
+      g.roundRect(box.x + shake, box.y, box.w, box.h, 10)
       g.fill()
       g.stroke()
+      g.strokeStyle = 'rgba(90, 50, 24, 0.35)'
+      g.lineWidth = 2
+      for (let i = 1; i < 4; i++) {
+        g.beginPath()
+        g.moveTo(box.x + shake + 8, box.y + (box.h * i) / 4)
+        g.lineTo(box.x + shake + box.w - 8, box.y + (box.h * i) / 4)
+        g.stroke()
+      }
       g.fillStyle = '#4a2810'
       g.font = `700 ${Math.round(box.h * 0.28)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
@@ -3691,48 +3703,46 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    g.fillStyle = '#f0d2a4'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = '#a85a3a'
-    g.fillRect(w * 0.08, h * 0.2, w * 0.28, h * 0.32)
-    g.fillStyle = '#ffb15a'
-    g.beginPath()
-    g.arc(w * 0.22, h * 0.36, Math.min(w, h) * 0.06, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = '#8a5a32'
-    g.fillRect(0, h * 0.58, w, h * 0.08)
+    this.paintBakeryInterior(g, w, h)
     if (round && !game.done) {
-      g.fillStyle = '#fff6e0'
+      g.fillStyle = '#fff8ea'
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 3
       g.beginPath()
-      g.roundRect(w * 0.42, h * 0.24, w * 0.4, h * 0.26, 16)
+      g.roundRect(w * 0.42, h * 0.22, w * 0.42, h * 0.28, 8)
       g.fill()
       g.stroke()
       g.fillStyle = '#4a2810'
       g.font = '700 34px "Trebuchet MS", sans-serif'
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      if (game.mode === 'digraph') g.fillText(round.clue, w * 0.62, h * 0.34)
+      if (game.mode === 'digraph') g.fillText(round.clue, w * 0.63, h * 0.34)
       else {
-        g.fillText(`${round.start} - ${round.take} = ?`, w * 0.62, h * 0.3)
-        this.paintCountGroup(g, round.start, w * 0.62, h * 0.42, 7)
+        g.fillText(`${round.start} - ${round.take} = ?`, w * 0.63, h * 0.3)
+        this.paintCountGroup(g, round.start, w * 0.63, h * 0.42, 7)
       }
     }
     for (const box of bakeryBoxes(game, w, h)) {
       const shake = game.shake > 0 ? Math.sin(this.t * 36) * 5 : 0
-      g.fillStyle = '#e8b86a'
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 4
+      const cx = box.x + box.w / 2 + shake
+      const cy = box.y + box.h / 2
+      const r = Math.min(box.w, box.h) * 0.48
+      g.fillStyle = '#c9843a'
       g.beginPath()
-      g.roundRect(box.x + shake, box.y, box.w, box.h, 18)
+      g.arc(cx, cy, r, 0, Math.PI * 2)
       g.fill()
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
       g.stroke()
+      g.fillStyle = '#e8b86a'
+      g.beginPath()
+      g.arc(cx - r * 0.15, cy - r * 0.18, r * 0.72, 0, Math.PI * 2)
+      g.fill()
       g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(box.h * 0.36)}px "Trebuchet MS", sans-serif`
+      g.font = `700 ${Math.round(r * 0.7)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(box.label, box.x + box.w / 2 + shake, box.y + box.h / 2)
+      g.fillText(box.label, cx, cy + 1)
     }
     const prompt = game.done ? 'Order complete!' : game.mode === 'digraph' ? 'Which cookie fits?' : 'How many are left?'
     this.paintSideButtons(prompt, game.caught, game.done, 'A star and a coin')
@@ -4115,18 +4125,31 @@ export class Overworld {
       const cx = x + cardW * (0.16 + col * 0.23)
       const cy = y + cardH * (0.38 + row * 0.32)
       const stamped = this.buildingStamps.includes(item[0])
+      const radius = Math.min(cardW, cardH) * 0.09
       g.fillStyle = stamped ? '#f0c14a' : '#f3e2c4'
       g.beginPath()
-      g.arc(cx, cy, Math.min(cardW, cardH) * 0.09, 0, Math.PI * 2)
+      g.arc(cx, cy, radius, 0, Math.PI * 2)
       g.fill()
-      g.strokeStyle = '#6b3d22'
+      g.strokeStyle = stamped ? '#a87412' : '#6b3d22'
       g.lineWidth = 3
       g.stroke()
+      this.drawStampEmblem(g, item[0], cx, cy, radius * 0.72, stamped)
+      if (stamped) {
+        g.fillStyle = '#c44732'
+        g.beginPath()
+        g.moveTo(cx - radius * 0.35, cy + radius * 0.55)
+        g.lineTo(cx, cy + radius * 1.05)
+        g.lineTo(cx + radius * 0.35, cy + radius * 0.55)
+        g.closePath()
+        g.fill()
+        g.fillStyle = '#fff6d0'
+        g.font = `700 ${Math.round(radius * 0.7)}px "Trebuchet MS", sans-serif`
+        g.fillText('★', cx + radius * 0.55, cy - radius * 0.45)
+      }
       g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(cardH * 0.045)}px "Trebuchet MS", sans-serif`
-      g.fillText(stamped ? '★' : '·', cx, cy)
+      g.globalAlpha = 1
       g.font = `700 ${Math.round(cardH * 0.04)}px "Trebuchet MS", sans-serif`
-      g.fillText(item[1], cx, cy + cardH * 0.13)
+      g.fillText(item[1], cx, cy + cardH * 0.15)
     })
     const close = { x: w / 2 - 70, y: y + cardH - 58, w: 140, h: 42 }
     this.passportClose = close
@@ -4139,55 +4162,309 @@ export class Overworld {
     g.fillText('Close', w / 2, close.y + 22)
   }
 
-  private drawBarnProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
-    g.fillStyle = 'rgba(48, 24, 12, 0.22)'
+  private paintBarnInterior(g: CanvasRenderingContext2D, w: number, h: number): void {
+    g.fillStyle = '#a86a3c'
+    g.fillRect(0, 0, w, h)
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = i % 2 === 0 ? '#b87545' : '#9a5c34'
+      g.fillRect((w * i) / 14, h * 0.16, w / 14 + 1, h * 0.58)
+    }
+    g.fillStyle = '#6e3c22'
     g.beginPath()
-    g.ellipse(footX, footY + tp * 0.08, tp * 1.5, tp * 0.28, 0, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = '#b54432'
-    g.fillRect(footX - tp * 1.25, footY - tp * 1.45, tp * 2.5, tp * 1.45)
-    g.strokeStyle = '#6b2a1c'
-    g.lineWidth = 2
-    for (let i = 0; i < 5; i++) g.strokeRect(footX - tp * 1.25, footY - tp * 1.45 + i * tp * 0.28, tp * 2.5, tp * 0.28)
-    g.fillStyle = '#8a3324'
-    g.beginPath()
-    g.moveTo(footX - tp * 1.5, footY - tp * 1.4)
-    g.lineTo(footX, footY - tp * 2.35)
-    g.lineTo(footX + tp * 1.5, footY - tp * 1.4)
+    g.moveTo(0, h * 0.2)
+    g.lineTo(w * 0.5, h * 0.02)
+    g.lineTo(w, h * 0.2)
+    g.lineTo(w, h * 0.28)
+    g.lineTo(w * 0.5, h * 0.12)
+    g.lineTo(0, h * 0.28)
     g.closePath()
     g.fill()
-    g.fillStyle = '#f4efe4'
-    g.fillRect(footX - tp * 0.28, footY - tp * 0.85, tp * 0.56, tp * 0.85)
+    g.strokeStyle = '#4a2810'
+    g.lineWidth = 6
+    g.beginPath()
+    g.moveTo(w * 0.08, h * 0.26)
+    g.lineTo(w * 0.5, h * 0.1)
+    g.lineTo(w * 0.92, h * 0.26)
+    g.stroke()
+    g.fillStyle = '#f6e2a8'
+    g.fillRect(w * 0.78, h * 0.2, w * 0.12, h * 0.14)
+    g.strokeStyle = '#5a3218'
+    g.lineWidth = 4
+    g.strokeRect(w * 0.78, h * 0.2, w * 0.12, h * 0.14)
+    g.save()
+    g.globalAlpha = 0.28
+    g.fillStyle = '#ffe7a0'
+    g.beginPath()
+    g.moveTo(w * 0.8, h * 0.34)
+    g.lineTo(w * 0.62, h * 0.78)
+    g.lineTo(w * 0.98, h * 0.78)
+    g.closePath()
+    g.fill()
+    g.restore()
+    g.fillStyle = '#e2c27a'
+    g.fillRect(0, h * 0.72, w, h * 0.28)
+    g.fillStyle = '#f0d48a'
+    for (let i = 0; i < 18; i++) {
+      const x = ((i * 73) % 100) / 100 * w
+      g.beginPath()
+      g.ellipse(x, h * 0.78 + (i % 3) * 8, 16, 5, 0.4, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
+
+  private paintBakeryInterior(g: CanvasRenderingContext2D, w: number, h: number): void {
+    g.fillStyle = '#f3d7b0'
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#e7c49a'
+    g.fillRect(0, h * 0.62, w, h * 0.38)
+    const ox = w * 0.1
+    const oy = h * 0.2
+    const ow = w * 0.26
+    const oh = h * 0.36
+    g.fillStyle = '#a85a3a'
+    g.beginPath()
+    g.moveTo(ox, oy + oh)
+    g.lineTo(ox, oy + oh * 0.38)
+    g.quadraticCurveTo(ox + ow / 2, oy - oh * 0.08, ox + ow, oy + oh * 0.38)
+    g.lineTo(ox + ow, oy + oh)
+    g.closePath()
+    g.fill()
+    g.strokeStyle = '#6e3424'
+    g.lineWidth = 3
+    g.stroke()
+    g.fillStyle = '#3a2218'
+    g.beginPath()
+    g.moveTo(ox + ow * 0.18, oy + oh * 0.92)
+    g.lineTo(ox + ow * 0.18, oy + oh * 0.5)
+    g.quadraticCurveTo(ox + ow / 2, oy + oh * 0.22, ox + ow * 0.82, oy + oh * 0.5)
+    g.lineTo(ox + ow * 0.82, oy + oh * 0.92)
+    g.closePath()
+    g.fill()
+    const fire = g.createRadialGradient(ox + ow / 2, oy + oh * 0.72, 4, ox + ow / 2, oy + oh * 0.72, ow * 0.28)
+    fire.addColorStop(0, '#ffe08a')
+    fire.addColorStop(0.55, '#f08a32')
+    fire.addColorStop(1, 'rgba(160, 40, 16, 0)')
+    g.fillStyle = fire
+    g.beginPath()
+    g.arc(ox + ow / 2, oy + oh * 0.72, ow * 0.26, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#8a5a32'
+    g.fillRect(w * 0.4, h * 0.16, w * 0.5, 10)
+    g.fillRect(w * 0.4, h * 0.16, 8, h * 0.08)
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = i % 2 === 0 ? '#e8b86a' : '#d9a05a'
+      g.beginPath()
+      g.ellipse(w * 0.48 + i * w * 0.1, h * 0.15, 16, 9, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.fillStyle = '#8a5a32'
+    g.fillRect(0, h * 0.56, w, h * 0.1)
+    g.fillStyle = '#c49258'
+    g.fillRect(0, h * 0.56, w, 8)
+  }
+
+  private drawStampEmblem(g: CanvasRenderingContext2D, id: string, cx: number, cy: number, s: number, stamped: boolean): void {
+    g.save()
+    g.globalAlpha = stamped ? 0.95 : 0.55
+    g.fillStyle = stamped ? '#6b3d22' : '#8a6848'
+    g.strokeStyle = g.fillStyle
+    g.lineWidth = 2
+    if (id === 'hut' || id === 'cottage') {
+      g.fillRect(cx - s * 0.55, cy - s * 0.05, s * 1.1, s * 0.7)
+      g.beginPath()
+      g.moveTo(cx - s * 0.7, cy)
+      g.lineTo(cx, cy - s * 0.7)
+      g.lineTo(cx + s * 0.7, cy)
+      g.closePath()
+      g.fill()
+    } else if (id === 'treehouse') {
+      g.fillRect(cx - s * 0.12, cy - s * 0.1, s * 0.24, s * 0.8)
+      g.beginPath()
+      g.arc(cx, cy - s * 0.25, s * 0.55, 0, Math.PI * 2)
+      g.fill()
+    } else if (id === 'market') {
+      g.fillRect(cx - s * 0.6, cy - s * 0.05, s * 1.2, s * 0.55)
+      g.beginPath()
+      g.moveTo(cx - s * 0.7, cy - s * 0.05)
+      g.lineTo(cx, cy - s * 0.55)
+      g.lineTo(cx + s * 0.7, cy - s * 0.05)
+      g.closePath()
+      g.fill()
+    } else if (id === 'lighthouse') {
+      g.beginPath()
+      g.moveTo(cx - s * 0.28, cy + s * 0.7)
+      g.lineTo(cx - s * 0.16, cy - s * 0.35)
+      g.lineTo(cx + s * 0.16, cy - s * 0.35)
+      g.lineTo(cx + s * 0.28, cy + s * 0.7)
+      g.closePath()
+      g.fill()
+      g.fillRect(cx - s * 0.22, cy - s * 0.62, s * 0.44, s * 0.28)
+    } else if (id === 'targets') {
+      g.beginPath()
+      g.arc(cx, cy, s * 0.62, 0, Math.PI * 2)
+      g.stroke()
+      g.beginPath()
+      g.arc(cx, cy, s * 0.28, 0, Math.PI * 2)
+      g.fill()
+    } else if (id === 'barn') {
+      g.fillRect(cx - s * 0.55, cy - s * 0.05, s * 1.1, s * 0.7)
+      g.beginPath()
+      g.moveTo(cx - s * 0.7, cy)
+      g.lineTo(cx - s * 0.35, cy - s * 0.45)
+      g.lineTo(cx, cy - s * 0.7)
+      g.lineTo(cx + s * 0.35, cy - s * 0.45)
+      g.lineTo(cx + s * 0.7, cy)
+      g.closePath()
+      g.fill()
+    } else {
+      g.fillRect(cx - s * 0.32, cy - s * 0.15, s * 0.64, s * 0.85)
+      g.beginPath()
+      g.moveTo(cx, cy - s * 0.15)
+      g.lineTo(cx, cy - s * 0.75)
+      g.moveTo(cx - s * 0.45, cy - s * 0.45)
+      g.lineTo(cx + s * 0.45, cy - s * 0.45)
+      g.stroke()
+    }
+    g.restore()
+  }
+
+  private drawBarnProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
+    g.fillStyle = 'rgba(48, 24, 12, 0.24)'
+    g.beginPath()
+    g.ellipse(footX + tp * 0.1, footY + tp * 0.08, tp * 1.7, tp * 0.3, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#8a3328'
+    g.beginPath()
+    g.moveTo(footX + tp * 0.85, footY)
+    g.lineTo(footX + tp * 1.25, footY - tp * 0.15)
+    g.lineTo(footX + tp * 1.25, footY - tp * 1.35)
+    g.lineTo(footX + tp * 0.85, footY - tp * 1.2)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#c4503a'
+    g.fillRect(footX - tp * 1.15, footY - tp * 1.45, tp * 2.05, tp * 1.45)
+    g.strokeStyle = 'rgba(90, 32, 22, 0.45)'
+    g.lineWidth = Math.max(1, tp * 0.04)
+    for (let i = 0; i < 6; i++) {
+      const x = footX - tp * 1.05 + i * tp * 0.32
+      g.beginPath()
+      g.moveTo(x, footY - tp * 1.4)
+      g.lineTo(x, footY - tp * 0.05)
+      g.stroke()
+    }
+    g.fillStyle = '#e8b0a0'
+    g.fillRect(footX - tp * 1.15, footY - tp * 1.45, tp * 0.18, tp * 1.45)
+    g.fillStyle = '#8f3428'
+    g.beginPath()
+    g.moveTo(footX - tp * 1.5, footY - tp * 1.28)
+    g.lineTo(footX - tp * 1.15, footY - tp * 1.72)
+    g.lineTo(footX - tp * 0.2, footY - tp * 2.55)
+    g.lineTo(footX + tp * 0.85, footY - tp * 1.72)
+    g.lineTo(footX + tp * 1.45, footY - tp * 1.28)
+    g.lineTo(footX + tp * 1.15, footY - tp * 1.12)
+    g.lineTo(footX - tp * 1.2, footY - tp * 1.12)
+    g.closePath()
+    g.fill()
+    g.strokeStyle = '#5a2418'
+    g.lineWidth = Math.max(1.5, tp * 0.05)
+    g.stroke()
+    g.fillStyle = '#f7f1e6'
+    g.fillRect(footX - tp * 0.42, footY - tp * 0.95, tp * 0.84, tp * 0.95)
+    g.strokeStyle = '#c4503a'
+    g.lineWidth = Math.max(2.5, tp * 0.09)
+    g.beginPath()
+    g.moveTo(footX - tp * 0.32, footY - tp * 0.86)
+    g.lineTo(footX + tp * 0.32, footY - tp * 0.1)
+    g.moveTo(footX + tp * 0.32, footY - tp * 0.86)
+    g.lineTo(footX - tp * 0.32, footY - tp * 0.1)
+    g.stroke()
+    g.strokeStyle = '#5a2418'
+    g.strokeRect(footX - tp * 0.42, footY - tp * 0.95, tp * 0.84, tp * 0.95)
+    g.fillStyle = '#3a2418'
+    g.fillRect(footX - tp * 0.2, footY - tp * 1.85, tp * 0.4, tp * 0.32)
     g.fillStyle = '#f6d98a'
-    g.fillRect(footX - tp * 0.22, footY - tp * 1.85, tp * 0.44, tp * 0.28)
+    g.fillRect(footX - tp * 0.14, footY - tp * 1.78, tp * 0.28, tp * 0.2)
   }
 
   private drawBakeryProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
-    g.fillStyle = 'rgba(48, 28, 12, 0.22)'
+    g.fillStyle = 'rgba(48, 28, 12, 0.24)'
     g.beginPath()
-    g.ellipse(footX, footY + tp * 0.08, tp * 1.35, tp * 0.26, 0, 0, Math.PI * 2)
+    g.ellipse(footX + tp * 0.08, footY + tp * 0.1, tp * 1.45, tp * 0.28, 0, 0, Math.PI * 2)
     g.fill()
-    g.fillStyle = '#c8b49a'
-    g.fillRect(footX - tp * 0.85, footY - tp * 1.7, tp * 1.7, tp * 1.7)
-    g.strokeStyle = '#6b5344'
-    g.strokeRect(footX - tp * 0.85, footY - tp * 1.7, tp * 1.7, tp * 1.7)
-    g.fillStyle = '#8a5a32'
+    g.fillStyle = '#b7a48c'
     g.beginPath()
-    g.moveTo(footX - tp * 1.05, footY - tp * 1.65)
-    g.lineTo(footX, footY - tp * 2.15)
-    g.lineTo(footX + tp * 1.05, footY - tp * 1.65)
+    g.moveTo(footX - tp * 0.95, footY)
+    g.lineTo(footX - tp * 0.7, footY - tp * 1.85)
+    g.lineTo(footX + tp * 0.7, footY - tp * 1.85)
+    g.lineTo(footX + tp * 0.95, footY)
     g.closePath()
     g.fill()
-    g.strokeStyle = '#f4efe4'
-    g.lineWidth = 3
+    g.fillStyle = '#8d7a64'
     g.beginPath()
-    g.moveTo(footX, footY - tp * 2.05)
-    g.lineTo(footX, footY - tp * 2.7)
-    g.moveTo(footX - tp * 0.55, footY - tp * 2.35)
-    g.lineTo(footX + tp * 0.55, footY - tp * 2.35)
-    g.stroke()
+    g.moveTo(footX + tp * 0.35, footY)
+    g.lineTo(footX + tp * 0.28, footY - tp * 1.85)
+    g.lineTo(footX + tp * 0.7, footY - tp * 1.85)
+    g.lineTo(footX + tp * 0.95, footY)
+    g.closePath()
+    g.fill()
+    g.strokeStyle = 'rgba(80, 60, 42, 0.4)'
+    g.lineWidth = 1
+    for (let i = 0; i < 4; i++) {
+      g.beginPath()
+      g.moveTo(footX - tp * 0.8, footY - tp * 0.35 - i * tp * 0.35)
+      g.lineTo(footX + tp * 0.8, footY - tp * 0.4 - i * tp * 0.35)
+      g.stroke()
+    }
     g.fillStyle = '#6b3d22'
-    g.fillRect(footX - tp * 0.22, footY - tp * 0.7, tp * 0.44, tp * 0.7)
+    g.beginPath()
+    g.ellipse(footX, footY - tp * 1.95, tp * 0.85, tp * 0.42, 0, Math.PI, 0)
+    g.fill()
+    g.fillStyle = '#8a5a32'
+    g.beginPath()
+    g.ellipse(footX - tp * 0.1, footY - tp * 2.05, tp * 0.55, tp * 0.22, 0, Math.PI, 0)
+    g.fill()
+    const sail = (angle: number) => {
+      g.save()
+      g.translate(footX, footY - tp * 1.7)
+      g.rotate(angle)
+      g.fillStyle = '#f4efe4'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = Math.max(1.5, tp * 0.05)
+      g.beginPath()
+      g.moveTo(0, 0)
+      g.lineTo(tp * 0.18, -tp * 1.15)
+      g.lineTo(tp * 0.42, -tp * 1.05)
+      g.lineTo(tp * 0.12, 0)
+      g.closePath()
+      g.fill()
+      g.stroke()
+      g.restore()
+    }
+    sail(-0.5)
+    sail(1.1)
+    sail(2.6)
+    sail(4.2)
+    g.fillStyle = '#5a3218'
+    g.beginPath()
+    g.arc(footX, footY - tp * 1.7, tp * 0.12, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#6b3d22'
+    g.beginPath()
+    g.moveTo(footX - tp * 0.28, footY)
+    g.lineTo(footX - tp * 0.28, footY - tp * 0.55)
+    g.quadraticCurveTo(footX, footY - tp * 0.95, footX + tp * 0.28, footY - tp * 0.55)
+    g.lineTo(footX + tp * 0.28, footY)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#c44732'
+    g.beginPath()
+    g.moveTo(footX - tp * 0.42, footY - tp * 0.62)
+    g.lineTo(footX, footY - tp * 0.82)
+    g.lineTo(footX + tp * 0.42, footY - tp * 0.62)
+    g.lineTo(footX + tp * 0.36, footY - tp * 0.52)
+    g.lineTo(footX - tp * 0.36, footY - tp * 0.52)
+    g.closePath()
+    g.fill()
   }
 
   private drawPhonicsTray(): void {
