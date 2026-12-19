@@ -155,12 +155,36 @@ function alignedDeck(map: OverMap, x: number, y: number, dir: { x: number; y: nu
   return best
 }
 
+/** True when the feet are at a bridge end and the input walks off that end onto the trail. */
+function leavingBridgeEnd(map: OverMap, x: number, y: number, dir: { x: number; y: number }): boolean {
+  const len = Math.hypot(dir.x, dir.y)
+  if (len < 1e-6) return false
+  const ix = dir.x / len
+  const iy = dir.y / len
+  for (const bridge of map.bridges) {
+    const bx = bridge.x2 - bridge.x1
+    const by = bridge.y2 - bridge.y1
+    const span = Math.hypot(bx, by) || 1
+    const tx = bx / span
+    const ty = by / span
+    const along = ix * tx + iy * ty
+    const t = ((x - bridge.x1) * bx + (y - bridge.y1) * by) / (span * span)
+    const clamped = Math.max(0, Math.min(1, t))
+    const px = bridge.x1 + bx * clamped
+    const py = bridge.y1 + by * clamped
+    if (Math.hypot(x - px, y - py) > bridge.half + 0.08) continue
+    if (t >= 0.97 && along > 0.15) return true
+    if (t <= 0.03 && along < -0.15) return true
+  }
+  return false
+}
+
 /** One physics step. Accelerates toward input, stops quickly, slides along walls (axes resolved separately). */
 export function step(body: Body, map: OverMap, input: { x: number; y: number }, dt: number): void {
   const dir = normalise(input.x, input.y)
   const moving = dir.x !== 0 || dir.y !== 0
   const rate = (moving ? ACCEL : DECEL) * dt
-  const deck = alignedDeck(map, body.x, body.y, dir)
+  const deck = leavingBridgeEnd(map, body.x, body.y, dir) ? null : alignedDeck(map, body.x, body.y, dir)
   if (deck?.bridge) {
     const speed = deck.sign * MAX_SPEED
     body.vx = approach(body.vx, deck.tx * speed, rate)

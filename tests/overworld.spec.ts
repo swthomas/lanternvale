@@ -170,11 +170,12 @@ test('hard stop still ends a village session', async ({ page }) => {
 test('grown-ups can reset stars from the village', async ({ page }) => {
   await start(page)
   await page.evaluate(() => {
-    const save = JSON.parse(localStorage.getItem('lanternvale.v1') || '{}')
+    const book = JSON.parse(localStorage.getItem('lanternvale.v1') || '{}')
+    const save = book.profiles?.[0]?.save ?? book
     save.world.stars = 2
     save.world.stickers = ['lantern']
     save.world.lit.letters = 1
-    localStorage.setItem('lanternvale.v1', JSON.stringify(save))
+    localStorage.setItem('lanternvale.v1', JSON.stringify(book.profiles ? book : save))
   })
   const gate = page.getByRole('button', { name: 'Grown-ups' })
   const box = await gate.boundingBox()
@@ -183,6 +184,7 @@ test('grown-ups can reset stars from the village', async ({ page }) => {
   await page.waitForTimeout(1800)
   await page.mouse.up()
   await page.getByRole('button', { name: 'Reset progress' }).click()
+  await page.getByRole('button', { name: 'Yes, reset Explorer' }).click()
   const saved = await page.evaluate(() => localStorage.getItem('lanternvale.v1'))
   expect(saved).toContain('"stars":0')
   expect(saved).toContain('"stickers":[]')

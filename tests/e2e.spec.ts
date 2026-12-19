@@ -83,8 +83,9 @@ test('both tasks can be played', async ({ page, browserName }, testInfo) => {
   await page.waitForFunction(() => {
     const raw = localStorage.getItem('lanternvale.v1')
     if (!raw) return false
-    const save = JSON.parse(raw) as { letters: { correct: number }; numbers: { correct: number } }
-    return save.letters.correct >= 1 && save.numbers.correct >= 2
+    const book = JSON.parse(raw) as { profiles?: { save: { letters: { correct: number }; numbers: { correct: number } } }[]; letters?: { correct: number }; numbers?: { correct: number } }
+    const save = book.profiles?.[0]?.save ?? book
+    return (save.letters?.correct ?? 0) >= 1 && (save.numbers?.correct ?? 0) >= 2
   })
 
   const heard = await played(page)
@@ -149,6 +150,7 @@ test('grown-ups can set the timer', async ({ page }) => {
   const saved = await page.evaluate(() => localStorage.getItem('lanternvale.v1'))
   expect(saved).toContain('"sessionMinutes":5')
   await page.getByRole('button', { name: 'Reset progress' }).click()
+  await page.getByRole('button', { name: 'Yes, reset Explorer' }).click()
   await expect(page.locator('#parent-status')).toContainText('Letters: not started.')
 })
 

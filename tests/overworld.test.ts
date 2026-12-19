@@ -809,6 +809,25 @@ test('sand lies between the grass and the sea along the coast', () => {
   }
 })
 
+test('holding right off the east meadow bridge reaches the cottage trail', () => {
+  const world = buildPhonicsWorld()
+  const pond = world.ponds.find((item) => Math.abs(item.cy - 34.2) < 0.2)
+  assert.ok(pond)
+  const right = newBody(53.8, 34.2)
+  for (let i = 0; i < 50; i++) step(right, world, { x: 1, y: 0 }, 1 / 30)
+  assert.ok(right.x > 54.6, `right stopped at ${right.x.toFixed(2)}`)
+  const diagonal = newBody(53.8, 34.2)
+  for (let i = 0; i < 50; i++) step(diagonal, world, { x: 1, y: -1 }, 1 / 30)
+  assert.ok(diagonal.x > 54.4 && diagonal.y < 33.2, `diagonal stopped at ${diagonal.x.toFixed(2)},${diagonal.y.toFixed(2)}`)
+  const cross = newBody(46.2, 34.2)
+  for (let i = 0; i < 80; i++) step(cross, world, { x: 1, y: 0 }, 1 / 30)
+  assert.ok(cross.x > 53.2, `bridge cross stopped at ${cross.x.toFixed(2)}`)
+  const side = newBody(50, 34.2)
+  for (let i = 0; i < 40; i++) step(side, world, { x: 0, y: 1 }, 1 / 30)
+  assert.ok(side.y < 35.1, `walked into the pond at ${side.y.toFixed(2)}`)
+  assert.equal(canStand(world, 50, 35.4), false)
+})
+
 test('the oasis blocks walking the way the sea does', () => {
   const world = buildPhonicsWorld()
   const oasis = world.ponds.find((pond) => pond.cx < 30 && pond.cy < 22)

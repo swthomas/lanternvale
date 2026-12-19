@@ -31,12 +31,21 @@ import {
   isCapDisabled,
   sessionBlocked,
   isSessionChoice,
-  loadSave,
   recordAnswer,
   STORAGE_KEY,
   type SaveData,
   type SessionMinutes,
 } from './mastery'
+import {
+  activeProfile,
+  addProfile,
+  exportSaveCode,
+  importSaveCode,
+  loadBook,
+  renameProfile,
+  writeActive,
+  type ProfileBook,
+} from './profiles'
 import { knownLetters } from './alphabet'
 import { endLine } from './reward/letter-play'
 import { buildStory } from './overworld/story'
@@ -87,7 +96,9 @@ function voices(): Voice {
 }
 const rng = mulberry32(testMode ? 1 : Date.now() & 0x7fffffff)
 
-let save = testMode ? emptySave() : loadSave(safeGet(STORAGE_KEY))
+let book: ProfileBook = testMode ? loadBook(null) : loadBook(safeGet(STORAGE_KEY))
+let save = activeProfile(book).save
+let resetArmed = false
 if (testMode) persist()
 
 let world: LessonBoard | null = null
@@ -126,8 +137,9 @@ function safeGet(key: string): string | null {
 }
 
 function persist(): void {
+  book = writeActive(book, save)
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(save))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(book))
   } catch {
     // Private mode can block storage. The session still runs.
   }
@@ -593,11 +605,48 @@ function chooseMatch(pick: string): void {
   say([CLIPS.yes], () => showMatch())
 }
 
+function applySavedWorld(): void {
+  if (!overworld) return
+  overworld.applySave(save.world)
+  overworld.level1Done = save.world.level1Done
+  overworld.level2Done = save.world.level2Done
+  overworld.level3Done = save.world.level3Done
+  overworld.level4Done = save.world.level4Done
+  overworld.level5Done = save.world.level5Done
+  overworld.level6Done = save.world.level6Done
+  overworld.level7Done = save.world.level7Done
+  overworld.missedLetters = save.world.missedLetters.slice()
+  overworld.missedWords = save.world.missedWords.slice()
+  overworld.soundIndex = save.world.soundIndex
+  overworld.wordIndex = save.world.wordIndex
+  if (save.world.listenOrder.length >= 2) {
+    overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
+  }
+  const level = save.world.level
+  if (level >= 3 && level <= 8) overworld.enterLevel(level)
+  else if (level === 2) overworld.enterLevel(2, false)
+  else overworld.enterLevel(1)
+  overworld.applySave(save.world)
+  if (save.world.hero) overworld.setHero(save.world.hero)
+}
+
+function switchProfile(id: string): void {
+  if (!book.profiles.some((item) => item.id === id) || id === book.activeId) return
+  syncWorld()
+  book = { ...book, activeId: id }
+  save = activeProfile(book).save
+  resetArmed = false
+  applySavedWorld()
+  persist()
+  paintParent()
+  paintAlphabet()
+}
+
 function syncWorld(): void {
   if (!overworld) return
   save.world = {
     ...save.world,
-    hero: overworld.heroName(),
+    hero: save.world.hero == null && phase === 'boot' ? null : overworld.heroName(),
     stars: overworld.progress.stars,
     lit: { ...overworld.progress.lit },
     coins: overworld.foundCoins.slice(),
@@ -757,7 +806,29 @@ function paintParent(): void {
     button.setAttribute('aria-pressed', button.dataset.minutes === String(save.sessionMinutes) ? 'true' : 'false')
   }
   const next = save.world.alphabet >= 26 ? 'all 26' : String.fromCharCode(65 + save.world.alphabet)
-  parentStatus.textContent = `${line('Letters', save.letters)} ${line('Numbers', save.numbers)} Stars: ${save.world.stars}. Alphabet: ${next}.`
+  const profile = activeProfile(book)
+  const done = [save.world.level1Done, save.world.level2Done, save.world.level3Done, save.world.level4Done, save.world.level5Done, save.world.level6Done, save.world.level7Done]
+  const unlocked = [1, 2, 3, 4, 5, 6, 7, 8].filter((level) => level === 1 || done[level - 2])
+  const mastered = save.letters.mastered ? 'letters mastered' : `${save.letters.correct} letters right`
+  parentStatus.textContent = `${profile.name}: Level ${save.world.level}. Unlocked ${unlocked.join(', ')}. Stars ${save.world.stars}. Coins ${save.world.purse}. ${mastered}. Alphabet: ${next}. ${line('Letters', save.letters)}`
+  const list = document.getElementById('profile-list')
+  if (list) {
+    list.replaceChildren()
+    for (const item of book.profiles) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = item.name
+      button.dataset.profile = item.id
+      button.setAttribute('aria-pressed', item.id === book.activeId ? 'true' : 'false')
+      button.addEventListener('click', () => switchProfile(item.id))
+      list.append(button)
+    }
+  }
+  const add = document.getElementById('profile-add') as HTMLButtonElement | null
+  if (add) add.disabled = book.profiles.length >= 4
+  const code = document.getElementById('save-code') as HTMLTextAreaElement | null
+  if (code && document.activeElement !== code) code.value = exportSaveCode(book)
+  if (!resetArmed) resetButton.textContent = 'Reset progress'
   const mute = document.querySelector<HTMLInputElement>('#mute')
   if (mute) mute.checked = save.world.muted
 }
@@ -874,6 +945,12 @@ function bindChrome(): void {
     })
   }
   resetButton.addEventListener('click', () => {
+    if (!resetArmed) {
+      resetArmed = true
+      resetButton.textContent = `Yes, reset ${activeProfile(book).name}`
+      return
+    }
+    resetArmed = false
     const minutes: SessionMinutes = save.sessionMinutes
     save = emptySave()
     save.sessionMinutes = minutes
@@ -919,7 +996,47 @@ function bindChrome(): void {
     showHud(false)
     mark('')
   })
-  closeParentButton.addEventListener('click', () => closeParent())
+  closeParentButton.addEventListener('click', () => {
+    resetArmed = false
+    closeParent()
+  })
+  document.getElementById('profile-add')?.addEventListener('click', () => {
+    const input = document.getElementById('profile-name') as HTMLInputElement | null
+    syncWorld()
+    book = addProfile(book, input?.value || `Child ${book.profiles.length + 1}`)
+    save = activeProfile(book).save
+    if (input) input.value = ''
+    applySavedWorld()
+    persist()
+    paintParent()
+  })
+  document.getElementById('profile-rename')?.addEventListener('click', () => {
+    const input = document.getElementById('profile-name') as HTMLInputElement | null
+    book = renameProfile(book, input?.value || activeProfile(book).name)
+    persist()
+    paintParent()
+  })
+  document.getElementById('save-copy')?.addEventListener('click', () => {
+    const code = exportSaveCode(book)
+    const note = document.getElementById('save-note')
+    void navigator.clipboard?.writeText(code).catch(() => undefined)
+    if (note) note.textContent = 'Save code copied.'
+  })
+  document.getElementById('save-import')?.addEventListener('click', () => {
+    const field = document.getElementById('save-code') as HTMLTextAreaElement | null
+    const note = document.getElementById('save-note')
+    const result = importSaveCode(field?.value ?? '')
+    if (!result.ok) {
+      if (note) note.textContent = result.error
+      return
+    }
+    book = result.book
+    save = activeProfile(book).save
+    applySavedWorld()
+    persist()
+    paintParent()
+    if (note) note.textContent = 'Save code imported.'
+  })
   document.getElementById('round-exit')?.addEventListener('click', () => overworld?.finishReward())
   document.getElementById('level-1')?.addEventListener('click', () => {
     overworld?.enterLevel(1)
@@ -1276,6 +1393,10 @@ async function main(): Promise<void> {
       b.addEventListener('pointerup', up)
       b.addEventListener('pointercancel', up)
     }
+  }
+  if (world2 && overworld && save.world.hero && phase === 'boot') {
+    overworld.setHero(save.world.hero)
+    beginSession()
   }
   bindPointer(view)
   window.__lanternvale = {

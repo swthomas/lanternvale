@@ -115,6 +115,20 @@
           <button type="button" data-minutes="15">15 minutes</button>
         </div>
         <p id="parent-status" class="lead"></p>
+        <p class="lead">Profiles</p>
+        <div class="choices" id="profile-list"></div>
+        <div class="profile-edit">
+          <input id="profile-name" type="text" maxlength="18" placeholder="Profile name" />
+          <button id="profile-rename" type="button">Rename</button>
+          <button id="profile-add" type="button">Add profile</button>
+        </div>
+        <p class="lead">Backup save code</p>
+        <textarea id="save-code" rows="3" spellcheck="false"></textarea>
+        <div class="profile-edit">
+          <button id="save-copy" type="button">Copy code</button>
+          <button id="save-import" type="button">Import code</button>
+        </div>
+        <p id="save-note" class="fine"></p>
         <div class="parent-actions">
           <button id="reset-progress" type="button">Reset progress</button>
           <button id="reset-today" type="button">Reset today's timer</button>

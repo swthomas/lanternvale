@@ -49,6 +49,35 @@ button {
 
 #parent {
   z-index: 7;
+  overflow: auto;
+  align-items: flex-start;
+}
+
+.profile-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.profile-edit input,
+#save-code {
+  flex: 1 1 160px;
+  min-height: 48px;
+  border: 2px solid #e7e0d4;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font: inherit;
+  background: #fff;
+  color: #24312b;
+}
+
+.profile-edit button {
+  min-height: 48px;
+  border-radius: 12px;
+  background: #e7e0d4;
+  color: #24312b;
+  padding: 8px 12px;
 }
 
 .screen[hidden],

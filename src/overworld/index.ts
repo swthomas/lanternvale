@@ -51,11 +51,12 @@ const KEY_MAP: Record<string, 'left' | 'right' | 'up' | 'down' | 'act'> = {
 const STICKERS = ['lantern', 'spark', 'meadow']
 
 const FISH_TONES = [
-  { body: '#e6b14a', fin: '#c9842c', belly: '#fff8ea' },
-  { body: '#e4846a', fin: '#c85c44', belly: '#fff4ef' },
-  { body: '#e8a25c', fin: '#c67c34', belly: '#fff6ea' },
-  { body: '#ef9454', fin: '#d46c32', belly: '#fff3e6' },
-  { body: '#e3b06e', fin: '#c48840', belly: '#fff7ee' },
+  { body: '#e0b03a', fin: '#c48a22', ink: '#3a2412', edge: '#fff6d8' },
+  { body: '#c4453c', fin: '#9a322c', ink: '#fff8ee', edge: '#4a1814' },
+  { body: '#e07a32', fin: '#b85a1e', ink: '#fff8ee', edge: '#5a2a10' },
+  { body: '#1f7f86', fin: '#166066', ink: '#fff8ee', edge: '#0d3a40' },
+  { body: '#7a4e86', fin: '#5c3868', ink: '#fff8ee', edge: '#3a2044' },
+  { body: '#3d7a45', fin: '#2c5c32', ink: '#fff8ee', edge: '#1c3a22' },
 ]
 
 /** A side-view fish. The letter is drawn afterwards, upright, so a left-swimming fish does not mirror it. */
@@ -92,14 +93,6 @@ function drawLetterFish(
   g.beginPath()
   g.ellipse(r * 0.08, 0, r * 1.0, r * 0.56, 0, 0, Math.PI * 2)
   g.fill()
-  g.fillStyle = 'rgba(255, 248, 230, 0.32)'
-  g.beginPath()
-  g.ellipse(r * 0.18, -r * 0.2, r * 0.48, r * 0.14, -0.25, 0, Math.PI * 2)
-  g.fill()
-  g.fillStyle = tone.belly
-  g.beginPath()
-  g.ellipse(r * 0.14, r * 0.05, r * 0.5, r * 0.32, 0, 0, Math.PI * 2)
-  g.fill()
   g.fillStyle = tone.fin
   g.beginPath()
   g.moveTo(-r * 0.02, -r * 0.4)
@@ -124,15 +117,19 @@ function drawLetterFish(
   g.fill()
   g.restore()
   g.save()
-  g.font = `800 ${Math.round(r * 0.72)}px "Trebuchet MS", "Segoe UI", sans-serif`
+  g.font = `800 ${Math.round(r * 0.78)}px "Trebuchet MS", "Segoe UI", sans-serif`
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   g.lineJoin = 'round'
-  g.lineWidth = Math.max(3, r * 0.08)
-  g.strokeStyle = '#fffaf0'
-  g.strokeText(glyph, x + face * r * 0.1, y + r * 0.08)
-  g.fillStyle = '#3a2412'
-  g.fillText(glyph, x + face * r * 0.1, y + r * 0.08)
+  g.shadowColor = 'rgba(20, 10, 6, 0.45)'
+  g.shadowBlur = 3
+  g.shadowOffsetY = 1
+  g.lineWidth = Math.max(3, r * 0.09)
+  g.strokeStyle = tone.edge
+  g.strokeText(glyph, x, y + 1)
+  g.shadowColor = 'transparent'
+  g.fillStyle = tone.ink
+  g.fillText(glyph, x, y + 1)
   g.restore()
 }
 
