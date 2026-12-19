@@ -30,8 +30,8 @@ export type WorldSave = {
   shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
-  /** 1 alphabet through 10 addition. */
-  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
+  /** 1 alphabet through 12 subtraction. */
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
   level1Done: boolean
   level2Done: boolean
   level3Done: boolean
@@ -41,7 +41,10 @@ export type WorldSave = {
   level7Done: boolean
   level8Done: boolean
   level9Done: boolean
+  level10Done: boolean
+  level11Done: boolean
   mathIndex: number
+  buildingStamps: string[]
   missedLetters: string[]
   missedWords: string[]
   listenOrder: string[]
@@ -87,7 +90,10 @@ export function emptyWorld(): WorldSave {
     level7Done: false,
     level8Done: false,
     level9Done: false,
+    level10Done: false,
+    level11Done: false,
     mathIndex: 0,
+    buildingStamps: [],
     missedLetters: [],
     missedWords: [],
     listenOrder: [],
@@ -196,7 +202,17 @@ function readWorld(value: unknown): WorldSave {
     shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
     level:
-      row.level === 2 || row.level === 3 || row.level === 4 || row.level === 5 || row.level === 6 || row.level === 7 || row.level === 8 || row.level === 9 || row.level === 10
+      row.level === 2 ||
+      row.level === 3 ||
+      row.level === 4 ||
+      row.level === 5 ||
+      row.level === 6 ||
+      row.level === 7 ||
+      row.level === 8 ||
+      row.level === 9 ||
+      row.level === 10 ||
+      row.level === 11 ||
+      row.level === 12
         ? row.level
         : 1,
     level1Done: row.level1Done === true,
@@ -208,7 +224,12 @@ function readWorld(value: unknown): WorldSave {
     level7Done: row.level7Done === true,
     level8Done: row.level8Done === true,
     level9Done: row.level9Done === true,
+    level10Done: row.level10Done === true,
+    level11Done: row.level11Done === true,
     mathIndex: clampCount(row.mathIndex, 12),
+    buildingStamps: Array.isArray(row.buildingStamps)
+      ? row.buildingStamps.filter((item): item is string => typeof item === 'string').slice(0, 8)
+      : [],
     missedLetters: Array.isArray(row.missedLetters) ? row.missedLetters.filter((item): item is string => typeof item === 'string').slice(0, 12) : [],
     missedWords: Array.isArray(row.missedWords) ? row.missedWords.filter((item): item is string => typeof item === 'string').slice(0, 12) : [],
     listenOrder: Array.isArray(row.listenOrder)

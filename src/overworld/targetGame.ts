@@ -57,6 +57,17 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
 }
 
 export function mathRound(level: number, round: number): { target: string; prompt: string; countA: number; countB: number } {
+  if (level === 12) {
+    const takes = [
+      [6, 2],
+      [8, 3],
+      [9, 4],
+      [7, 2],
+      [10, 3],
+    ]
+    const [a, b] = takes[round % takes.length]
+    return { target: String(a - b), prompt: `${a} - ${b}`, countA: a, countB: b }
+  }
   if (level >= 10) {
     const pairs = [
       [2, 1],
@@ -102,7 +113,7 @@ function marksFor(target: string, pool: string[], rng: () => number): TargetMark
 }
 
 function deal(game: TargetGame, rng: () => number): TargetGame {
-  if (game.lesson.level >= 9) {
+  if (game.lesson.level === 9 || game.lesson.level === 10 || game.lesson.level === 12) {
     const round = mathRound(game.lesson.level, game.round)
     const pool = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
     return {

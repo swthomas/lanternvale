@@ -51,6 +51,9 @@ const NODES: PathNode[] = [
   { id: 'cot', x: 56.05, y: 27.98 },
   { id: 'light', x: 65.1, y: 19.15 },
   { id: 'range', x: 40.2, y: 24.55 },
+  { id: 'barn', x: 36.2, y: 32.7 },
+  { id: 'mill', x: 31.2, y: 24.7 },
+  { id: 'stall', x: 44.1, y: 22.6 },
 ]
 
 const EDGES: PathEdge[] = [
@@ -72,6 +75,9 @@ const EDGES: PathEdge[] = [
   { a: 'cotbend', b: 'cot', bridge: false },
   { a: 'east', b: 'light', bridge: false },
   { a: 'lip', b: 'range', bridge: false },
+  { a: 'gate', b: 'barn', bridge: false },
+  { a: 'oasis', b: 'mill', bridge: false },
+  { a: 'far', b: 'stall', bridge: false },
 ]
 
 function angDist(a: number, b: number): number {
@@ -439,6 +445,12 @@ export function buildPhonicsWorld(): OverMap {
   if (dryLand(lighthouse.x, lighthouse.y, 0.85) && !tooClose(lighthouse.x, lighthouse.y, 1.2)) props.push(lighthouse)
   const range = { x: 40.2, y: 23.7, kind: 'targets' as const, scale: 1 }
   if (dryLand(range.x, range.y, 0.9) && !tooClose(range.x, range.y, 1.4)) props.push(range)
+  const barn = { x: 36.2, y: 31.9, kind: 'barn' as const, scale: 1 }
+  if (dryLand(barn.x, barn.y, 0.9) && !tooClose(barn.x, barn.y, 1.3)) props.push(barn)
+  const bakery = { x: 31.2, y: 23.9, kind: 'bakery' as const, scale: 1 }
+  if (dryLand(bakery.x, bakery.y, 0.9) && !tooClose(bakery.x, bakery.y, 1.3)) props.push(bakery)
+  const stall = { x: 44.1, y: 21.8, kind: 'market' as const, scale: 1 }
+  if (dryLand(stall.x, stall.y, 0.9) && !tooClose(stall.x, stall.y, 1.3)) props.push(stall)
 
   const spawn = { x: 15.4, y: 20.3 }
   const keepOpen = [spawn, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN, ...MEADOW_PICTURES]
