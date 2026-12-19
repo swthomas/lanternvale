@@ -246,6 +246,7 @@ export class Overworld {
   private hearBox: { x: number; y: number; w: number; h: number } | null = null
   private bannerBox: { x: number; y: number; w: number; h: number } | null = null
   private traceBox: { x: number; y: number; w: number; h: number } | null = null
+  private pressAt = -10
   private heroVeil = false
   private blend: { word: string; life: number } | null = null
   private hunt: { stones: HuntStone[]; answer: number; correct: number; armed: boolean; pending: number | null; cell: string } | null = null
@@ -885,6 +886,7 @@ export class Overworld {
     })
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.running || !e.isPrimary) return
+      this.pressAt = this.t
       this.sfx.unlock()
       if (this.trace) {
         const rect = this.canvas.getBoundingClientRect()
@@ -1910,6 +1912,12 @@ export class Overworld {
       this.leaveHut(this.visit.done)
       return
     }
+    const hear = this.hearBox
+    if (hear && sx >= hear.x && sx <= hear.x + hear.w && sy >= hear.y && sy <= hear.y + hear.h) {
+      const round = currentRound(this.visit)
+      if (round) this.onHut?.({ kind: 'ask', letter: round.target })
+      return
+    }
     if (this.visit.done) {
       this.leaveHut(true)
       return
@@ -2294,9 +2302,13 @@ export class Overworld {
     this.cam.y = this.body.y
     this.visit = null
     this.exitBox = null
+    this.hearBox = null
     this.doorCool = 1.4
     delete document.body.dataset.hut
-    if (reward && won) this.stampBuilding(door.kind === 'market' ? 'market' : 'hut')
+    if (reward && won) {
+      this.stampBuilding(door.kind === 'market' ? 'market' : 'hut')
+      this.progress.stars += 1
+    }
     if (reward) {
       this.progress.coins += 1
       this.levelCoins += 1
@@ -3006,6 +3018,24 @@ export class Overworld {
       box.y = y
       box.x = x + face * box.r * 1.05
     }
+    if (!game.cast) {
+      const bobX = w * 0.5
+      const bobY = deckH + 36 + Math.sin(this.t * 2.2) * 5
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.beginPath()
+      g.moveTo(bobX, deckH - 8)
+      g.quadraticCurveTo(bobX + 10, (deckH + bobY) / 2, bobX, bobY)
+      g.stroke()
+      g.fillStyle = '#d4543c'
+      g.beginPath()
+      g.arc(bobX, bobY, 9, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#fff6e0'
+      g.beginPath()
+      g.arc(bobX, bobY + 4, 7, 0, Math.PI)
+      g.fill()
+    }
     if (game.cast && hooked) {
       const drop = game.cast.kind === 'drop' ? Math.min(1, game.cast.t / REEL_DROP) : 1
       const hookY = deckH + (hooked.y - deckH) * drop
@@ -3039,6 +3069,11 @@ export class Overworld {
           g.arc(hooked.x + Math.cos(a) * hooked.r * 1.2, hooked.y + Math.sin(a) * hooked.r * 0.8, 4, 0, Math.PI * 2)
           g.fill()
         }
+        g.globalAlpha = 1
+        g.fillStyle = '#ffe08a'
+        g.font = `700 ${Math.round(hooked.r * 0.7)}px "Trebuchet MS", sans-serif`
+        g.textAlign = 'center'
+        g.fillText('★', hooked.x, hooked.y - hooked.r * 1.3 - game.cast.t * 28)
       }
       g.restore()
     }
@@ -3108,13 +3143,9 @@ export class Overworld {
     const bannerMid = bannerX + bannerW / 2
     g.font = `700 ${Math.round(Math.min(bannerH * 0.34, bannerW / 16))}px "Trebuchet MS", sans-serif`
     g.fillText(reelPrompt(game), bannerMid, bannerY + bannerH * 0.4)
-    for (let i = 0; i < 5; i++) {
-      g.beginPath()
-      g.fillStyle = i < game.caught ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
-      g.arc(bannerMid + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
-      g.fill()
-    }
+    this.paintStars(g, bannerMid, bannerY + bannerH * 0.78, game.caught)
     g.restore()
+    if (game.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
     if (game.done) {
       g.save()
       g.fillStyle = '#ffd84a'
@@ -3167,6 +3198,56 @@ export class Overworld {
     paintButton(buttons.hear, 'Hear again')
   }
 
+  private paintStars(g: CanvasRenderingContext2D, cx: number, cy: number, filled: number): void {
+    for (let i = 0; i < 5; i++) {
+      const pop = i === filled - 1 && !this.reduced ? 1 + 0.18 * Math.max(0, Math.sin(this.t * 8)) : 1
+      const r = 7 * pop
+      const x = cx + (i - 2) * 22
+      g.beginPath()
+      for (let p = 0; p < 10; p++) {
+        const radius = p % 2 === 0 ? r : r * 0.42
+        const angle = -Math.PI / 2 + (p * Math.PI) / 5
+        const px = x + Math.cos(angle) * radius
+        const py = cy + Math.sin(angle) * radius
+        if (p === 0) g.moveTo(px, py)
+        else g.lineTo(px, py)
+      }
+      g.closePath()
+      g.fillStyle = i < filled ? '#e0a020' : 'rgba(74, 40, 16, 0.22)'
+      g.fill()
+      if (i < filled) {
+        g.strokeStyle = '#8a5a12'
+        g.lineWidth = 1.5
+        g.stroke()
+      }
+    }
+  }
+
+  private paintCelebration(g: CanvasRenderingContext2D, w: number, h: number, text: string): void {
+    const cardW = Math.min(w * 0.72, 420)
+    const cardH = Math.max(88, h * 0.12)
+    const x = (w - cardW) / 2
+    const y = h * 0.46
+    g.save()
+    g.shadowColor = 'rgba(60, 30, 10, 0.28)'
+    g.shadowBlur = 16
+    g.shadowOffsetY = 6
+    g.fillStyle = '#fff6e0'
+    g.beginPath()
+    g.roundRect(x, y, cardW, cardH, 20)
+    g.fill()
+    g.shadowColor = 'transparent'
+    g.lineWidth = 4
+    g.strokeStyle = '#e0a020'
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.round(cardH * 0.32)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(text, w / 2, y + cardH / 2)
+    g.restore()
+  }
+
   private paintSideButtons(prompt: string, caught: number, done: boolean, doneText: string): void {
     const g = this.g
     const w = this.devW
@@ -3188,19 +3269,9 @@ export class Overworld {
     g.textBaseline = 'middle'
     g.font = `700 ${Math.round(Math.min(banner.h * 0.34, banner.w / 16))}px "Trebuchet MS", sans-serif`
     g.fillText(prompt, banner.x + banner.w / 2, banner.y + banner.h * 0.4)
-    for (let i = 0; i < 5; i++) {
-      g.beginPath()
-      g.fillStyle = i < caught ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
-      g.arc(banner.x + banner.w / 2 + (i - 2) * 18, banner.y + banner.h * 0.78, 5, 0, Math.PI * 2)
-      g.fill()
-    }
+    this.paintStars(g, banner.x + banner.w / 2, banner.y + banner.h * 0.78, caught)
     g.restore()
-    if (done) {
-      g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(h * 0.036)}px "Trebuchet MS", sans-serif`
-      g.textAlign = 'center'
-      g.fillText(doneText, w / 2, h * 0.62)
-    }
+    if (done) this.paintCelebration(g, w, h, doneText)
     const buttons = reelButtons(w, h)
     this.exitBox = buttons.exit
     this.hearBox = buttons.hear
@@ -3256,6 +3327,7 @@ export class Overworld {
     }
     for (let i = 0; i < 3; i++) {
       const x = slots.x + i * (slots.size + slots.gap)
+      const active = !game.done && i === game.step
       g.fillStyle = i < game.step ? '#ffe7a8' : '#fffaf0'
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 3
@@ -3263,6 +3335,14 @@ export class Overworld {
       g.roundRect(x, slots.y, slots.size, slots.size, 12)
       g.fill()
       g.stroke()
+      if (active) {
+        const pulse = this.reduced ? 4 : 4 + Math.sin(this.t * 5) * 2
+        g.strokeStyle = '#e0a020'
+        g.lineWidth = pulse
+        g.beginPath()
+        g.roundRect(x - 6, slots.y - 6, slots.size + 12, slots.size + 12, 16)
+        g.stroke()
+      }
       if (word && i < game.step) {
         g.fillStyle = '#4a2810'
         g.font = `700 ${Math.round(slots.size * 0.55)}px "Trebuchet MS", sans-serif`
@@ -3291,7 +3371,7 @@ export class Overworld {
       g.fillText(box.id, box.x + box.w / 2 + shake, box.y + box.h / 2 + 2)
     }
     const prompt = game.done ? 'The lighthouse is lit!' : 'Build the word'
-    this.paintSideButtons(prompt, game.done ? 5 : game.index, game.done, 'A star and a coin')
+    this.paintSideButtons(prompt, game.done ? 5 : game.index, game.done, 'Great job! +1 Star +1 Coin')
   }
 
   private paintLighthouseScene(g: CanvasRenderingContext2D, w: number, h: number, shoreY: number, glow: number): void {
@@ -3338,20 +3418,21 @@ export class Overworld {
     if (glow > 0.2) {
       g.save()
       g.globalAlpha = 0.18 + glow * 0.45
+      const sweep = this.reduced ? 0 : Math.sin(this.t * 1.4) * h * 0.06
       const beam = g.createLinearGradient(cx, beamY, w * 0.08, beamY - 30)
       beam.addColorStop(0, '#ffe7a0')
       beam.addColorStop(1, 'rgba(255, 220, 120, 0)')
       g.fillStyle = beam
       g.beginPath()
       g.moveTo(cx, beamY)
-      g.lineTo(w * 0.02, beamY - h * 0.08)
-      g.lineTo(w * 0.02, beamY + h * 0.05)
+      g.lineTo(w * 0.02, beamY - h * 0.08 + sweep)
+      g.lineTo(w * 0.02, beamY + h * 0.05 + sweep)
       g.closePath()
       g.fill()
       g.beginPath()
       g.moveTo(cx, beamY)
-      g.lineTo(w * 0.98, beamY - h * 0.06)
-      g.lineTo(w * 0.98, beamY + h * 0.07)
+      g.lineTo(w * 0.98, beamY - h * 0.06 - sweep)
+      g.lineTo(w * 0.98, beamY + h * 0.07 - sweep)
       g.closePath()
       g.fill()
       g.restore()
@@ -3503,19 +3584,24 @@ export class Overworld {
         const t = Math.min(1, game.shot.t / 0.38)
         const ax = w * 0.5 + (box.x - w * 0.5) * t
         const ay = h * 0.86 + (box.y - h * 0.86) * t
+        const ang = Math.atan2(box.y - h * 0.86, box.x - w * 0.5)
+        g.save()
+        g.translate(ax, ay)
+        g.rotate(ang)
         g.strokeStyle = '#6b3d22'
-        g.lineWidth = 4
+        g.lineWidth = 5
         g.beginPath()
-        g.moveTo(ax, ay + 18)
-        g.lineTo(ax, ay - 10)
+        g.moveTo(-22, 0)
+        g.lineTo(8, 0)
         g.stroke()
         g.fillStyle = '#d4543c'
         g.beginPath()
-        g.moveTo(ax, ay - 16)
-        g.lineTo(ax - 6, ay - 4)
-        g.lineTo(ax + 6, ay - 4)
+        g.moveTo(16, 0)
+        g.lineTo(4, -7)
+        g.lineTo(4, 7)
         g.closePath()
         g.fill()
+        g.restore()
       }
     }
     const prompt = game.done
@@ -3527,7 +3613,7 @@ export class Overworld {
         : game.mode === 'sound'
           ? 'Listen, then tap'
           : `Find ${game.target}`
-    this.paintSideButtons(prompt, game.caught, game.done, 'A star and a coin')
+    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
   }
 
   private paintTargetRange(g: CanvasRenderingContext2D, w: number, h: number): void {
@@ -3609,6 +3695,44 @@ export class Overworld {
     }
   }
 
+  private paintCottageDesk(g: CanvasRenderingContext2D, w: number, h: number): void {
+    g.fillStyle = 'rgba(255, 236, 190, 0.28)'
+    g.fillRect(w * 0.08, h * 0.12, w * 0.22, h * 0.2)
+    g.strokeStyle = '#8a5a32'
+    g.lineWidth = 6
+    g.strokeRect(w * 0.08, h * 0.12, w * 0.22, h * 0.2)
+    g.fillStyle = 'rgba(138, 90, 50, 0.35)'
+    g.fillRect(0, h * 0.78, w, h * 0.22)
+  }
+
+  private paintHayApples(g: CanvasRenderingContext2D, count: number, cx: number, cy: number): void {
+    for (let i = 0; i < count; i++) {
+      const x = cx + (i - (count - 1) / 2) * 22
+      g.fillStyle = '#e0b84a'
+      g.beginPath()
+      g.ellipse(x, cy + 6, 9, 5, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#d4543c'
+      g.beginPath()
+      g.arc(x, cy - 2, 7, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
+
+  private paintMuffins(g: CanvasRenderingContext2D, count: number, cx: number, cy: number): void {
+    for (let i = 0; i < count; i++) {
+      const x = cx + (i - (count - 1) / 2) * 16
+      g.fillStyle = '#c9843a'
+      g.beginPath()
+      g.arc(x, cy, 7, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#f0c15a'
+      g.beginPath()
+      g.arc(x, cy - 3, 5, Math.PI, 0)
+      g.fill()
+    }
+  }
+
   private paintCountGroup(g: CanvasRenderingContext2D, count: number, cx: number, cy: number, r: number): void {
     const cols = Math.min(5, Math.max(1, count))
     for (let i = 0; i < count; i++) {
@@ -3639,10 +3763,10 @@ export class Overworld {
     const w = this.devW
     const h = this.devH
     this.paintBarnInterior(g, w, h)
+    const cardY = h * 0.2
     if (round && !game.done) {
       const cardW = Math.min(240, w * 0.3)
       const cardH = game.mode === 'bond' ? 86 : 68
-      const cardY = h * 0.2
       g.fillStyle = '#8a5a32'
       g.beginPath()
       g.roundRect(w / 2 - cardW / 2 - 6, cardY - 6, cardW + 12, cardH + 12, 16)
@@ -3659,7 +3783,7 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText(game.mode === 'bond' ? `Make ${round.total}` : round.prompt, w / 2, cardY + (game.mode === 'bond' ? 28 : cardH / 2))
-      if (game.mode === 'bond') this.paintCountGroup(g, round.shown, w / 2, cardY + 60, 7)
+      if (game.mode === 'bond') this.paintHayApples(g, round.shown, w / 2, cardY + 60)
     }
     for (const box of barnBoxes(game, w, h)) {
       const shake = game.shake > 0 ? Math.sin(this.t * 36) * 5 : 0
@@ -3681,14 +3805,28 @@ export class Overworld {
         g.lineTo(box.x + shake + box.w - 8, box.y + (box.h * i) / 4)
         g.stroke()
       }
+      g.fillStyle = '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 2
+      g.beginPath()
+      g.roundRect(box.x + shake + box.w * 0.18, box.y - 16, box.w * 0.64, 28, 8)
+      g.fill()
+      g.stroke()
       g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(box.h * 0.28)}px "Trebuchet MS", sans-serif`
+      g.font = `700 ${Math.round(box.h * 0.22)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(box.label, box.x + box.w / 2 + shake, box.y + box.h / 2)
+      g.fillText(box.label, box.x + box.w / 2 + shake, box.y - 2)
+      if (game.message === 'yes' && box.label === round?.answer) {
+        const slide = Math.min(1, (0.7 - game.wait) / 0.45)
+        g.fillStyle = '#fff1c9'
+        g.beginPath()
+        g.roundRect(w / 2 - 36 + (box.x + box.w / 2 - w / 2) * slide, cardY + (box.y - cardY) * slide, 72, 36, 8)
+        g.fill()
+      }
     }
     const prompt = game.done ? 'The barn is sorted!' : game.mode === 'bond' ? 'Which crate finishes it?' : 'Which stall rhymes?'
-    this.paintSideButtons(prompt, game.caught, game.done, 'A star and a coin')
+    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
   }
 
   private drawBakery(): void {
@@ -3705,8 +3843,8 @@ export class Overworld {
     const h = this.devH
     this.paintBakeryInterior(g, w, h)
     if (round && !game.done) {
-      g.fillStyle = '#fff8ea'
-      g.strokeStyle = '#6b3d22'
+      g.fillStyle = '#f3e0b5'
+      g.strokeStyle = '#8a5a32'
       g.lineWidth = 3
       g.beginPath()
       g.roundRect(w * 0.42, h * 0.22, w * 0.42, h * 0.28, 8)
@@ -3716,10 +3854,22 @@ export class Overworld {
       g.font = '700 34px "Trebuchet MS", sans-serif'
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      if (game.mode === 'digraph') g.fillText(round.clue, w * 0.63, h * 0.34)
-      else {
+      if (game.mode === 'digraph') {
+        g.fillText(round.clue, w * 0.63, h * 0.34)
+        const clueW = g.measureText(round.clue).width
+        const blankW = g.measureText('__').width
+        const blankX = round.clue.startsWith('__') ? w * 0.63 - clueW / 2 : w * 0.63 + clueW / 2 - blankW
+        const pulse = this.reduced ? 3 : 3 + Math.sin(this.t * 5) * 1.5
+        g.strokeStyle = '#e0a020'
+        g.lineWidth = pulse
+        g.strokeRect(blankX - 4, h * 0.34 - 22, blankW + 8, 44)
+      } else {
         g.fillText(`${round.start} - ${round.take} = ?`, w * 0.63, h * 0.3)
-        this.paintCountGroup(g, round.start, w * 0.63, h * 0.42, 7)
+        g.fillStyle = '#c49258'
+        g.beginPath()
+        g.roundRect(w * 0.5, h * 0.38, w * 0.28, 36, 10)
+        g.fill()
+        this.paintMuffins(g, round.start, w * 0.63, h * 0.42)
       }
     }
     for (const box of bakeryBoxes(game, w, h)) {
@@ -3743,9 +3893,17 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText(box.label, cx, cy + 1)
+      if (game.wait > 0 && box.label === round?.answer) {
+        const pop = 1 + Math.sin(Math.min(1, game.wait) * Math.PI) * 0.12
+        g.strokeStyle = '#e0a020'
+        g.lineWidth = 4
+        g.beginPath()
+        g.arc(cx, cy - 8, r * pop, 0, Math.PI * 2)
+        g.stroke()
+      }
     }
     const prompt = game.done ? 'Order complete!' : game.mode === 'digraph' ? 'Which cookie fits?' : 'How many are left?'
-    this.paintSideButtons(prompt, game.caught, game.done, 'A star and a coin')
+    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
   }
 
   private drawRangeProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
@@ -3818,11 +3976,8 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    const room = visit.door.kind === 'treehouse' ? 'treehouse' : visit.door.kind === 'market' ? 'market' : 'hut'
-    if (!drawRoom(g, room, w, h)) {
-      g.fillStyle = '#e7c49a'
-      g.fillRect(0, 0, w, h)
-    }
+    if (visit.door.kind === 'market') this.paintMarketRoom(g, w, h)
+    else this.paintHutRoom(g, w, h)
     const round = currentRound(visit)
     document.body.dataset.need = round?.target ?? ''
     document.body.dataset.cards = round?.cards.join('') ?? ''
@@ -3846,47 +4001,45 @@ export class Overworld {
     g.font = `700 ${Math.round(bannerH * 0.38)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const prompt = visit.done ? 'A coin for you!' : visit.message === 'try' ? 'Try again' : `Find the letter ${round?.target ?? ''}`
+    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : `Find the letter ${round?.target ?? ''}`
     g.fillText(prompt, w / 2, bannerY + bannerH * 0.42)
-    const dots = 5
-    const doneCount = visit.done ? dots : visit.index
-    for (let i = 0; i < dots; i++) {
-      g.beginPath()
-      g.fillStyle = i < doneCount ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
-      g.arc(w / 2 + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
-      g.fill()
-    }
+    this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
     g.restore()
+    if (visit.message === 'yes') this.paintCheer(g, w * 0.5, bannerY + bannerH + 8)
     drawPaintedHero(g, this.hero, 'down', 0, w * 0.16, h * 0.78, Math.min(this.tilePx, 56))
-    const exitW = Math.max(120, w * 0.2)
-    const exitH = Math.max(64, h * 0.08)
-    const exit = { x: 18, y: h - exitH - 28, w: exitW, h: exitH }
-    this.exitBox = exit
-    g.save()
-    g.shadowColor = 'rgba(40, 20, 8, 0.3)'
-    g.shadowBlur = 8
-    g.shadowOffsetY = 3
-    g.fillStyle = '#8a5a32'
-    g.beginPath()
-    g.roundRect(exit.x, exit.y, exitW, exitH, 14)
-    g.fill()
-    g.shadowColor = 'transparent'
-    g.lineWidth = 3
-    g.strokeStyle = '#4a2810'
-    g.stroke()
-    g.fillStyle = '#fff6e0'
-    g.font = `700 ${Math.round(exitH * 0.38)}px "Trebuchet MS", sans-serif`
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    g.fillText('Exit', exit.x + exitW / 2, exit.y + exitH / 2)
-    g.restore()
+    const buttons = reelButtons(w, h)
+    this.exitBox = buttons.exit
+    this.hearBox = buttons.hear
+    const paintHutButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
+      g.save()
+      g.shadowColor = 'rgba(40, 20, 8, 0.3)'
+      g.shadowBlur = 8
+      g.shadowOffsetY = 3
+      g.fillStyle = '#8a5a32'
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 14)
+      g.fill()
+      g.shadowColor = 'transparent'
+      g.lineWidth = 3
+      g.strokeStyle = '#4a2810'
+      g.stroke()
+      g.fillStyle = '#fff6e0'
+      g.font = `700 ${Math.round(box.h * 0.34)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
+      g.restore()
+    }
+    paintHutButton(buttons.exit, 'Exit')
+    paintHutButton(buttons.hear, 'Hear again')
     if (visit.done || !round) {
       this.cardBoxes = []
+      if (visit.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
       return
     }
     const cssW = this.canvas.clientWidth || w
     const top = bannerY + bannerH + 18
-    const fit = gridCardSize(w, cssW, round.cards.length, top, exit.y)
+    const fit = gridCardSize(w, cssW, round.cards.length, top, buttons.exit.y)
     const { columns, gap } = fit
     const cardW = fit.w
     const cardH = fit.h
@@ -3900,30 +4053,111 @@ export class Overworld {
     }))
     round.cards.forEach((letter, index) => {
       const box = this.cardBoxes[index]
+      const pressed = index === visit.cursor && this.t - this.pressAt < 0.14
+      const wiggle = visit.message === 'try' && index === visit.cursor ? Math.sin(this.t * 28) * 5 : 0
+      const lift = pressed ? 4 : 0
       g.save()
       if (visit.faded === index) g.globalAlpha = 0.28
-      g.shadowColor = 'rgba(50, 28, 10, 0.35)'
-      g.shadowBlur = 14
-      g.shadowOffsetY = 6
+      g.shadowColor = 'rgba(50, 28, 10, 0.38)'
+      g.shadowBlur = pressed ? 6 : 16
+      g.shadowOffsetY = pressed ? 2 : 8
       g.fillStyle = '#a56b3c'
       g.beginPath()
-      g.roundRect(box.x, box.y, box.w, box.h, 16)
+      g.roundRect(box.x + wiggle, box.y + lift, box.w, box.h, 16)
       g.fill()
       g.shadowColor = 'transparent'
       g.fillStyle = index === visit.cursor ? '#fff1c9' : '#fffaf0'
       g.beginPath()
-      g.roundRect(box.x + 8, box.y + 8, box.w - 16, box.h - 16, 10)
+      g.roundRect(box.x + 8 + wiggle, box.y + 8 + lift, box.w - 16, box.h - 16, 10)
       g.fill()
       g.lineWidth = index === visit.cursor ? 6 : 3
       g.strokeStyle = index === visit.cursor ? '#e0a020' : '#6b3d22'
       g.stroke()
-      drawGlyph(g, letter, box.x + box.w / 2, box.y + box.h / 2, cardH * 0.55, {
+      drawGlyph(g, letter, box.x + box.w / 2 + wiggle, box.y + box.h / 2 + lift, cardH * 0.55, {
         fill: '#4a2810',
         stroke: '#fffaf0',
         strokeWidth: Math.max(3, cardH * 0.03),
       })
       g.restore()
     })
+  }
+
+  private paintHutRoom(g: CanvasRenderingContext2D, w: number, h: number): void {
+    g.fillStyle = '#c9a36a'
+    g.fillRect(0, 0, w, h)
+    g.strokeStyle = 'rgba(120, 78, 32, 0.35)'
+    g.lineWidth = 2
+    for (let y = 8; y < h; y += 16) {
+      g.beginPath()
+      g.moveTo(0, y)
+      for (let x = 0; x <= w; x += 18) g.lineTo(x, y + ((x / 18) % 2 === 0 ? 3 : -2))
+      g.stroke()
+    }
+    g.strokeStyle = 'rgba(90, 58, 24, 0.22)'
+    for (let x = 10; x < w; x += 28) {
+      g.beginPath()
+      g.moveTo(x, 0)
+      g.lineTo(x + 6, h)
+      g.stroke()
+    }
+    const glow = g.createRadialGradient(w * 0.5, h * 0.08, 8, w * 0.5, h * 0.22, Math.min(w, h) * 0.42)
+    glow.addColorStop(0, 'rgba(255, 214, 120, 0.55)')
+    glow.addColorStop(1, 'rgba(255, 214, 120, 0)')
+    g.fillStyle = glow
+    g.fillRect(0, 0, w, h * 0.55)
+    g.fillStyle = '#6b3d22'
+    g.fillRect(w * 0.86 - 3, 0, 6, h * 0.08)
+    g.fillStyle = '#f0c15a'
+    g.beginPath()
+    g.ellipse(w * 0.86, h * 0.12, 18, 22, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = 'rgba(255, 220, 120, 0.35)'
+    g.beginPath()
+    g.arc(w * 0.86, h * 0.16, 46, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#8a5a32'
+    g.fillRect(0, h * 0.86, w, h * 0.14)
+  }
+
+  private paintMarketRoom(g: CanvasRenderingContext2D, w: number, h: number): void {
+    g.fillStyle = '#f0d2a0'
+    g.fillRect(0, 0, w, h)
+    const stripe = Math.max(28, w * 0.06)
+    for (let x = 0; x < w; x += stripe) {
+      g.fillStyle = Math.floor(x / stripe) % 2 === 0 ? '#d4543c' : '#f6e2b4'
+      g.fillRect(x, 0, stripe, Math.max(36, h * 0.07))
+    }
+    g.fillStyle = '#e2b56a'
+    g.beginPath()
+    g.moveTo(0, h * 0.07)
+    g.lineTo(w, h * 0.07)
+    g.lineTo(w, h * 0.1)
+    g.quadraticCurveTo(w * 0.5, h * 0.13, 0, h * 0.1)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#d8b07a'
+    g.fillRect(0, h * 0.72, w, h * 0.28)
+    g.strokeStyle = 'rgba(120, 78, 32, 0.2)'
+    g.lineWidth = 2
+    for (let i = 0; i < 6; i++) {
+      g.beginPath()
+      g.moveTo(0, h * 0.76 + i * 18)
+      g.lineTo(w, h * 0.75 + i * 18)
+      g.stroke()
+    }
+  }
+
+  private paintCheer(g: CanvasRenderingContext2D, x: number, y: number): void {
+    g.save()
+    g.fillStyle = '#ffe08a'
+    for (let i = 0; i < 7; i++) {
+      const ang = this.t * 2 + (i / 7) * Math.PI * 2
+      g.globalAlpha = 0.45 + 0.4 * Math.sin(this.t * 6 + i)
+      g.beginPath()
+      g.arc(x + Math.cos(ang) * 28, y + Math.sin(ang) * 12, 4, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
   }
 
   private drawHintArrow(): void {
@@ -4558,6 +4792,7 @@ export class Overworld {
     if (!drawRoom(g, 'cottage', w, h)) {
       drawRoom(g, 'hut', w, h)
     }
+    this.paintCottageDesk(g, w, h)
     const round = currentTwins(visit)
     document.body.dataset.need = round?.target ?? ''
     document.body.dataset.cards = round?.cards.join('') ?? ''
@@ -4576,20 +4811,18 @@ export class Overworld {
     g.textBaseline = 'middle'
     if (visit.done) {
       g.font = `700 ${Math.round(bannerH * 0.28)}px "Trebuchet MS", sans-serif`
-      g.fillText('A coin for you!', w / 2, bannerY + bannerH * 0.38)
+      g.fillText('Great job!', w / 2, bannerY + bannerH * 0.38)
     } else {
       g.font = `800 ${Math.round(bannerH * 0.62)}px Palatino, "Times New Roman", serif`
       g.fillText(round?.target ?? '', w / 2, bannerY + bannerH * 0.42)
     }
-    for (let i = 0; i < 5; i++) {
-      g.beginPath()
-      g.fillStyle = i < (visit.done ? 5 : visit.index) ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
-      g.arc(w / 2 + (i - 2) * 18, bannerY + bannerH * 0.78, 5, 0, Math.PI * 2)
-      g.fill()
-    }
+    this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
+    if (visit.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
     const exitH = Math.max(64, h * 0.08)
     this.exitBox = { x: 18, y: h - exitH - 28, w: Math.max(120, w * 0.18), h: exitH }
     this.traceBox = { x: 18, y: h - exitH * 2 - 46, w: Math.max(140, w * 0.22), h: exitH }
+    const hear = { x: w - Math.max(148, w * 0.22) - 18, y: h - exitH - 28, w: Math.max(148, w * 0.22), h: exitH }
+    this.hearBox = hear
     const paintButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
       g.fillStyle = '#8a5a32'
       g.strokeStyle = '#4a2810'
@@ -4604,34 +4837,58 @@ export class Overworld {
     }
     paintButton(this.exitBox, 'Exit')
     paintButton(this.traceBox, 'Trace')
+    paintButton(hear, 'Hear again')
     if (!round || visit.done) {
       this.cardBoxes = []
       return
     }
     const columns = 2
-    const cardW = Math.min(w * 0.28, (w - 80) / 2)
-    const cardH = cardW
     const gap = 16
+    const top = bannerY + bannerH + 20
+    const bottom = this.exitBox.y - 16
+    const roomy = Math.min(w * 0.28, (w - 80 - gap) / 2, (bottom - top - gap) / 2)
+    const besideButtons = top + roomy * 2 + gap > this.traceBox.y
+    const side = besideButtons ? Math.max(this.traceBox.w, hear.w) + 36 : 40
+    const cardW = Math.max(72, Math.min(w * 0.28, (w - side * 2 - gap) / 2, (bottom - top - gap) / 2))
+    const cardH = cardW
     const left = (w - (cardW * 2 + gap)) / 2
-    const top = bannerY + bannerH + 28
     this.cardBoxes = round.cards.map((_, index) => ({
       x: left + (index % columns) * (cardW + gap),
       y: top + Math.floor(index / columns) * (cardH + gap),
       w: cardW,
       h: cardH,
     }))
+    g.save()
+    g.strokeStyle = 'rgba(224, 160, 32, 0.7)'
+    g.lineWidth = 4
+    g.setLineDash([8, 8])
+    for (const box of this.cardBoxes) {
+      g.beginPath()
+      g.moveTo(w / 2, bannerY + bannerH)
+      g.quadraticCurveTo((w / 2 + box.x + box.w / 2) / 2, (bannerY + bannerH + box.y) / 2, box.x + box.w / 2, box.y)
+      g.stroke()
+    }
+    g.restore()
     round.cards.forEach((letter, index) => {
       const box = this.cardBoxes[index]
+      const glow = true
       g.save()
       if (visit.faded === index) g.globalAlpha = 0.28
+      g.shadowColor = glow ? 'rgba(224, 160, 32, 0.7)' : 'rgba(50, 28, 10, 0.35)'
+      g.shadowBlur = glow ? 18 : 12
+      g.shadowOffsetY = 6
       g.fillStyle = '#a56b3c'
       g.beginPath()
       g.roundRect(box.x, box.y, box.w, box.h, 16)
       g.fill()
+      g.shadowColor = 'transparent'
       g.fillStyle = '#fffaf0'
       g.beginPath()
       g.roundRect(box.x + 8, box.y + 8, box.w - 16, box.h - 16, 10)
       g.fill()
+      g.lineWidth = glow ? 5 : 3
+      g.strokeStyle = glow ? '#e0a020' : '#6b3d22'
+      g.stroke()
       g.fillStyle = '#4a2810'
       g.font = `700 ${Math.round(cardH * 0.48)}px Palatino, "Times New Roman", serif`
       g.fillText(letter, box.x + box.w / 2, box.y + box.h / 2)
@@ -4645,6 +4902,11 @@ export class Overworld {
     const hit = (box: { x: number; y: number; w: number; h: number } | null) => !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
     if (hit(this.exitBox)) {
       this.leaveTwins(visit.done)
+      return
+    }
+    if (hit(this.hearBox)) {
+      const letter = currentTwins(visit)?.target
+      if (letter) this.onHut?.({ kind: 'ask', letter })
       return
     }
     if (hit(this.traceBox)) {
@@ -4679,6 +4941,7 @@ export class Overworld {
     this.trace = null
     this.cardBoxes = []
     this.exitBox = null
+    this.hearBox = null
     this.traceBox = null
     if (door) {
       const outY = door.y + 0.75
@@ -4691,6 +4954,7 @@ export class Overworld {
     delete document.body.dataset.hut
     if (reward) {
       this.stampBuilding('cottage')
+      this.progress.stars += 1
       this.purse += 1
       this.onPurse?.()
     }
@@ -4705,6 +4969,7 @@ export class Overworld {
     const w = this.devW
     const h = this.devH
     if (!drawRoom(g, 'cottage', w, h)) drawRoom(g, 'hut', w, h)
+    this.paintCottageDesk(g, w, h)
     const box = trace.box
     g.save()
     g.shadowColor = 'rgba(60, 30, 10, 0.28)'
@@ -4725,13 +4990,14 @@ export class Overworld {
     path.forEach((point, index) => {
       const x = box.x + point[0] * box.w
       const y = box.y + point[1] * box.h
+      const pulse = index === 0 && filled === 0 && !this.reduced ? 1 + 0.22 * Math.sin(this.t * 5) : 1
       g.beginPath()
-      g.fillStyle = index < filled ? '#e0a020' : index === 0 ? '#3e6b4f' : '#c4a574'
-      g.arc(x, y, index === 0 ? radius * 1.45 : radius, 0, Math.PI * 2)
+      g.fillStyle = index < filled ? '#e0a020' : index === 0 ? '#2f9a4a' : '#c4a574'
+      g.arc(x, y, (index === 0 ? radius * 1.7 : radius) * pulse, 0, Math.PI * 2)
       g.fill()
       if (index === 0) {
         g.lineWidth = 3
-        g.strokeStyle = '#24312b'
+        g.strokeStyle = '#1d5c30'
         g.stroke()
       }
     })
@@ -4743,7 +5009,7 @@ export class Overworld {
       g.save()
       g.translate(x + Math.cos(ang) * radius * 3.2, y + Math.sin(ang) * radius * 3.2)
       g.rotate(ang)
-      g.fillStyle = '#3e6b4f'
+      g.fillStyle = '#2f9a4a'
       g.beginPath()
       g.moveTo(16, 0)
       g.lineTo(-8, 10)
