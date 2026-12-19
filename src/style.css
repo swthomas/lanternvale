@@ -116,6 +116,39 @@ h1 {
   font-weight: 700;
 }
 
+#hud #say-it {
+  position: fixed;
+  left: 50%;
+  bottom: 52px;
+  transform: translateX(-50%);
+  z-index: 6;
+  min-height: 64px;
+  min-width: 140px;
+  border: 3px solid #2c4d38;
+  border-radius: 18px;
+  background: #3e6b4f;
+  color: #f7f1e6;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+#hud #say-it:active {
+  transform: translateX(-50%) translateY(2px);
+}
+
+.mic-note {
+  position: absolute;
+  left: 50%;
+  bottom: 124px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff6e0;
+  color: #4a2810;
+  font-weight: 700;
+}
+
 #here,
 .parent-actions button,
 .choices button {

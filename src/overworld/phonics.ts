@@ -1,6 +1,6 @@
 /** Systematic phonics. Levels 3 and 5 teach sounds. 4 and 6 blend words. 7 sorts pictures. 8 reviews misses. */
 
-export type GameLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
+export type GameLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
 
 export const PHONEME_ORDER = [
   'S', 'A', 'T', 'P', 'I', 'N', 'M', 'D',
@@ -87,6 +87,10 @@ export function levelOpen(
     level9?: boolean
     level10?: boolean
     level11?: boolean
+    level12?: boolean
+    level13?: boolean
+    level14?: boolean
+    level15?: boolean
   },
 ): boolean {
   if (level === 1) return true
@@ -101,6 +105,10 @@ export function levelOpen(
   if (level === 10) return done.level9 === true
   if (level === 11) return done.level10 === true
   if (level === 12) return done.level11 === true
+  if (level === 13) return done.level12 === true
+  if (level === 14) return done.level13 === true
+  if (level === 15) return done.level14 === true
+  if (level === 16) return done.level15 === true
   return false
 }
 

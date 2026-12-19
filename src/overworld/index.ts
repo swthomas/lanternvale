@@ -7,6 +7,7 @@ import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type 
 import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { ADD_ROUNDS, COUNT_ROUNDS, DIGRAPH_ROUNDS, TAKE_ROUNDS, digraphAnswer, mathAnswer, mathRoundCount } from './mathLevels'
+import { L13_SOUNDS, L13_WORDS, L14_BLENDS, L14_WORDS, L15_ROUNDS, L16_ROUNDS, l13Sound, l13Word, l14Round, l15Round, l16Round } from './laterLevels'
 import { barnBoxes, currentBarn, hitBarn, startBarn, tapBarn, tickBarn, type BarnGame } from './barnGame'
 import { bakeryBoxes, currentBakery, hitBakery, startBakery, tapBakery, tickBakery, type BakeryGame } from './bakeryGame'
 import { builderSlotLayout, builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
@@ -176,6 +177,10 @@ export class Overworld {
   level9Done = false
   level10Done = false
   level11Done = false
+  level12Done = false
+  level13Done = false
+  level14Done = false
+  level15Done = false
   mathIndex = 0
   buildingStamps: string[] = []
   passportOpen = false
@@ -183,6 +188,7 @@ export class Overworld {
   passportClose: { x: number; y: number; w: number; h: number } | null = null
   digraphSpots: { n: string; x: number; y: number }[] = []
   mathSpots: { n: string; x: number; y: number }[] = []
+  laterSpots: { n: string; x: number; y: number }[] = []
   soundIndex = 0
   wordIndex = 0
   wordStep = 0
@@ -350,6 +356,24 @@ export class Overworld {
         return { n: glyph, x: cell?.x ?? 40, y: cell?.y ?? 32 }
       })
     }
+    if (level === 13) {
+      if (fresh) {
+        this.soundIndex = 0
+        this.wordIndex = 0
+        this.wordStep = 0
+      }
+      this.placeLevel13Spot()
+    }
+    if (level === 14 || level === 15 || level === 16) {
+      if (fresh) this.mathIndex = 0
+      const meadow = this.map.letters.filter((cell) => cell.area === 'meadow')
+      const labels =
+        level === 14 ? [...L14_BLENDS, 'dr', 'cr'] : level === 15 ? L15_ROUNDS.map((round) => String(round.answer)) : [...new Set(L16_ROUNDS.map((round) => round.target))]
+      this.laterSpots = labels.map((glyph, index) => {
+        const cell = meadow[index] ?? meadow[0]
+        return { n: glyph, x: cell?.x ?? 40, y: cell?.y ?? 32 }
+      })
+    }
     if (level === 5) this.standNear('G')
     if (level === 6) this.standNear('P')
     if (level === 8) {
@@ -387,6 +411,7 @@ export class Overworld {
   }
 
   private soundList(): string[] {
+    if (this.level === 13) return [...L13_SOUNDS]
     return this.level === 5 ? ['G', 'O', 'C', 'K', 'E', 'U', 'R', 'H', 'B', 'F', 'L'] : soundRound()
   }
 
@@ -401,11 +426,13 @@ export class Overworld {
   }
 
   currentSound(): string | null {
+    if (this.level === 13) return this.soundIndex < L13_SOUNDS.length ? (l13Sound(this.soundIndex) ?? null) : null
     if (this.level !== 3 && this.level !== 5) return null
     return this.soundList()[this.soundIndex] ?? null
   }
 
-  private wordList(): { word: string; letters: [string, string, string] }[] {
+  private wordList(): { word: string; letters: string[] }[] {
+    if (this.level === 13) return L13_WORDS
     return this.level === 6 ? L6_WORDS : CVC_WORDS
   }
 
@@ -415,6 +442,10 @@ export class Overworld {
       if (!item || item.kind !== 'word') return null
       return item.letters[this.wordStep] ?? null
     }
+    if (this.level === 13) {
+      if (this.soundIndex < L13_SOUNDS.length) return null
+      return l13Word(this.wordIndex)?.letters[this.wordStep] ?? null
+    }
     if (this.level !== 4 && this.level !== 6) return null
     const word = this.wordList()[this.wordIndex]
     return word?.letters[this.wordStep] ?? null
@@ -422,8 +453,8 @@ export class Overworld {
 
   private shownLetter(): string | null {
     if (this.level === 2) return listenTarget(this.listen)
-    if (this.level === 3 || this.level === 5) return this.currentSound()
-    if (this.level === 4 || this.level === 6) return this.currentWordLetter()
+    if (this.level === 3 || this.level === 5 || (this.level === 13 && this.soundIndex < L13_SOUNDS.length)) return this.currentSound()
+    if (this.level === 4 || this.level === 6 || this.level === 13) return this.currentWordLetter()
     if (this.level === 7) return null
     if (this.level === 8) {
       const item = this.review[this.reviewIndex]
@@ -431,7 +462,7 @@ export class Overworld {
       if (item.kind === 'sound') return item.letter
       return item.letters[this.wordStep] ?? null
     }
-    if (this.level === 9 || this.level === 10 || this.level === 11 || this.level === 12) return null
+    if (this.level >= 9) return null
     return letterOf(this.alpha.found)
   }
 
@@ -1140,10 +1171,12 @@ export class Overworld {
       if (this.level === 2) this.stepListen(dt)
       else if (this.level === 3 || this.level === 5) this.stepSound(dt)
       else if (this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')) this.stepWords(dt)
+      else if (this.level === 13) this.stepLevel13()
       else if (this.level === 7) this.stepPictures(dt)
       else if (this.level === 8) this.stepReview(dt)
       else if (this.level === 9 || this.level === 10 || this.level === 12) this.stepMath()
       else if (this.level === 11) this.stepDigraph()
+      else if (this.level === 14 || this.level === 15 || this.level === 16) this.stepLater()
       else {
         this.stepAlphabet(dt)
         this.stepGuide(dt)
@@ -1268,7 +1301,7 @@ export class Overworld {
   private letterArea(): 'desert' | 'forest' | 'meadow' | null {
     if (this.level === 3) return 'desert'
     if (this.level === 4) return 'forest'
-    if (this.level === 5 || this.level === 6 || this.level === 8) return 'meadow'
+    if (this.level === 5 || this.level === 6 || this.level === 8 || this.level === 13) return 'meadow'
     return null
   }
 
@@ -1284,6 +1317,12 @@ export class Overworld {
     this.levelCoins += 1
     this.sfx.chime()
     const finished = this.soundIndex >= this.soundList().length
+    if (this.level === 13 && finished) {
+      this.wordIndex = 0
+      this.wordStep = 0
+      this.onAlphabet?.({ kind: 'correct', letter: target, need: this.currentWordLetter() ?? target, found: this.soundIndex, finished: false, reward: false })
+      return
+    }
     if (finished) {
       if (this.level === 5) this.level5Done = true
       else this.level3Done = true
@@ -1300,11 +1339,16 @@ export class Overworld {
     if (finished) this.onLevelComplete?.(this.level)
   }
 
-  private activeWord(): { word: string; letters: [string, string, string] } | null {
+  private activeWord(): { word: string; letters: string[] } | null {
     if (this.level === 8) {
       const item = this.review[this.reviewIndex]
       if (!item || item.kind !== 'word') return null
       return { word: item.word, letters: item.letters }
+    }
+    if (this.level === 13) {
+      if (this.soundIndex < L13_SOUNDS.length) return null
+      const word = l13Word(this.wordIndex)
+      return word ? { word: word.word, letters: word.letters } : null
     }
     if (this.level !== 4 && this.level !== 6) return null
     return this.wordList()[this.wordIndex] ?? null
@@ -1322,7 +1366,7 @@ export class Overworld {
     this.letterPop[target] = 0.45
     this.sfx.chime()
     this.wordStep += 1
-    if (this.wordStep < 3) {
+    if (this.wordStep < word.letters.length) {
       this.onAlphabet?.({
         kind: 'correct',
         letter: target,
@@ -1348,6 +1392,7 @@ export class Overworld {
     this.wordIndex += 1
     const finished = this.wordIndex >= this.wordList().length
     if (finished && this.level === 6) this.level6Done = true
+    if (finished && this.level === 13) this.level13Done = true
     this.onAlphabet?.({
       kind: finished ? 'done' : 'correct',
       letter: word.word,
@@ -1419,11 +1464,148 @@ export class Overworld {
     const finished = this.mathIndex >= mathRoundCount(this.level)
     if (finished && this.level === 9) this.level9Done = true
     if (finished && this.level === 10) this.level10Done = true
+    if (finished && this.level === 12) this.level12Done = true
     this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: need, need: mathAnswer(this.level, this.mathIndex) ?? need, found: this.mathIndex, finished, reward: false })
     if (finished) this.onLevelComplete?.(this.level)
   }
 
-  mathPrompt(): { level: 9 | 10 | 12; answer: string; count: number; a: number; b: number; kind: string } | null {
+  private placeLevel13Spot(): void {
+    const meadow = this.map.letters.filter((cell) => cell.area === 'meadow')
+    const cell = meadow[0]
+    const sound = this.soundIndex < L13_SOUNDS.length ? l13Sound(this.soundIndex) : null
+    const word = sound ? null : l13Word(this.wordIndex)
+    const label = sound === 'Q' ? 'Qu' : sound ?? word?.word ?? ''
+    this.laterSpots = label && cell ? [{ n: label, x: cell.x, y: cell.y }] : []
+  }
+
+  private stepLevel13(): void {
+    const spot = this.laterSpots[0]
+    if (!spot || Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) > 0.72) return
+    this.hop = 0.55
+    this.levelCoins += 1
+    this.sfx.chime()
+    if (this.soundIndex < L13_SOUNDS.length) this.soundIndex += 1
+    else this.wordIndex += 1
+    const finished = this.soundIndex >= L13_SOUNDS.length && this.wordIndex >= L13_WORDS.length
+    if (finished) this.level13Done = true
+    this.placeLevel13Spot()
+    this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: spot.n, need: this.laterNeed() ?? spot.n, found: this.soundIndex + this.wordIndex, finished, reward: false })
+    if (finished) this.onLevelComplete?.(13)
+  }
+
+  laterNeed(): string | null {
+    if (this.level === 13) {
+      if (this.soundIndex < L13_SOUNDS.length) {
+        const sound = l13Sound(this.soundIndex)
+        return sound === 'Q' ? 'Qu' : sound
+      }
+      return l13Word(this.wordIndex)?.word ?? null
+    }
+    if (this.level === 14) return l14Round(this.mathIndex)?.blend ?? null
+    if (this.level === 15) {
+      const round = l15Round(this.mathIndex)
+      return round ? String(round.answer) : null
+    }
+    if (this.level === 16) return l16Round(this.mathIndex)?.target ?? null
+    return null
+  }
+
+  laterPrompt(): { level: 14 | 15 | 16; text: string; answer: string; ones: number } | null {
+    if (this.level === 14) {
+      const round = l14Round(this.mathIndex)
+      return round ? { level: 14, text: round.word, answer: round.blend, ones: 0 } : null
+    }
+    if (this.level === 15) {
+      const round = l15Round(this.mathIndex)
+      return round ? { level: 15, text: `10 + ${round.ones} = ${round.answer}`, answer: String(round.answer), ones: round.ones } : null
+    }
+    if (this.level === 16) {
+      const round = l16Round(this.mathIndex)
+      return round ? { level: 16, text: round.sentence, answer: round.target, ones: 0 } : null
+    }
+    return null
+  }
+
+  readingTarget(): string | null {
+    if (this.builder && !this.builder.done) return currentBuilder(this.builder)?.word ?? null
+    if (this.level === 6) return this.wordList()[this.wordIndex]?.word ?? null
+    if (this.level === 13 && this.soundIndex >= L13_SOUNDS.length) return l13Word(this.wordIndex)?.word ?? null
+    if (this.level === 14) return l14Round(this.mathIndex)?.word ?? null
+    if (this.level === 16) return l16Round(this.mathIndex)?.sentence ?? null
+    if (this.level === 11) return digraphAnswer(this.mathIndex)
+    return null
+  }
+
+  /** A correct spoken reading counts the same as the tap or walk the child could already do. */
+  acceptReading(): boolean {
+    if (this.builder && !this.builder.done) {
+      const word = currentBuilder(this.builder)
+      if (!word) return false
+      while (this.builder && !this.builder.done && this.builder.step < word.letters.length) {
+        const letter: string | undefined = word.letters[this.builder.step]
+        if (!letter) break
+        this.builder = tapBuilder(this.builder, letter).game
+      }
+      return true
+    }
+    if (this.level === 6) {
+      const word = this.activeWord()
+      if (!word) return false
+      this.wordStep = Math.max(0, word.letters.length - 1)
+      const letter = word.letters[this.wordStep]
+      const cell = this.map.letters.find((item) => item.area === 'meadow' && item.letter === letter)
+      if (!cell) return false
+      this.body.x = cell.x + 0.5
+      this.body.y = cell.y + 0.5
+      this.stepWords(0)
+      return true
+    }
+    if (this.level === 13 && this.soundIndex >= L13_SOUNDS.length) {
+      const spot = this.laterSpots[0]
+      if (!spot) return false
+      this.body.x = spot.x + 0.5
+      this.body.y = spot.y + 0.5
+      this.stepLevel13()
+      return true
+    }
+    if (this.level === 14 || this.level === 16) {
+      const need = this.laterNeed()
+      const spot = this.laterSpots.find((item) => item.n === need)
+      if (!spot) return false
+      this.body.x = spot.x + 0.5
+      this.body.y = spot.y + 0.5
+      this.stepLater()
+      return true
+    }
+    if (this.level === 11) {
+      const need = digraphAnswer(this.mathIndex)
+      const spot = this.digraphSpots.find((item) => item.n === need)
+      if (!spot) return false
+      this.body.x = spot.x + 0.5
+      this.body.y = spot.y + 0.5
+      this.stepDigraph()
+      return true
+    }
+    return false
+  }
+
+  private stepLater(): void {
+    const need = this.laterNeed()
+    const spot = this.laterSpots.find((item) => item.n === need)
+    if (!need || !spot || Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) > 0.72) return
+    this.mathIndex += 1
+    this.hop = 0.55
+    this.levelCoins += 1
+    this.sfx.chime()
+    const total = this.level === 14 ? L14_WORDS.length : this.level === 15 ? L15_ROUNDS.length : L16_ROUNDS.length
+    const finished = this.mathIndex >= total
+    if (finished && this.level === 14) this.level14Done = true
+    if (finished && this.level === 15) this.level15Done = true
+    this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: need, need: this.laterNeed() ?? need, found: this.mathIndex, finished, reward: false })
+    if (finished) this.onLevelComplete?.(this.level)
+  }
+
+  mathPrompt(): { level: 9 | 10 | 12 | 15; answer: string; count: number; a: number; b: number; kind: string } | null {
     if (this.level === 9) {
       const round = COUNT_ROUNDS[this.mathIndex]
       if (!round) return null
@@ -1438,6 +1620,11 @@ export class Overworld {
       const round = TAKE_ROUNDS[this.mathIndex]
       if (!round) return null
       return { level: 12, answer: String(round.a - round.b), count: round.a, a: round.a, b: round.b, kind: round.kind }
+    }
+    if (this.level === 15) {
+      const round = l15Round(this.mathIndex)
+      if (!round) return null
+      return { level: 15, answer: String(round.answer), count: round.answer, a: 10, b: round.ones, kind: 'star' }
     }
     return null
   }
@@ -1736,6 +1923,13 @@ export class Overworld {
     if (this.level === 4 || this.level === 6) {
       const pool = this.wordList().flatMap((word) => word.letters)
       return { level: this.level, focus: this.currentWordLetter(), pool, missed }
+    }
+    if (this.level === 13) {
+      return { level: 13, focus: this.laterNeed(), pool: this.laterSpots.map((spot) => spot.n), missed }
+    }
+    if (this.level === 14 || this.level === 15 || this.level === 16) {
+      const need = this.laterNeed()
+      return { level: this.level, focus: need, pool: this.laterSpots.map((spot) => spot.n), missed }
     }
     if (this.level === 7) {
       return { level: 7, focus: this.currentPictureSound(), pool: L7_ROUNDS.map((round) => round.sound), missed }
@@ -2592,8 +2786,8 @@ export class Overworld {
         draw: () => this.drawLetter(cell.letter, cell.x, cell.y, false, tp, cell.theme),
       })
     }
-    const mathNeed = this.level === 9 || this.level === 10 || this.level === 12 ? mathAnswer(this.level, this.mathIndex) : this.level === 11 ? digraphAnswer(this.mathIndex) : null
-    const mathSpot = mathNeed ? (this.level === 11 ? this.digraphSpots : this.mathSpots).find((item) => item.n === mathNeed) : null
+    const mathNeed = this.level === 9 || this.level === 10 || this.level === 12 ? mathAnswer(this.level, this.mathIndex) : this.level === 11 ? digraphAnswer(this.mathIndex) : this.level >= 13 ? this.laterNeed() : null
+    const mathSpot = mathNeed ? (this.level === 11 ? this.digraphSpots : this.level >= 13 ? this.laterSpots : this.mathSpots).find((item) => item.n === mathNeed) : null
     if (mathSpot && inView(mathSpot.x, mathSpot.y, 3)) {
       items.push({
         y: mathSpot.y + 0.6,
@@ -2872,7 +3066,7 @@ export class Overworld {
         g.arc(cx, ly, tp * 0.5, 0, Math.PI * 2)
         g.fill()
       }
-      drawGlyph(g, letter, cx + shake, ly, tp * theme.letter, {
+      drawGlyph(g, letter, cx + shake, ly, tp * theme.letter * (letter.length > 2 ? 0.55 : letter.length > 1 ? 0.78 : 1), {
         fill: theme.ink,
         stroke: theme.stroke,
         strokeWidth: Math.max(2, tp * 0.032),
@@ -3519,14 +3713,24 @@ export class Overworld {
     if (game.mode === 'math') {
       const groupY = h * 0.22
       const dot = Math.min(w, h) * 0.028
-      this.paintCountGroup(g, game.countA, w * 0.38, groupY, dot)
+      const span = (count: number) => {
+        const cols = Math.min(5, Math.max(1, count))
+        return (cols - 1) * dot * 2.3 + dot * 2
+      }
       if (game.countB > 0) {
+        const gap = Math.max(28, dot * 2.4)
+        const sign = 22
+        const total = span(game.countA) + gap + sign + gap + span(game.countB)
+        const left = w * 0.5 - total / 2
+        this.paintCountGroup(g, game.countA, left + span(game.countA) / 2, groupY, dot)
         g.fillStyle = '#4a2810'
         g.font = `700 ${Math.round(h * 0.04)}px "Trebuchet MS", sans-serif`
         g.textAlign = 'center'
         g.textBaseline = 'middle'
-        g.fillText(game.prompt.includes('-') ? '−' : '+', w * 0.5, groupY)
-        this.paintCountGroup(g, game.countB, w * 0.62, groupY, dot)
+        g.fillText(game.prompt.includes('-') ? '−' : '+', left + span(game.countA) + gap + sign / 2, groupY)
+        this.paintCountGroup(g, game.countB, left + span(game.countA) + gap + sign + gap + span(game.countB) / 2, groupY, dot)
+      } else {
+        this.paintCountGroup(g, game.countA, w * 0.5, groupY, dot)
       }
     }
     const boxes = targetBoxes(game, w, h, this.reduced ? 0 : this.t)
@@ -3696,12 +3900,7 @@ export class Overworld {
   }
 
   private paintCottageDesk(g: CanvasRenderingContext2D, w: number, h: number): void {
-    g.fillStyle = 'rgba(255, 236, 190, 0.28)'
-    g.fillRect(w * 0.08, h * 0.12, w * 0.22, h * 0.2)
-    g.strokeStyle = '#8a5a32'
-    g.lineWidth = 6
-    g.strokeRect(w * 0.08, h * 0.12, w * 0.22, h * 0.2)
-    g.fillStyle = 'rgba(138, 90, 50, 0.35)'
+    g.fillStyle = 'rgba(138, 90, 50, 0.28)'
     g.fillRect(0, h * 0.78, w, h * 0.22)
   }
 
@@ -3809,14 +4008,14 @@ export class Overworld {
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 2
       g.beginPath()
-      g.roundRect(box.x + shake + box.w * 0.18, box.y - 16, box.w * 0.64, 28, 8)
+      g.roundRect(box.x + shake + box.w * 0.16, box.y - 24, box.w * 0.68, 40, 8)
       g.fill()
       g.stroke()
       g.fillStyle = '#4a2810'
       g.font = `700 ${Math.round(box.h * 0.22)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(box.label, box.x + box.w / 2 + shake, box.y - 2)
+      g.fillText(box.label, box.x + box.w / 2 + shake, box.y - 4)
       if (game.message === 'yes' && box.label === round?.answer) {
         const slide = Math.min(1, (0.7 - game.wait) / 0.45)
         g.fillStyle = '#fff1c9'
@@ -3855,14 +4054,25 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       if (game.mode === 'digraph') {
-        g.fillText(round.clue, w * 0.63, h * 0.34)
-        const clueW = g.measureText(round.clue).width
-        const blankW = g.measureText('__').width
-        const blankX = round.clue.startsWith('__') ? w * 0.63 - clueW / 2 : w * 0.63 + clueW / 2 - blankW
+        const [before, after] = round.clue.split('__')
+        const gap = 10
+        const blankW = 44
+        const beforeW = g.measureText(before ?? '').width
+        const afterW = g.measureText(after ?? '').width
+        const total = beforeW + (before ? gap : 0) + blankW + (after ? gap : 0) + afterW
+        let cursor = w * 0.63 - total / 2
+        g.textAlign = 'left'
+        if (before) {
+          g.fillText(before, cursor, h * 0.34)
+          cursor += beforeW + gap
+        }
         const pulse = this.reduced ? 3 : 3 + Math.sin(this.t * 5) * 1.5
         g.strokeStyle = '#e0a020'
         g.lineWidth = pulse
-        g.strokeRect(blankX - 4, h * 0.34 - 22, blankW + 8, 44)
+        g.strokeRect(cursor, h * 0.34 - 22, blankW, 44)
+        cursor += blankW + (after ? gap : 0)
+        if (after) g.fillText(after, cursor, h * 0.34)
+        g.textAlign = 'center'
       } else {
         g.fillText(`${round.start} - ${round.take} = ?`, w * 0.63, h * 0.3)
         g.fillStyle = '#c49258'
@@ -4006,7 +4216,6 @@ export class Overworld {
     this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
     g.restore()
     if (visit.message === 'yes') this.paintCheer(g, w * 0.5, bannerY + bannerH + 8)
-    drawPaintedHero(g, this.hero, 'down', 0, w * 0.16, h * 0.78, Math.min(this.tilePx, 56))
     const buttons = reelButtons(w, h)
     this.exitBox = buttons.exit
     this.hearBox = buttons.hear
@@ -4221,16 +4430,16 @@ export class Overworld {
     const grown = { x: 16 * sx, y: 6 * sy, w: 196 * sx, h: 74 * sy }
     const purse = { x: this.devW - tp * 3.35, y: tp * 0.25, w: tp * 3.1, h: tp * 0.8 }
     const rows = prompt.level === 9 && prompt.count > 5 ? 2 : 1
-    const w = Math.min(this.devW * 0.4, Math.max(200, tp * (prompt.level === 9 ? 4.2 : 4.8)))
-    const tall = (prompt.level === 10 && (prompt.a > 5 || prompt.b > 5)) || (prompt.level === 12 && prompt.a > 5)
+    const w = Math.min(this.devW * 0.52, Math.max(200, tp * (prompt.level === 15 ? 6.4 : prompt.level === 9 ? 4.2 : 4.8)))
+    const tall = (prompt.level === 10 && (prompt.a > 5 || prompt.b > 5)) || (prompt.level === 12 && prompt.a > 5) || prompt.level === 15
     const h = (prompt.level === 9 ? (rows === 2 ? 92 : 74) : tall ? 108 : 84) * Math.min(1.15, sy)
     let x = this.devW / 2 - w / 2
     let y = Math.max(10 * sy, 8)
     const hits = (box: { x: number; y: number; w: number; h: number }) =>
       !(x + w + 10 <= box.x || box.x + box.w + 10 <= x || y + h + 8 <= box.y || box.y + box.h + 8 <= y)
-    if (hits(grown) || hits(purse)) y = Math.max(grown.y + grown.h, purse.y + purse.h) + 10
+    if (hits(grown) || hits(purse) || prompt.level === 15) y = Math.max(y, grown.y + grown.h, purse.y + purse.h, tp * 1.7) + 10
     if (x < grown.x + grown.w + 10) x = grown.x + grown.w + 10
-    if (x + w > purse.x - 10) x = purse.x - 10 - w
+    if (x + w > this.devW - tp * 3.6) x = Math.max(grown.x + grown.w + 10, this.devW - tp * 3.6 - w)
     g.fillStyle = '#fff6e0'
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 3
@@ -4239,7 +4448,14 @@ export class Overworld {
     g.fill()
     g.stroke()
     const mid = x + w / 2
-    if (prompt.level === 9) {
+    if (prompt.level === 15) {
+      this.paintTenFrame(g, prompt.b, x + 16, y + 14, w - 32, h - 42)
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(h * 0.22)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(`10 + ${prompt.b} = ${prompt.answer}`, mid, y + h - 16)
+    } else if (prompt.level === 9) {
       this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), Math.max(8, Math.min(12, h * 0.16)))
     } else if (prompt.level === 12) {
       const r = Math.max(6, Math.min(10, h * 0.12))
@@ -4273,6 +4489,62 @@ export class Overworld {
       this.paintCountGroup(g, prompt.b, mid + w * 0.28, y + h * 0.38, r)
       g.fillStyle = '#4a2810'
       g.fillText(`${prompt.a} + ${prompt.b}`, mid, y + h * 0.74)
+    }
+  }
+
+  private paintTenFrame(g: CanvasRenderingContext2D, ones: number, x: number, y: number, w: number, h: number): void {
+    const cell = Math.min(h / 2 - 2, w / 12)
+    const frameW = cell * 5
+    const frameH = cell * 2
+    const left = x
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 2
+    for (let i = 0; i < 10; i++) {
+      const cx = left + (i % 5) * cell
+      const cy = y + Math.floor(i / 5) * cell
+      g.strokeRect(cx, cy, cell, cell)
+      g.fillStyle = '#e0a020'
+      g.beginPath()
+      g.arc(cx + cell / 2, cy + cell / 2, cell * 0.28, 0, Math.PI * 2)
+      g.fill()
+    }
+    const extraX = left + frameW + cell * 0.7
+    for (let i = 0; i < ones; i++) {
+      const cx = extraX + (i % 5) * cell
+      const cy = y + Math.floor(i / 5) * cell
+      g.strokeStyle = '#6b3d22'
+      g.strokeRect(cx, cy, cell, cell)
+      g.fillStyle = '#d4543c'
+      g.beginPath()
+      g.arc(cx + cell / 2, cy + cell / 2, cell * 0.28, 0, Math.PI * 2)
+      g.fill()
+    }
+    void frameH
+  }
+
+  private drawLaterTray(): void {
+    const prompt = this.laterPrompt()
+    if (!prompt) return
+    const g = this.g
+    const w = Math.min(this.devW * 0.62, prompt.level === 16 ? 460 : 220)
+    const h = prompt.level === 16 ? 78 : 64
+    const x = this.devW / 2 - w / 2
+    const y = 12
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 3
+    g.beginPath()
+    g.roundRect(x, y, w, h, 14)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${prompt.level === 16 ? 22 : 32}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(prompt.text, this.devW / 2, y + h * (prompt.level === 16 ? 0.38 : 0.5))
+    if (prompt.level === 16) {
+      g.font = '700 16px "Trebuchet MS", sans-serif'
+      g.fillText(`Find ${prompt.answer}`, this.devW / 2, y + h * 0.72)
     }
   }
 
@@ -4704,7 +4976,7 @@ export class Overworld {
   private drawPhonicsTray(): void {
     const g = this.g
     const tp = this.tilePx
-    const wordLevel = this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')
+    const wordLevel = this.level === 4 || this.level === 6 || (this.level === 13 && this.soundIndex >= L13_SOUNDS.length) || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')
     if (!wordLevel) {
       const label = 'Listen'
       g.font = `700 ${Math.round(tp * 0.46)}px "Trebuchet MS", sans-serif`
@@ -4723,7 +4995,7 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText(label, this.devW / 2, ty + th / 2 + 1)
-      if (this.level === 3 || this.level === 5) {
+      if (this.level === 3 || this.level === 5 || this.level === 13) {
         const count = this.soundList().length
         const alpha = mnemonicAlpha(this.soundIndex, count)
         const letter = this.currentSound()
@@ -5115,8 +5387,9 @@ export class Overworld {
     g.fillStyle = '#24312b'
     g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
     this.drawStampPill()
-    if (this.level === 9 || this.level === 10 || this.level === 12) this.drawMathTray()
+    if (this.level === 9 || this.level === 10 || this.level === 12 || this.level === 15) this.drawMathTray()
     else if (this.level === 11) this.drawDigraphTray()
+    else if (this.level === 14 || this.level === 16) this.drawLaterTray()
     else if (this.level >= 3) this.drawPhonicsTray()
     if (this.passportOpen) this.drawPassport()
     document.body.dataset.level = String(this.level)

@@ -91,6 +91,8 @@
       <button id="stop-walk" type="button">Stop</button>
       <button id="back-to-walk" type="button" hidden>Walk</button>
       <button id="replay" type="button">Hear again</button>
+      <button id="say-it" type="button" hidden>Say it!</button>
+      <p id="mic-note" class="mic-note" hidden>Mic off — tap to play!</p>
     </div>
 
     <section id="parent" class="screen" hidden>
@@ -112,7 +114,13 @@
           <button id="level-10" type="button">Level 10</button>
           <button id="level-11" type="button">Level 11</button>
           <button id="level-12" type="button">Level 12</button>
+          <button id="level-13" type="button">Level 13</button>
+          <button id="level-14" type="button">Level 14</button>
+          <button id="level-15" type="button">Level 15</button>
+          <button id="level-16" type="button">Level 16</button>
         </div>
+        <label class="fine"><input id="mic-toggle" type="checkbox" /> Microphone read-aloud</label>
+        <p class="fine">Uses browser speech recognition on-device; audio is not saved.</p>
         <div class="choices" id="minutes">
           <button type="button" data-minutes="5">5 minutes</button>
           <button type="button" data-minutes="10">10 minutes</button>

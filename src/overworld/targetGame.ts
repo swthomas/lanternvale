@@ -57,6 +57,10 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
 }
 
 export function mathRound(level: number, round: number): { target: string; prompt: string; countA: number; countB: number } {
+  if (level === 15) {
+    const ones = (round % 10) + 1
+    return { target: String(10 + ones), prompt: `10 + ${ones}`, countA: 10, countB: ones }
+  }
   if (level === 12) {
     const takes = [
       [6, 2],
@@ -113,9 +117,9 @@ function marksFor(target: string, pool: string[], rng: () => number): TargetMark
 }
 
 function deal(game: TargetGame, rng: () => number): TargetGame {
-  if (game.lesson.level === 9 || game.lesson.level === 10 || game.lesson.level === 12) {
+  if (game.lesson.level === 9 || game.lesson.level === 10 || game.lesson.level === 12 || game.lesson.level === 15) {
     const round = mathRound(game.lesson.level, game.round)
-    const pool = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+    const pool = game.lesson.level === 15 ? ['11', '12', '13', '14', '15', '16', '17', '18', '19', '20'] : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
     return {
       ...game,
       mode: 'math',

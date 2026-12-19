@@ -30,8 +30,8 @@ export type WorldSave = {
   shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
-  /** 1 alphabet through 12 subtraction. */
-  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
+  /** 1 alphabet through 16 first sentences. */
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
   level1Done: boolean
   level2Done: boolean
   level3Done: boolean
@@ -43,6 +43,12 @@ export type WorldSave = {
   level9Done: boolean
   level10Done: boolean
   level11Done: boolean
+  level12Done: boolean
+  level13Done: boolean
+  level14Done: boolean
+  level15Done: boolean
+  /** Parent switch. Off until a grown-up turns microphone read-aloud on. */
+  micReadAloud: boolean
   mathIndex: number
   buildingStamps: string[]
   missedLetters: string[]
@@ -92,6 +98,11 @@ export function emptyWorld(): WorldSave {
     level9Done: false,
     level10Done: false,
     level11Done: false,
+    level12Done: false,
+    level13Done: false,
+    level14Done: false,
+    level15Done: false,
+    micReadAloud: false,
     mathIndex: 0,
     buildingStamps: [],
     missedLetters: [],
@@ -212,7 +223,11 @@ function readWorld(value: unknown): WorldSave {
       row.level === 9 ||
       row.level === 10 ||
       row.level === 11 ||
-      row.level === 12
+      row.level === 12 ||
+      row.level === 13 ||
+      row.level === 14 ||
+      row.level === 15 ||
+      row.level === 16
         ? row.level
         : 1,
     level1Done: row.level1Done === true,
@@ -226,7 +241,12 @@ function readWorld(value: unknown): WorldSave {
     level9Done: row.level9Done === true,
     level10Done: row.level10Done === true,
     level11Done: row.level11Done === true,
-    mathIndex: clampCount(row.mathIndex, 12),
+    level12Done: row.level12Done === true,
+    level13Done: row.level13Done === true,
+    level14Done: row.level14Done === true,
+    level15Done: row.level15Done === true,
+    micReadAloud: row.micReadAloud === true,
+    mathIndex: clampCount(row.mathIndex, 20),
     buildingStamps: Array.isArray(row.buildingStamps)
       ? row.buildingStamps.filter((item): item is string => typeof item === 'string').slice(0, 8)
       : [],
@@ -237,7 +257,7 @@ function readWorld(value: unknown): WorldSave {
       : [],
     listenIndex: clampCount(row.listenIndex, 10),
     soundIndex: clampCount(row.soundIndex, 26),
-    wordIndex: clampCount(row.wordIndex, 12),
+    wordIndex: clampCount(row.wordIndex, 20),
   }
 }
 

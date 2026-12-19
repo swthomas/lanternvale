@@ -59,7 +59,7 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
 }
 
 export function bakeryIsMath(level: number): boolean {
-  return level === 9 || level === 10 || level === 12
+  return level === 9 || level === 10 || level === 12 || level === 15
 }
 
 export function startBakery(level: number, rng: () => number = Math.random): BakeryGame {
