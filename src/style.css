@@ -242,7 +242,8 @@ h1 {
   bottom: 28px;
 }
 
-body[data-reel] #replay {
+body[data-reel] #replay,
+body[data-hut] #replay {
   visibility: hidden;
   pointer-events: none;
 }

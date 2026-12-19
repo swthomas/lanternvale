@@ -13,7 +13,7 @@ export type LetterSpot = { letter: string; x: number; y: number; theme?: string;
 export type PathNode = { id: string; x: number; y: number }
 export type PathEdge = { a: string; b: string; bridge: boolean }
 export type Bridge = { x1: number; y1: number; x2: number; y2: number; half: number }
-export type Prop = { x: number; y: number; kind: 'lighthouse' | 'treehouse' | 'boat' | 'dock' | 'falls' | 'gazebo' | 'market' | 'cottage'; scale: number }
+export type Prop = { x: number; y: number; kind: 'lighthouse' | 'treehouse' | 'boat' | 'dock' | 'falls' | 'gazebo' | 'market' | 'cottage' | 'targets'; scale: number }
 
 /** A to Z, in order, along a short walk. The whole path covers the village. */
 export const ALPHABET_CELLS: LetterSpot[] = [

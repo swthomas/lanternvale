@@ -49,6 +49,8 @@ const NODES: PathNode[] = [
   { id: 'mfar', x: 53.8, y: 34.2 },
   { id: 'cotbend', x: 55.15, y: 31.7 },
   { id: 'cot', x: 56.05, y: 27.98 },
+  { id: 'light', x: 65.1, y: 19.15 },
+  { id: 'range', x: 40.2, y: 24.55 },
 ]
 
 const EDGES: PathEdge[] = [
@@ -68,6 +70,8 @@ const EDGES: PathEdge[] = [
   { a: 'mnear', b: 'mfar', bridge: true },
   { a: 'mfar', b: 'cotbend', bridge: false },
   { a: 'cotbend', b: 'cot', bridge: false },
+  { a: 'east', b: 'light', bridge: false },
+  { a: 'lip', b: 'range', bridge: false },
 ]
 
 function angDist(a: number, b: number): number {
@@ -431,6 +435,10 @@ export function buildPhonicsWorld(): OverMap {
   if (pointInPolygon(island, falls.x, falls.y) && !nearRoad(falls.x, falls.y, 1.4) && !tooClose(falls.x, falls.y, 2)) props.push(falls)
   const cottage = { x: 56, y: 28, kind: 'cottage' as const, scale: 1 }
   if (dryLand(cottage.x, cottage.y, 0.9) && !tooClose(cottage.x, cottage.y, 1.35)) props.push(cottage)
+  const lighthouse = { x: 65.1, y: 18.55, kind: 'lighthouse' as const, scale: 0.92 }
+  if (dryLand(lighthouse.x, lighthouse.y, 0.85) && !tooClose(lighthouse.x, lighthouse.y, 1.2)) props.push(lighthouse)
+  const range = { x: 40.2, y: 23.7, kind: 'targets' as const, scale: 1 }
+  if (dryLand(range.x, range.y, 0.9) && !tooClose(range.x, range.y, 1.4)) props.push(range)
 
   const spawn = { x: 15.4, y: 20.3 }
   const keepOpen = [spawn, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN, ...MEADOW_PICTURES]

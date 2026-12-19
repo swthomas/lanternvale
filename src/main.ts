@@ -428,6 +428,32 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
 }
 
 function speakTarget(): void {
+  const builder = overworld?.builderNeed()
+  if (builder && !builder.done && builder.word) {
+    spoken('Build the word.')
+    say(builder.word.toUpperCase().split('').map((letter) => soundFile(letter)), () => undefined)
+    return
+  }
+  const range = overworld?.targetNeed()
+  if (range && !range.done) {
+    if (range.mode === 'math') {
+      spoken(range.prompt === 'Count' ? 'How many?' : `${range.prompt}. How many altogether?`)
+      return
+    }
+    if (range.mode === 'sound') {
+      spoken('Listen.')
+      say([soundFile(range.label)], () => undefined)
+    } else {
+      spoken(`Find the letter ${range.label}.`)
+      say([findLetterFile(range.label), letterFile(range.label)], () => undefined)
+    }
+    return
+  }
+  const math = overworld?.mathPrompt()
+  if (math) {
+    spoken(math.level === 9 ? 'How many?' : `${math.a} plus ${math.b}. How many altogether?`)
+    return
+  }
   const reel = overworld?.reelSpoken()
   if (reel && !reel.done) {
     if (reel.mode === 'sound') {
@@ -527,15 +553,15 @@ function paintAlphabet(): void {
 
 let matchItem: MatchItem | null = null
 
-let completedLevel: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 1
+let completedLevel: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 = 1
 
-function showComplete(level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8): void {
+function showComplete(level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10): void {
   completedLevel = level
   const screen = document.getElementById('complete')
   const stats = document.getElementById('complete-stats')
   if (!screen || !overworld) return
-  const letters = level === 1 ? 26 : level === 3 ? 8 : level === 5 ? 11 : level === 4 ? 4 : level === 6 ? 10 : level === 7 ? 5 : level === 8 ? 6 : overworld.listen.order.length
-  const unit = level === 4 || level === 6 ? 'words' : level === 7 ? 'pictures' : level === 8 ? 'reviews' : level === 3 || level === 5 ? 'sounds' : 'letters'
+  const letters = level === 1 ? 26 : level === 3 ? 8 : level === 5 ? 11 : level === 4 ? 4 : level === 6 ? 10 : level === 7 ? 5 : level === 8 ? 6 : level === 9 || level === 10 ? 10 : overworld.listen.order.length
+  const unit = level === 4 || level === 6 ? 'words' : level === 7 ? 'pictures' : level === 8 ? 'reviews' : level === 9 ? 'groups' : level === 10 ? 'sums' : level === 3 || level === 5 ? 'sounds' : 'letters'
   if (stats) stats.textContent = `${letters} ${unit}. ${overworld.levelCoins} coins.`
   const canvas = document.getElementById('cheer') as HTMLCanvasElement | null
   const g = canvas?.getContext('2d')
@@ -615,6 +641,9 @@ function applySavedWorld(): void {
   overworld.level5Done = save.world.level5Done
   overworld.level6Done = save.world.level6Done
   overworld.level7Done = save.world.level7Done
+  overworld.level8Done = save.world.level8Done
+  overworld.level9Done = save.world.level9Done
+  overworld.mathIndex = save.world.mathIndex
   overworld.missedLetters = save.world.missedLetters.slice()
   overworld.missedWords = save.world.missedWords.slice()
   overworld.soundIndex = save.world.soundIndex
@@ -623,7 +652,7 @@ function applySavedWorld(): void {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
   const level = save.world.level
-  if (level >= 3 && level <= 8) overworld.enterLevel(level)
+  if (level >= 3 && level <= 10) overworld.enterLevel(level)
   else if (level === 2) overworld.enterLevel(2, false)
   else overworld.enterLevel(1)
   overworld.applySave(save.world)
@@ -666,6 +695,9 @@ function syncWorld(): void {
     level5Done: overworld.level5Done,
     level6Done: overworld.level6Done,
     level7Done: overworld.level7Done,
+    level8Done: overworld.level8Done,
+    level9Done: overworld.level9Done,
+    mathIndex: overworld.mathIndex,
     missedLetters: overworld.missedLetters.slice(),
     missedWords: overworld.missedWords.slice(),
     listenOrder: overworld.listen.order.slice(),
@@ -807,8 +839,8 @@ function paintParent(): void {
   }
   const next = save.world.alphabet >= 26 ? 'all 26' : String.fromCharCode(65 + save.world.alphabet)
   const profile = activeProfile(book)
-  const done = [save.world.level1Done, save.world.level2Done, save.world.level3Done, save.world.level4Done, save.world.level5Done, save.world.level6Done, save.world.level7Done]
-  const unlocked = [1, 2, 3, 4, 5, 6, 7, 8].filter((level) => level === 1 || done[level - 2])
+  const done = [save.world.level1Done, save.world.level2Done, save.world.level3Done, save.world.level4Done, save.world.level5Done, save.world.level6Done, save.world.level7Done, save.world.level8Done, save.world.level9Done]
+  const unlocked = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((level) => level === 1 || done[level - 2])
   const mastered = save.letters.mastered ? 'letters mastered' : `${save.letters.correct} letters right`
   parentStatus.textContent = `${profile.name}: Level ${save.world.level}. Unlocked ${unlocked.join(', ')}. Stars ${save.world.stars}. Coins ${save.world.purse}. ${mastered}. Alphabet: ${next}. ${line('Letters', save.letters)}`
   const list = document.getElementById('profile-list')
@@ -1045,7 +1077,7 @@ function bindChrome(): void {
     const parent = document.getElementById('parent')
     if (parent) parent.hidden = true
   })
-  const pickLevel = (level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8) => {
+  const pickLevel = (level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10) => {
     if (level === 2) overworld?.enterLevel(2, save.world.listenOrder.length < 2)
     else overworld?.enterLevel(level, level >= 3)
     syncWorld()
@@ -1061,6 +1093,8 @@ function bindChrome(): void {
   document.getElementById('level-6')?.addEventListener('click', () => pickLevel(6))
   document.getElementById('level-7')?.addEventListener('click', () => pickLevel(7))
   document.getElementById('level-8')?.addEventListener('click', () => pickLevel(8))
+  document.getElementById('level-9')?.addEventListener('click', () => pickLevel(9))
+  document.getElementById('level-10')?.addEventListener('click', () => pickLevel(10))
   document.getElementById('complete-next')?.addEventListener('click', () => {
     const screen = document.getElementById('complete')
     if (screen) screen.hidden = true
@@ -1086,6 +1120,12 @@ function bindChrome(): void {
     } else if (completedLevel === 7) {
       overworld.level7Done = true
       overworld.enterLevel(8, true)
+    } else if (completedLevel === 8) {
+      overworld.level8Done = true
+      overworld.enterLevel(9, true)
+    } else if (completedLevel === 9) {
+      overworld.level9Done = true
+      overworld.enterLevel(10, true)
     } else overworld.enterLevel(1)
     syncWorld()
     paintAlphabet()
@@ -1191,6 +1231,9 @@ async function main(): Promise<void> {
     overworld.level5Done = save.world.level5Done
     overworld.level6Done = save.world.level6Done
     overworld.level7Done = save.world.level7Done
+    overworld.level8Done = save.world.level8Done
+    overworld.level9Done = save.world.level9Done
+    overworld.mathIndex = save.world.mathIndex
     overworld.missedLetters = save.world.missedLetters.slice()
     overworld.missedWords = save.world.missedWords.slice()
     overworld.soundIndex = save.world.soundIndex
@@ -1199,7 +1242,7 @@ async function main(): Promise<void> {
       overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
     }
     const asked = Number(levelQuery || (!levelQuery ? save.world.level : 1))
-    if (asked >= 3 && asked <= 8) overworld.enterLevel(asked as 3 | 4 | 5 | 6 | 7 | 8)
+    if (asked >= 3 && asked <= 10) overworld.enterLevel(asked as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10)
     else if ((levelQuery === '2' || (save.world.level === 2 && levelQuery !== '1')) && levelQuery !== '1') overworld.enterLevel(2, save.world.listenOrder.length < 2)
     else overworld.syncGate()
     overworld.onOpen = (id) => openSpot(id)
@@ -1302,6 +1345,46 @@ async function main(): Promise<void> {
       syncWorld()
     }
     overworld.onHud = () => paintAlphabet()
+    overworld.onBuilder = (event) => {
+      paintAlphabet()
+      if (event.kind === 'ask' || event.kind === 'hear') {
+        spoken('Build the word.')
+        say(event.word.toUpperCase().split('').map((letter) => soundFile(letter)), () => undefined)
+        return
+      }
+      if (event.kind === 'tap' || event.kind === 'wrong') {
+        if (event.letter) say([soundFile(event.letter)], () => undefined)
+        return
+      }
+      if (event.kind === 'reward') {
+        spoken('A coin for you!')
+        return
+      }
+      spoken('You built the word!')
+    }
+    overworld.onTargets = (event) => {
+      paintAlphabet()
+      if (event.kind === 'ask' || event.kind === 'hear') {
+        if (event.mode === 'math') spoken(event.prompt === 'Count' ? 'How many?' : `${event.prompt}. How many altogether?`)
+        else if (event.mode === 'sound') {
+          spoken('Listen.')
+          say([soundFile(event.label)], () => undefined)
+        } else {
+          spoken(`Find the letter ${event.label}.`)
+          say([findLetterFile(event.label), letterFile(event.label)], () => undefined)
+        }
+        return
+      }
+      if (event.kind === 'wrong') {
+        spoken('Try the next target.')
+        return
+      }
+      if (event.kind === 'reward') {
+        spoken('A coin for you!')
+        return
+      }
+      spoken('Bullseye!')
+    }
     overworld.onReel = (event) => {
       paintAlphabet()
       if (event.kind === 'ask' || event.kind === 'hear') {
@@ -1415,6 +1498,10 @@ async function main(): Promise<void> {
           doors: () => overworld?.doors() ?? [],
           controls: () => overworld?.controls() ?? { exit: null, trace: null, hear: null, banner: null },
           reels: () => overworld?.reels() ?? [],
+          sideSpots: () => overworld?.sideSpots() ?? [],
+          builderNeed: () => overworld?.builderNeed() ?? null,
+          targetNeed: () => overworld?.targetNeed() ?? null,
+          mathPrompt: () => overworld?.mathPrompt() ?? null,
           overview: () => overworld?.overviewURL() ?? '',
           interact: () => overworld?.interactNow() ?? false,
           spots: () => overworld?.map.spots ?? [],
@@ -1452,6 +1539,10 @@ declare global {
           banner: { x: number; y: number; w: number; h: number } | null
         }
         reels: () => { id: number; letter: string; x: number; y: number; r: number }[]
+        sideSpots: () => { id: string; label: string; x: number; y: number; w: number; h: number }[]
+        builderNeed: () => { word: string; next: string; step: number; done: boolean } | null
+        targetNeed: () => { label: string; mode: string; prompt: string; caught: number; done: boolean; busy: boolean } | null
+        mathPrompt: () => { level: 9 | 10; answer: string; count: number; a: number; b: number; kind: string } | null
         overview: () => string
         interact: () => boolean
         spots: () => { id: string; x: number; y: number }[]

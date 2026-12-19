@@ -6,6 +6,9 @@ import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
+import { ADD_ROUNDS, COUNT_ROUNDS, mathAnswer, mathRoundCount } from './mathLevels'
+import { builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
+import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets, type TargetGame } from './targetGame'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
@@ -167,6 +170,10 @@ export class Overworld {
   level5Done = false
   level6Done = false
   level7Done = false
+  level8Done = false
+  level9Done = false
+  mathIndex = 0
+  mathSpots: { n: string; x: number; y: number }[] = []
   soundIndex = 0
   wordIndex = 0
   wordStep = 0
@@ -177,6 +184,11 @@ export class Overworld {
   missedLetters: string[] = []
   missedWords: string[] = []
   twins: TwinsVisit | null = null
+  builder: BuilderGame | null = null
+  targets: TargetGame | null = null
+  private targetAsked = -1
+  onBuilder: ((event: { kind: 'ask' | 'hear' | 'tap' | 'wrong' | 'word' | 'reward'; word: string; letter?: string }) => void) | null = null
+  onTargets: ((event: { kind: 'ask' | 'hear' | 'wrong' | 'hit' | 'reward'; label: string; mode: 'name' | 'sound' | 'math'; prompt: string }) => void) | null = null
   trace: { letter: string; marks: TraceMark[]; box: { x: number; y: number; w: number; h: number } } | null = null
   listen: ListenState = newListen(pickListenRound(() => Math.random()))
   levelCoins = 0
@@ -311,6 +323,11 @@ export class Overworld {
       this.reviewIndex = 0
       this.wordStep = 0
     }
+    if (level === 9 || level === 10) {
+      if (fresh) this.mathIndex = 0
+      const meadow = this.map.letters.filter((cell) => cell.area === 'meadow')
+      this.mathSpots = meadow.slice(0, 10).map((cell, index) => ({ n: String(index + 1), x: cell.x, y: cell.y }))
+    }
     if (level === 5) this.standNear('G')
     if (level === 6) this.standNear('P')
     if (level === 8) {
@@ -392,6 +409,7 @@ export class Overworld {
       if (item.kind === 'sound') return item.letter
       return item.letters[this.wordStep] ?? null
     }
+    if (this.level === 9 || this.level === 10) return null
     return letterOf(this.alpha.found)
   }
 
@@ -429,9 +447,11 @@ export class Overworld {
     this.shotsLeft = world.shotsLeft
     this.demos = world.demos.slice()
     this.progress.lit.letters = Math.max(this.progress.lit.letters, this.alpha.found)
-    const fresh = buildMap()
-    this.map.coins = fresh.coins.filter((coin) => !this.foundCoins.includes(`${coin.x},${coin.y}`))
-    this.map.letters = fresh.letters.map((cell) => ({ ...cell }))
+    if (this.level < 3) {
+      const fresh = buildMap()
+      this.map.coins = fresh.coins.filter((coin) => !this.foundCoins.includes(`${coin.x},${coin.y}`))
+      this.map.letters = fresh.letters.map((cell) => ({ ...cell }))
+    }
     this.sfx.setMuted(world.muted)
     if (world.hero) this.hero = world.hero
   }
@@ -794,6 +814,13 @@ export class Overworld {
         if (e.code === 'Escape' && !e.repeat) this.leaveReel(this.reel.done)
         return
       }
+      if (this.builder || this.targets) {
+        if (e.code === 'Escape' && !e.repeat) {
+          if (this.builder) this.leaveBuilder(this.builder.done)
+          else if (this.targets) this.leaveTargets(this.targets.done)
+        }
+        return
+      }
       if (this.visit) {
         if (k === 'left' && !e.repeat) this.moveCard(-1, 0)
         if (k === 'right' && !e.repeat) this.moveCard(1, 0)
@@ -849,12 +876,14 @@ export class Overworld {
         window.addEventListener('pointerup', up)
         return
       }
-      if (this.twins || this.visit || this.reel) {
+      if (this.twins || this.visit || this.reel || this.builder || this.targets) {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
         if (this.twins) this.pickTwins(sx, sy)
         else if (this.reel) this.pickReel(sx, sy)
+        else if (this.builder) this.pickBuilder(sx, sy)
+        else if (this.targets) this.pickTargets(sx, sy)
         else this.pickHut(sx, sy)
         return
       }
@@ -935,6 +964,35 @@ export class Overworld {
       const stepped = tickReel(this.reel, dt)
       this.reel = stepped.game
       if (stepped.event) this.onReelEvent(stepped.event)
+      return
+    }
+    if (this.builder) {
+      const before = this.builder.index
+      const stepped = tickBuilder(this.builder, dt)
+      this.builder = stepped.game
+      if (stepped.event?.kind === 'reward') this.onBuilder?.({ kind: 'reward', word: '' })
+      else if (this.builder.index !== before && !this.builder.done) {
+        const word = currentBuilder(this.builder)
+        if (word) this.onBuilder?.({ kind: 'ask', word: word.word })
+      }
+      return
+    }
+    if (this.targets) {
+      const stepped = tickTargets(this.targets, dt)
+      this.targets = stepped.game
+      if (stepped.event?.kind === 'reward') {
+        this.sfx.cheer()
+        this.onTargets?.({ kind: 'reward', label: '', mode: this.targets.mode, prompt: this.targets.prompt })
+      } else if (stepped.event?.kind === 'hit') {
+        this.sfx.chime()
+        this.onTargets?.({ kind: 'hit', label: stepped.event.label, mode: this.targets.mode, prompt: this.targets.prompt })
+      } else if (stepped.event?.kind === 'wrong') {
+        this.sfx.boing()
+        this.onTargets?.({ kind: 'wrong', label: stepped.event.label, mode: this.targets.mode, prompt: this.targets.prompt })
+      } else if (!this.targets.done && !this.targets.shot && this.targets.wait <= 0 && this.targetAsked !== this.targets.round) {
+        this.targetAsked = this.targets.round
+        this.onTargets?.({ kind: 'ask', label: this.targets.target, mode: this.targets.mode, prompt: this.targets.prompt })
+      }
       return
     }
     if (this.visit) {
@@ -1023,6 +1081,7 @@ export class Overworld {
       else if (this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')) this.stepWords(dt)
       else if (this.level === 7) this.stepPictures(dt)
       else if (this.level === 8) this.stepReview(dt)
+      else if (this.level === 9 || this.level === 10) this.stepMath()
       else {
         this.stepAlphabet(dt)
         this.stepGuide(dt)
@@ -1219,6 +1278,7 @@ export class Overworld {
     if (this.level === 8) {
       this.reviewIndex += 1
       const finished = this.reviewIndex >= this.review.length
+      if (finished) this.level8Done = true
       this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: word.word, need: word.word, found: this.reviewIndex, finished, reward: false })
       if (finished) this.onLevelComplete?.(8)
       return
@@ -1280,8 +1340,38 @@ export class Overworld {
     this.letterPop[item.letter] = 0.45
     this.sfx.chime()
     const finished = this.reviewIndex >= this.review.length
+    if (finished) this.level8Done = true
     this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: item.letter, need: item.letter, found: this.reviewIndex, finished, reward: false })
     if (finished) this.onLevelComplete?.(8)
+  }
+
+  private stepMath(): void {
+    if (this.level !== 9 && this.level !== 10) return
+    const need = mathAnswer(this.level, this.mathIndex)
+    const spot = this.mathSpots.find((item) => item.n === need)
+    if (!need || !spot || Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) > 0.72) return
+    this.mathIndex += 1
+    this.hop = 0.55
+    this.levelCoins += 1
+    this.sfx.chime()
+    const finished = this.mathIndex >= mathRoundCount(this.level)
+    if (finished && this.level === 9) this.level9Done = true
+    this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: need, need: mathAnswer(this.level, this.mathIndex) ?? need, found: this.mathIndex, finished, reward: false })
+    if (finished) this.onLevelComplete?.(this.level)
+  }
+
+  mathPrompt(): { level: 9 | 10; answer: string; count: number; a: number; b: number; kind: string } | null {
+    if (this.level === 9) {
+      const round = COUNT_ROUNDS[this.mathIndex]
+      if (!round) return null
+      return { level: 9, answer: String(round.count), count: round.count, a: round.count, b: 0, kind: round.kind }
+    }
+    if (this.level === 10) {
+      const round = ADD_ROUNDS[this.mathIndex]
+      if (!round) return null
+      return { level: 10, answer: String(round.a + round.b), count: round.a + round.b, a: round.a, b: round.b, kind: round.kind }
+    }
+    return null
   }
 
   noteMiss(kind: 'letter' | 'word', value: string): void {
@@ -1555,6 +1645,9 @@ export class Overworld {
     if (this.level === 7) {
       return { level: 7, focus: this.currentPictureSound(), pool: L7_ROUNDS.map((round) => round.sound), missed }
     }
+    if (this.level === 9 || this.level === 10) {
+      return { level: this.level, focus: mathAnswer(this.level, this.mathIndex), pool: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'], missed }
+    }
     const review = this.review.flatMap((item) => (item.kind === 'sound' ? [item.letter] : item.letters))
     return { level: 8, focus: this.shownLetter(), pool: review, missed }
   }
@@ -1572,6 +1665,40 @@ export class Overworld {
       document.body.dataset.reel = 'play'
       this.onHud?.()
       this.onReel?.({ kind: 'ask', letter: this.reel.target, mode: this.reel.mode })
+      return
+    }
+    if (door.kind === 'lighthouse') {
+      this.builder = startBuilder()
+      this.targets = null
+      this.reel = null
+      this.visit = null
+      this.twins = null
+      this.trace = null
+      this.path = []
+      this.keys = { left: false, right: false, up: false, down: false }
+      this.sfx.door()
+      document.body.dataset.hut = 'play'
+      document.body.dataset.builder = 'play'
+      this.onHud?.()
+      const word = currentBuilder(this.builder)
+      if (word) this.onBuilder?.({ kind: 'ask', word: word.word })
+      return
+    }
+    if (door.kind === 'targets') {
+      this.targets = startTargets(this.reelLesson())
+      this.targetAsked = 0
+      this.builder = null
+      this.reel = null
+      this.visit = null
+      this.twins = null
+      this.trace = null
+      this.path = []
+      this.keys = { left: false, right: false, up: false, down: false }
+      this.sfx.door()
+      document.body.dataset.hut = 'play'
+      document.body.dataset.targets = 'play'
+      this.onHud?.()
+      this.onTargets?.({ kind: 'ask', label: this.targets.target, mode: this.targets.mode, prompt: this.targets.prompt })
       return
     }
     if (door.kind === 'cottage') {
@@ -1676,6 +1803,158 @@ export class Overworld {
     this.onReel?.(event)
   }
 
+  private standOutside(door: { x: number; y: number }): void {
+    for (const dy of [0.75, 1.05, 0.5, -0.55, 1.3]) {
+      if (!canStand(this.map, door.x, door.y + dy)) continue
+      this.body.x = door.x
+      this.body.y = door.y + dy
+      this.cam.x = this.body.x
+      this.cam.y = this.body.y
+      return
+    }
+    this.body.x = door.x
+    this.body.y = door.y
+    this.cam.x = door.x
+    this.cam.y = door.y
+  }
+
+  private leaveBuilder(reward = true): void {
+    if (!this.builder) return
+    const done = this.builder.done
+    const door = buildingDoors(this.map).find((item) => item.kind === 'lighthouse')
+    this.builder = null
+    this.exitBox = null
+    this.hearBox = null
+    this.bannerBox = null
+    if (door) this.standOutside(door)
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    delete document.body.dataset.builder
+    if (reward && done) {
+      this.progress.stars += 1
+      this.purse += 1
+      this.sfx.chime()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  private leaveTargets(reward = true): void {
+    if (!this.targets) return
+    const done = this.targets.done
+    const door = buildingDoors(this.map).find((item) => item.kind === 'targets')
+    this.targets = null
+    this.exitBox = null
+    this.hearBox = null
+    this.bannerBox = null
+    if (door) this.standOutside(door)
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    delete document.body.dataset.targets
+    if (reward && done) {
+      this.progress.stars += 1
+      this.purse += 1
+      this.sfx.chime()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  private pickBuilder(sx: number, sy: number): void {
+    if (!this.builder) return
+    const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
+      !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
+    if (inside(this.exitBox)) {
+      this.leaveBuilder(this.builder.done)
+      return
+    }
+    if (inside(this.hearBox)) {
+      const word = currentBuilder(this.builder)
+      if (word) this.onBuilder?.({ kind: 'hear', word: word.word })
+      return
+    }
+    if (this.builder.done) {
+      this.leaveBuilder(true)
+      return
+    }
+    const letter = hitBuilderTile(this.builder, sx, sy, this.devW, this.devH)
+    if (!letter) return
+    const tapped = tapBuilder(this.builder, letter)
+    this.builder = tapped.game
+    if (tapped.event?.kind === 'wrong') {
+      this.sfx.boing()
+      this.onBuilder?.({ kind: 'wrong', word: currentBuilder(this.builder)?.word ?? '', letter })
+    } else if (tapped.event?.kind === 'tap') {
+      this.sfx.chime()
+      this.onBuilder?.({ kind: 'tap', word: currentBuilder(this.builder)?.word ?? '', letter })
+    } else if (tapped.event?.kind === 'word') {
+      this.sfx.cheer()
+      this.onBuilder?.({ kind: 'word', word: tapped.event.word, letter })
+    }
+  }
+
+  private pickTargets(sx: number, sy: number): void {
+    if (!this.targets) return
+    const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
+      !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
+    if (inside(this.exitBox)) {
+      this.leaveTargets(this.targets.done)
+      return
+    }
+    if (inside(this.hearBox)) {
+      this.onTargets?.({ kind: 'hear', label: this.targets.target, mode: this.targets.mode, prompt: this.targets.prompt })
+      return
+    }
+    if (this.targets.done) {
+      this.leaveTargets(true)
+      return
+    }
+    const id = hitTarget(this.targets, sx, sy, this.devW, this.devH, this.reduced ? 0 : this.t)
+    if (id == null) return
+    this.targets = tapTarget(this.targets, id)
+    this.sfx.swish()
+  }
+
+  /** Page spots for the lighthouse tiles and the archery targets. */
+  sideSpots(): { id: string; label: string; x: number; y: number; w: number; h: number }[] {
+    const rect = this.canvas.getBoundingClientRect()
+    const page = (x: number, y: number, w: number, h: number) => ({
+      x: rect.left + (x / this.devW) * rect.width,
+      y: rect.top + (y / this.devH) * rect.height,
+      w: (w / this.devW) * rect.width,
+      h: (h / this.devH) * rect.height,
+    })
+    if (this.builder && this.devW > 0) {
+      return builderTileBoxes(this.builder, this.devW, this.devH).map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
+    }
+    if (this.targets && this.devW > 0) {
+      return targetBoxes(this.targets, this.devW, this.devH, this.reduced ? 0 : this.t).map((box) => ({
+        id: String(box.id),
+        label: box.label,
+        ...page(box.x - box.r, box.y - box.r, box.r * 2, box.r * 2),
+      }))
+    }
+    return []
+  }
+
+  builderNeed(): { word: string; next: string; step: number; done: boolean } | null {
+    if (!this.builder) return null
+    const word = currentBuilder(this.builder)
+    return { word: word?.word ?? '', next: word?.letters[this.builder.step] ?? '', step: this.builder.step, done: this.builder.done }
+  }
+
+  targetNeed(): { label: string; mode: string; prompt: string; caught: number; done: boolean; busy: boolean } | null {
+    if (!this.targets) return null
+    return {
+      label: this.targets.target,
+      mode: this.targets.mode,
+      prompt: this.targets.prompt,
+      caught: this.targets.caught,
+      done: this.targets.done,
+      busy: !!this.targets.shot || this.targets.wait > 0,
+    }
+  }
+
   private pickReel(sx: number, sy: number): void {
     if (!this.reel) return
     const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
@@ -1761,6 +2040,14 @@ export class Overworld {
     }
     if (this.reel) {
       this.drawReel()
+      return
+    }
+    if (this.builder) {
+      this.drawBuilder()
+      return
+    }
+    if (this.targets) {
+      this.drawTargets()
       return
     }
     if (this.visit) {
@@ -1871,7 +2158,9 @@ export class Overworld {
                     ? 'market'
                     : prop.kind === 'cottage'
                       ? 'cottage'
-                      : 'gazebo'
+                      : prop.kind === 'targets'
+                        ? 'gazebo'
+                        : 'gazebo'
       const bob = prop.kind === 'boat' && !this.reduced ? Math.sin(this.t * 1.6 + prop.x) * tp * 0.05 : 0
       const foot = prop.kind === 'dock' ? prop.y - 0.15 : prop.y
       items.push({
@@ -1879,7 +2168,8 @@ export class Overworld {
         draw: () => {
           const footX = this.screenX(prop.x)
           const footY = this.screenY(foot) + bob
-          blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
+          if (prop.kind === 'targets') this.drawRangeProp(footX, footY, tp)
+          else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
           if (prop.kind === 'falls') {
             g.fillStyle = 'rgba(120, 206, 222, 0.9)'
             g.beginPath()
@@ -2001,6 +2291,14 @@ export class Overworld {
       items.push({
         y: cell.y + 0.6,
         draw: () => this.drawLetter(cell.letter, cell.x, cell.y, false, tp, cell.theme),
+      })
+    }
+    const mathNeed = this.level === 9 || this.level === 10 ? mathAnswer(this.level, this.mathIndex) : null
+    const mathSpot = mathNeed ? this.mathSpots.find((item) => item.n === mathNeed) : null
+    if (mathSpot && inView(mathSpot.x, mathSpot.y, 3)) {
+      items.push({
+        y: mathSpot.y + 0.6,
+        draw: () => this.drawLetter(mathSpot.n, mathSpot.x, mathSpot.y, false, tp, 'post'),
       })
     }
     const hunt = this.hunt
@@ -2134,6 +2432,10 @@ export class Overworld {
     }
     for (const house of this.map.houses) paint(house.roof === 'red' ? 'hut_a' : 'hut_b', house.x + 1.5, house.y + 2.95)
     for (const prop of this.map.props) {
+      if (prop.kind === 'targets') {
+        this.drawRangeProp(sx(prop.x), sy(prop.y), mini * 1.7, g)
+        continue
+      }
       const name: IslandSpriteName =
         prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : prop.kind === 'cottage' ? 'cottage' : prop.kind === 'market' ? 'market' : 'gazebo'
       paint(name, prop.x, prop.y)
@@ -2570,6 +2872,310 @@ export class Overworld {
     paintButton(buttons.hear, 'Hear again')
   }
 
+  private paintSideButtons(prompt: string, caught: number, done: boolean, doneText: string): void {
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    const cssW = this.canvas.clientWidth || w
+    const cssH = this.canvas.clientHeight || h
+    const banner = reelBanner(w, h, cssW, cssH)
+    this.bannerBox = banner
+    g.save()
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 4
+    g.beginPath()
+    g.roundRect(banner.x, banner.y, banner.w, banner.h, 18)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.font = `700 ${Math.round(Math.min(banner.h * 0.34, banner.w / 16))}px "Trebuchet MS", sans-serif`
+    g.fillText(prompt, banner.x + banner.w / 2, banner.y + banner.h * 0.4)
+    for (let i = 0; i < 5; i++) {
+      g.beginPath()
+      g.fillStyle = i < caught ? '#e0a020' : 'rgba(74, 40, 16, 0.25)'
+      g.arc(banner.x + banner.w / 2 + (i - 2) * 18, banner.y + banner.h * 0.78, 5, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+    if (done) {
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(h * 0.036)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.fillText(doneText, w / 2, h * 0.62)
+    }
+    const buttons = reelButtons(w, h)
+    this.exitBox = buttons.exit
+    this.hearBox = buttons.hear
+    const paintButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
+      g.fillStyle = '#8a5a32'
+      g.strokeStyle = '#4a2810'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 14)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#fff6e0'
+      g.font = `700 ${Math.round(box.h * 0.34)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
+    }
+    paintButton(buttons.exit, 'Exit')
+    paintButton(buttons.hear, 'Hear again')
+  }
+
+  private drawBuilder(): void {
+    const game = this.builder
+    if (!game) return
+    document.body.dataset.hut = game.done ? 'reward' : 'play'
+    document.body.dataset.builder = game.done ? 'reward' : 'play'
+    const word = currentBuilder(game)
+    document.body.dataset.need = word?.letters[game.step] ?? ''
+    document.body.dataset.round = String(game.index)
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    const sky = g.createLinearGradient(0, 0, 0, h)
+    sky.addColorStop(0, '#f3d7a4')
+    sky.addColorStop(0.55, '#f7e7c4')
+    sky.addColorStop(1, '#e7c48a')
+    g.fillStyle = sky
+    g.fillRect(0, 0, w, h)
+    const glow = game.glow > 0 ? game.glow : game.done ? 0.7 : 0.15
+    g.save()
+    g.globalAlpha = 0.25 + glow * 0.55
+    g.fillStyle = '#ffe08a'
+    g.beginPath()
+    g.moveTo(w * 0.5, h * 0.2)
+    g.lineTo(w * 0.08, h * 0.08)
+    g.lineTo(w * 0.92, h * 0.08)
+    g.closePath()
+    g.fill()
+    g.restore()
+    g.fillStyle = '#f4efe4'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 4
+    g.beginPath()
+    g.moveTo(w * 0.42, h * 0.62)
+    g.lineTo(w * 0.46, h * 0.22)
+    g.lineTo(w * 0.54, h * 0.22)
+    g.lineTo(w * 0.58, h * 0.62)
+    g.closePath()
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#c4503a'
+    g.fillRect(w * 0.455, h * 0.34, w * 0.09, h * 0.045)
+    g.fillRect(w * 0.448, h * 0.48, w * 0.104, h * 0.045)
+    g.fillStyle = glow > 0.4 ? '#ffe08a' : '#f6d98a'
+    g.beginPath()
+    g.roundRect(w * 0.455, h * 0.2, w * 0.09, h * 0.07, 8)
+    g.fill()
+    g.stroke()
+    if (word) {
+      const pic = Math.min(w, h) * 0.16
+      g.fillStyle = '#fff6e0'
+      g.beginPath()
+      g.roundRect(w * 0.5 - pic / 2, h * 0.4, pic, pic * 0.82, 14)
+      g.fill()
+      g.stroke()
+      if (!drawWordPicture(g, word.word, w * 0.5, h * 0.4 + pic * 0.4, pic * 0.62)) {
+        g.fillStyle = '#4a2810'
+        g.font = `700 ${Math.round(pic * 0.28)}px "Trebuchet MS", sans-serif`
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillText(word.word, w * 0.5, h * 0.4 + pic * 0.4)
+      }
+    }
+    const slot = Math.min(w * 0.12, h * 0.1)
+    const gap = slot * 0.18
+    const x0 = w * 0.5 - (slot * 3 + gap * 2) / 2
+    const y = h * 0.56
+    for (let i = 0; i < 3; i++) {
+      const x = x0 + i * (slot + gap)
+      g.fillStyle = i < game.step ? '#ffe7a8' : '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(x, y, slot, slot, 12)
+      g.fill()
+      g.stroke()
+      if (word && i < game.step) {
+        g.fillStyle = '#4a2810'
+        g.font = `700 ${Math.round(slot * 0.55)}px "Trebuchet MS", sans-serif`
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillText(word.letters[i], x + slot / 2, y + slot / 2)
+      }
+    }
+    for (const box of builderTileBoxes(game, w, h)) {
+      const shake = game.shake > 0 && game.shakeTile === box.id ? Math.sin(this.t * 40) * 6 : 0
+      g.fillStyle = '#f3d7a0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 4
+      g.beginPath()
+      g.roundRect(box.x + shake, box.y, box.w, box.h, 14)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(box.h * 0.48)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(box.id, box.x + box.w / 2 + shake, box.y + box.h / 2)
+    }
+    const prompt = game.done ? 'The lighthouse is lit!' : 'Build the word'
+    this.paintSideButtons(prompt, game.done ? 5 : game.index, game.done, 'A star and a coin')
+  }
+
+  private drawTargets(): void {
+    const game = this.targets
+    if (!game) return
+    document.body.dataset.hut = game.done ? 'reward' : 'play'
+    document.body.dataset.targets = game.done ? 'reward' : 'play'
+    document.body.dataset.need = game.target
+    document.body.dataset.round = String(game.caught)
+    document.body.dataset.targetBusy = game.shot || game.wait > 0 ? '1' : '0'
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    g.fillStyle = '#8ec8ef'
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#f0d7a2'
+    g.fillRect(0, h * 0.62, w, h * 0.38)
+    g.fillStyle = '#7dbe6a'
+    g.fillRect(0, h * 0.58, w, h * 0.08)
+    if (game.mode === 'math') {
+      this.paintCountGroup(g, game.countA, w * 0.38, h * 0.28, Math.min(w, h) * 0.035)
+      if (game.countB > 0) {
+        g.fillStyle = '#4a2810'
+        g.font = `700 ${Math.round(h * 0.05)}px "Trebuchet MS", sans-serif`
+        g.textAlign = 'center'
+        g.fillText('+', w * 0.5, h * 0.28)
+        this.paintCountGroup(g, game.countB, w * 0.62, h * 0.28, Math.min(w, h) * 0.035)
+        g.fillText(game.prompt, w * 0.5, h * 0.36)
+      }
+    }
+    const boxes = targetBoxes(game, w, h, this.reduced ? 0 : this.t)
+    for (const box of boxes) {
+      const bounce = game.bounce > 0 && game.bounceId === box.id ? Math.sin(this.t * 36) * 8 : 0
+      const x = box.x + bounce
+      g.fillStyle = '#c4a574'
+      g.fillRect(x - 4, box.y, 8, h * 0.16)
+      g.fillStyle = '#f4efe4'
+      g.beginPath()
+      g.arc(x, box.y, box.r, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 4
+      g.stroke()
+      g.fillStyle = '#d4543c'
+      g.beginPath()
+      g.arc(x, box.y, box.r * 0.62, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#f4efe4'
+      g.beginPath()
+      g.arc(x, box.y, box.r * 0.28, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(box.r * 0.7)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(box.label, x, box.y + 1)
+      if (game.burst > 0 && box.label === game.target) {
+        g.fillStyle = '#ffe08a'
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 + this.t
+          g.beginPath()
+          g.arc(x + Math.cos(ang) * box.r * 1.2, box.y + Math.sin(ang) * box.r * 1.2, 4, 0, Math.PI * 2)
+          g.fill()
+        }
+      }
+    }
+    if (game.shot) {
+      const box = boxes.find((item) => item.id === game.shot?.id)
+      if (box) {
+        const t = Math.min(1, game.shot.t / 0.38)
+        const ax = w * 0.5 + (box.x - w * 0.5) * t
+        const ay = h * 0.86 + (box.y - h * 0.86) * t
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 4
+        g.beginPath()
+        g.moveTo(ax, ay + 18)
+        g.lineTo(ax, ay - 10)
+        g.stroke()
+        g.fillStyle = '#d4543c'
+        g.beginPath()
+        g.moveTo(ax, ay - 16)
+        g.lineTo(ax - 6, ay - 4)
+        g.lineTo(ax + 6, ay - 4)
+        g.closePath()
+        g.fill()
+      }
+    }
+    const prompt = game.done
+      ? 'Five bullseyes!'
+      : game.mode === 'math'
+        ? game.countB > 0
+          ? `${game.prompt} = ?`
+          : 'How many?'
+        : game.mode === 'sound'
+          ? 'Listen, then tap'
+          : `Find ${game.target}`
+    this.paintSideButtons(prompt, game.caught, game.done, 'A star and a coin')
+  }
+
+  private paintCountGroup(g: CanvasRenderingContext2D, count: number, cx: number, cy: number, r: number): void {
+    const cols = Math.min(5, Math.max(1, count))
+    for (let i = 0; i < count; i++) {
+      const col = i % cols
+      const row = Math.floor(i / cols)
+      const x = cx + (col - (cols - 1) / 2) * r * 2.3
+      const y = cy + row * r * 2.3
+      g.fillStyle = '#e25b4a'
+      g.beginPath()
+      g.arc(x, y, r, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 2
+      g.stroke()
+    }
+  }
+
+  private drawRangeProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
+    g.fillStyle = 'rgba(60, 36, 16, 0.22)'
+    g.beginPath()
+    g.ellipse(footX, footY + tp * 0.08, tp * 1.5, tp * 0.28, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#8a5a32'
+    g.fillRect(footX - tp * 1.35, footY - tp * 1.55, tp * 0.22, tp * 1.55)
+    g.fillRect(footX + tp * 1.13, footY - tp * 1.55, tp * 0.22, tp * 1.55)
+    g.fillStyle = '#c4503a'
+    g.beginPath()
+    g.moveTo(footX - tp * 1.7, footY - tp * 1.45)
+    g.lineTo(footX, footY - tp * 2.35)
+    g.lineTo(footX + tp * 1.7, footY - tp * 1.45)
+    g.closePath()
+    g.fill()
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 3
+    g.stroke()
+    g.fillStyle = '#f4efe4'
+    g.beginPath()
+    g.arc(footX, footY - tp * 0.85, tp * 0.42, 0, Math.PI * 2)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#d4543c'
+    g.beginPath()
+    g.arc(footX, footY - tp * 0.85, tp * 0.24, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#f4efe4'
+    g.beginPath()
+    g.arc(footX, footY - tp * 0.85, tp * 0.1, 0, Math.PI * 2)
+    g.fill()
+  }
+
   private drawHut(): void {
     const visit = this.visit
     if (!visit) return
@@ -2734,6 +3340,37 @@ export class Overworld {
   }
 
   /** Sounds say listen. Word levels show the picture and the letters already collected. */
+  private drawMathTray(): void {
+    const prompt = this.mathPrompt()
+    if (!prompt) return
+    const g = this.g
+    const tp = this.tilePx
+    const w = Math.min(this.devW * 0.42, tp * 5.4)
+    const h = tp * 1.45
+    const x = this.devW / 2 - w / 2
+    const y = tp * 1.35
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 3
+    g.beginPath()
+    g.roundRect(x, y, w, h, 16)
+    g.fill()
+    g.stroke()
+    if (prompt.level === 9) {
+      this.paintCountGroup(g, prompt.count, this.devW / 2, y + h * 0.52, Math.max(10, tp * 0.2))
+    } else {
+      this.paintCountGroup(g, prompt.a, this.devW / 2 - tp * 1.5, y + h * 0.42, Math.max(8, tp * 0.16))
+      g.fillStyle = '#4a2810'
+      g.font = `700 ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText('+', this.devW / 2, y + h * 0.42)
+      this.paintCountGroup(g, prompt.b, this.devW / 2 + tp * 1.5, y + h * 0.42, Math.max(8, tp * 0.16))
+      g.fillStyle = '#4a2810'
+      g.fillText(`${prompt.a} + ${prompt.b}`, this.devW / 2, y + h * 0.82)
+    }
+  }
+
   private drawPhonicsTray(): void {
     const g = this.g
     const tp = this.tilePx
@@ -3114,7 +3751,8 @@ export class Overworld {
     g.fillText(`★ ${this.progress.stars}`, x + tp * 0.25, y + h / 2 + 1)
     g.fillStyle = '#24312b'
     g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
-    if (this.level >= 3) this.drawPhonicsTray()
+    if (this.level === 9 || this.level === 10) this.drawMathTray()
+    else if (this.level >= 3) this.drawPhonicsTray()
     document.body.dataset.level = String(this.level)
     if (performance.now() < this.toastUntil) {
       g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`

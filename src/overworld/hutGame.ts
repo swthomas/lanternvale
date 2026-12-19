@@ -6,7 +6,7 @@ const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
 export const HUT_ROUNDS = 5
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
-export type DoorKind = 'hut' | 'treehouse' | 'market' | 'cottage'
+export type DoorKind = 'hut' | 'treehouse' | 'market' | 'cottage' | 'lighthouse' | 'targets'
 export type BuildingDoor = { id: string; kind: DoorKind; x: number; y: number }
 
 export type HutRound = { target: string; cards: string[] }
@@ -88,6 +88,16 @@ export function buildingDoors(map: OverMap): BuildingDoor[] {
   if (cottage) {
     const spot = standNear(map, cottage.x, cottage.y + 0.35)
     if (spot) doors.push({ id: 'cottage', kind: 'cottage', x: spot.x, y: spot.y })
+  }
+  const light = map.props.find((prop) => prop.kind === 'lighthouse')
+  if (light) {
+    const spot = standNear(map, light.x, light.y + 0.35)
+    if (spot) doors.push({ id: 'lighthouse', kind: 'lighthouse', x: spot.x, y: spot.y })
+  }
+  const range = map.props.find((prop) => prop.kind === 'targets')
+  if (range) {
+    const spot = standNear(map, range.x, range.y + 0.45)
+    if (spot) doors.push({ id: 'targets', kind: 'targets', x: spot.x, y: spot.y })
   }
   return doors
 }
