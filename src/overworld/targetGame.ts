@@ -197,9 +197,10 @@ export function targetBoxes(game: TargetGame, width: number, height: number, tim
   return game.marks.map((mark, index) => {
     const x = width * (0.16 + (index + 0.5) * (0.68 / count))
     const bob = Math.sin(time * 1.6 + index) * height * 0.018
-    const slide = Math.sin(time * 0.7 + index * 1.3) * width * 0.012
+    const slide = Math.sin(time * 0.7 + index * 1.3) * width * 0.004
     const y = height * 0.46 + bob
-    return { id: mark.id, label: mark.label, x: x + slide, y, r: Math.min(width, height) * 0.075 }
+    const span = (width * 0.68) / count
+    return { id: mark.id, label: mark.label, x: x + slide, y, r: Math.min(Math.min(width, height) * 0.075, span * 0.4) }
   })
 }
 

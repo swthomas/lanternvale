@@ -7,7 +7,7 @@ import { buildPhonicsWorld } from '../src/overworld/phonicsMap.ts'
 import { buildingDoors } from '../src/overworld/hutGame.ts'
 import { canStand } from '../src/overworld/physics.ts'
 import { pointInPolygon, insidePond } from '../src/overworld/map.ts'
-import { currentBuilder, startBuilder, tapBuilder, tickBuilder } from '../src/overworld/wordBuilder.ts'
+import { builderSlotLayout, builderTileBoxes, currentBuilder, startBuilder, tapBuilder, tickBuilder } from '../src/overworld/wordBuilder.ts'
 import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets } from '../src/overworld/targetGame.ts'
 
 const steady = () => 0.2
@@ -102,6 +102,24 @@ test('levels 9 and 10 count and add within ten, and old saves still load', () =>
   const next = loadSave(JSON.stringify({ world: { level: 10, level8Done: true, level9Done: true, mathIndex: 4 } }))
   assert.equal(next.world.level, 10)
   assert.equal(next.world.mathIndex, 4)
+})
+
+test('word builder answer slots stay clear of the letter tiles', () => {
+  for (const [width, height] of [
+    [1280, 800],
+    [768, 1024],
+    [1024, 768],
+  ] as const) {
+    const game = startBuilder(steady)
+    const slots = builderSlotLayout(width, height)
+    const tiles = builderTileBoxes(game, width, height)
+    const slotBottom = slots.y + slots.size
+    assert.ok(slots.tileTop - slotBottom >= 24, `${width}x${height} gap ${slots.tileTop - slotBottom}`)
+    for (const tile of tiles) {
+      assert.ok(tile.y >= slots.tileTop - 0.5)
+      assert.ok(tile.y + tile.h < height - 64, `${width}x${height} tile hits the buttons`)
+    }
+  }
 })
 
 test('the lighthouse and target range stand on land with a door the hero can leave', () => {

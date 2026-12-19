@@ -107,13 +107,24 @@ export type BuilderBox = { id: string; x: number; y: number; w: number; h: numbe
 export function builderTileBoxes(game: BuilderGame, width: number, height: number): BuilderBox[] {
   const count = game.tiles.length
   const gap = Math.max(10, width * 0.016)
-  const w = Math.min(width * 0.14, (width * 0.86 - gap * (count - 1)) / count)
-  const h = w * 1.05
+  const w = Math.min(width * 0.118, (width * 0.9 - gap * (count - 1)) / count)
+  const h = Math.min(w * 0.98, height * 0.145, 118)
   const total = count * w + (count - 1) * gap
   const x0 = (width - total) / 2
   const buttonTop = height - Math.max(64, height * 0.075) - 22
-  const y = Math.min(height * 0.62, buttonTop - h - 18)
+  const y = buttonTop - h - 16
   return game.tiles.map((letter, index) => ({ id: letter, x: x0 + index * (w + gap), y, w, h }))
+}
+
+/** Answer slots sit above the letter tiles, with a clear gap between the two rows. */
+export function builderSlotLayout(width: number, height: number): { x: number; y: number; size: number; gap: number; tileTop: number } {
+  const tiles = builderTileBoxes({ tiles: ['A', 'B', 'C', 'D', 'E', 'F'] } as BuilderGame, width, height)
+  const tileTop = tiles[0]?.y ?? height * 0.7
+  const size = Math.min(width * 0.078, height * 0.078, 72)
+  const gap = size * 0.22
+  const y = tileTop - Math.max(28, height * 0.035) - size
+  const x = width * 0.5 - (size * 3 + gap * 2) / 2
+  return { x, y, size, gap, tileTop }
 }
 
 export function hitBuilderTile(game: BuilderGame, sx: number, sy: number, width: number, height: number): string | null {

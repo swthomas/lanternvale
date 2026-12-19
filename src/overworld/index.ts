@@ -7,7 +7,7 @@ import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type 
 import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { ADD_ROUNDS, COUNT_ROUNDS, mathAnswer, mathRoundCount } from './mathLevels'
-import { builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
+import { builderSlotLayout, builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
 import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets, type TargetGame } from './targetGame'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
@@ -2938,95 +2938,194 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    const sky = g.createLinearGradient(0, 0, 0, h)
-    sky.addColorStop(0, '#f3d7a4')
-    sky.addColorStop(0.55, '#f7e7c4')
-    sky.addColorStop(1, '#e7c48a')
-    g.fillStyle = sky
-    g.fillRect(0, 0, w, h)
-    const glow = game.glow > 0 ? game.glow : game.done ? 0.7 : 0.15
-    g.save()
-    g.globalAlpha = 0.25 + glow * 0.55
-    g.fillStyle = '#ffe08a'
-    g.beginPath()
-    g.moveTo(w * 0.5, h * 0.2)
-    g.lineTo(w * 0.08, h * 0.08)
-    g.lineTo(w * 0.92, h * 0.08)
-    g.closePath()
-    g.fill()
-    g.restore()
-    g.fillStyle = '#f4efe4'
-    g.strokeStyle = '#6b3d22'
-    g.lineWidth = 4
-    g.beginPath()
-    g.moveTo(w * 0.42, h * 0.62)
-    g.lineTo(w * 0.46, h * 0.22)
-    g.lineTo(w * 0.54, h * 0.22)
-    g.lineTo(w * 0.58, h * 0.62)
-    g.closePath()
-    g.fill()
-    g.stroke()
-    g.fillStyle = '#c4503a'
-    g.fillRect(w * 0.455, h * 0.34, w * 0.09, h * 0.045)
-    g.fillRect(w * 0.448, h * 0.48, w * 0.104, h * 0.045)
-    g.fillStyle = glow > 0.4 ? '#ffe08a' : '#f6d98a'
-    g.beginPath()
-    g.roundRect(w * 0.455, h * 0.2, w * 0.09, h * 0.07, 8)
-    g.fill()
-    g.stroke()
+    const slots = builderSlotLayout(w, h)
+    const glow = game.glow > 0 ? game.glow : game.done ? 0.85 : 0.12
+    this.paintLighthouseScene(g, w, h, slots.y, glow)
     if (word) {
-      const pic = Math.min(w, h) * 0.16
+      const pic = Math.min(w, h) * 0.13
+      const picY = slots.y - pic * 0.72
       g.fillStyle = '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
       g.beginPath()
-      g.roundRect(w * 0.5 - pic / 2, h * 0.4, pic, pic * 0.82, 14)
+      g.roundRect(w * 0.5 - pic / 2, picY - pic * 0.42, pic, pic * 0.78, 14)
       g.fill()
       g.stroke()
-      if (!drawWordPicture(g, word.word, w * 0.5, h * 0.4 + pic * 0.4, pic * 0.62)) {
+      if (!drawWordPicture(g, word.word, w * 0.5, picY, pic * 0.58)) {
         g.fillStyle = '#4a2810'
         g.font = `700 ${Math.round(pic * 0.28)}px "Trebuchet MS", sans-serif`
         g.textAlign = 'center'
         g.textBaseline = 'middle'
-        g.fillText(word.word, w * 0.5, h * 0.4 + pic * 0.4)
+        g.fillText(word.word, w * 0.5, picY)
       }
     }
-    const slot = Math.min(w * 0.12, h * 0.1)
-    const gap = slot * 0.18
-    const x0 = w * 0.5 - (slot * 3 + gap * 2) / 2
-    const y = h * 0.56
     for (let i = 0; i < 3; i++) {
-      const x = x0 + i * (slot + gap)
-      g.fillStyle = i < game.step ? '#ffe7a8' : '#fff6e0'
+      const x = slots.x + i * (slots.size + slots.gap)
+      g.fillStyle = i < game.step ? '#ffe7a8' : '#fffaf0'
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 3
       g.beginPath()
-      g.roundRect(x, y, slot, slot, 12)
+      g.roundRect(x, slots.y, slots.size, slots.size, 12)
       g.fill()
       g.stroke()
       if (word && i < game.step) {
         g.fillStyle = '#4a2810'
-        g.font = `700 ${Math.round(slot * 0.55)}px "Trebuchet MS", sans-serif`
+        g.font = `700 ${Math.round(slots.size * 0.55)}px "Trebuchet MS", sans-serif`
         g.textAlign = 'center'
         g.textBaseline = 'middle'
-        g.fillText(word.letters[i], x + slot / 2, y + slot / 2)
+        g.fillText(word.letters[i], x + slots.size / 2, slots.y + slots.size / 2)
       }
     }
     for (const box of builderTileBoxes(game, w, h)) {
       const shake = game.shake > 0 && game.shakeTile === box.id ? Math.sin(this.t * 40) * 6 : 0
-      g.fillStyle = '#f3d7a0'
+      g.fillStyle = '#f6e2b4'
       g.strokeStyle = '#6b3d22'
       g.lineWidth = 4
       g.beginPath()
       g.roundRect(box.x + shake, box.y, box.w, box.h, 14)
       g.fill()
       g.stroke()
+      g.fillStyle = 'rgba(255, 248, 230, 0.55)'
+      g.beginPath()
+      g.roundRect(box.x + shake + 8, box.y + 7, box.w - 16, box.h * 0.22, 8)
+      g.fill()
       g.fillStyle = '#4a2810'
       g.font = `700 ${Math.round(box.h * 0.48)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(box.id, box.x + box.w / 2 + shake, box.y + box.h / 2)
+      g.fillText(box.id, box.x + box.w / 2 + shake, box.y + box.h / 2 + 2)
     }
     const prompt = game.done ? 'The lighthouse is lit!' : 'Build the word'
     this.paintSideButtons(prompt, game.done ? 5 : game.index, game.done, 'A star and a coin')
+  }
+
+  private paintLighthouseScene(g: CanvasRenderingContext2D, w: number, h: number, shoreY: number, glow: number): void {
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.62)
+    sky.addColorStop(0, '#6f8fb8')
+    sky.addColorStop(0.38, '#f0b27a')
+    sky.addColorStop(0.72, '#f6d7a2')
+    sky.addColorStop(1, '#f3c98a')
+    g.fillStyle = sky
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = 'rgba(255, 236, 196, 0.55)'
+    g.beginPath()
+    g.arc(w * 0.78, h * 0.2, Math.min(w, h) * 0.07, 0, Math.PI * 2)
+    g.fill()
+    const horizon = Math.min(shoreY - 36, h * 0.46)
+    const sea = g.createLinearGradient(0, horizon, 0, shoreY + 40)
+    sea.addColorStop(0, '#7eb7c8')
+    sea.addColorStop(0.45, '#3e8eae')
+    sea.addColorStop(1, '#2a6f8c')
+    g.fillStyle = sea
+    g.fillRect(0, horizon, w, h - horizon)
+    g.strokeStyle = 'rgba(255, 248, 230, 0.45)'
+    g.lineWidth = 2
+    for (let i = 0; i < 5; i++) {
+      const y = horizon + 16 + i * 14
+      g.beginPath()
+      g.moveTo(0, y)
+      g.bezierCurveTo(w * 0.25, y + 6, w * 0.6, y - 5, w, y + 2)
+      g.stroke()
+    }
+    g.fillStyle = '#e7c48a'
+    g.beginPath()
+    g.moveTo(0, shoreY + 28)
+    g.quadraticCurveTo(w * 0.3, shoreY - 8, w * 0.62, shoreY + 18)
+    g.quadraticCurveTo(w * 0.84, shoreY + 36, w, shoreY + 10)
+    g.lineTo(w, h)
+    g.lineTo(0, h)
+    g.closePath()
+    g.fill()
+    const cx = w * 0.5
+    const base = shoreY + 8
+    const top = Math.max(h * 0.16, base - Math.min(h * 0.42, 280))
+    const beamY = top + 28
+    if (glow > 0.2) {
+      g.save()
+      g.globalAlpha = 0.18 + glow * 0.45
+      const beam = g.createLinearGradient(cx, beamY, w * 0.08, beamY - 30)
+      beam.addColorStop(0, '#ffe7a0')
+      beam.addColorStop(1, 'rgba(255, 220, 120, 0)')
+      g.fillStyle = beam
+      g.beginPath()
+      g.moveTo(cx, beamY)
+      g.lineTo(w * 0.02, beamY - h * 0.08)
+      g.lineTo(w * 0.02, beamY + h * 0.05)
+      g.closePath()
+      g.fill()
+      g.beginPath()
+      g.moveTo(cx, beamY)
+      g.lineTo(w * 0.98, beamY - h * 0.06)
+      g.lineTo(w * 0.98, beamY + h * 0.07)
+      g.closePath()
+      g.fill()
+      g.restore()
+    }
+    g.fillStyle = '#8d8478'
+    g.beginPath()
+    g.moveTo(cx - 46, base)
+    g.lineTo(cx - 34, base - 22)
+    g.lineTo(cx + 34, base - 22)
+    g.lineTo(cx + 48, base)
+    g.closePath()
+    g.fill()
+    g.save()
+    g.beginPath()
+    g.moveTo(cx - 28, base - 18)
+    g.lineTo(cx - 18, top + 36)
+    g.lineTo(cx + 18, top + 36)
+    g.lineTo(cx + 28, base - 18)
+    g.closePath()
+    g.clip()
+    const towerH = base - 18 - (top + 36)
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = i % 2 === 0 ? '#f7f1e6' : '#c4503a'
+      g.fillRect(cx - 32, top + 36 + (towerH * i) / 6, 64, towerH / 6 + 1)
+    }
+    g.restore()
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 3
+    g.beginPath()
+    g.moveTo(cx - 28, base - 18)
+    g.lineTo(cx - 18, top + 36)
+    g.lineTo(cx + 18, top + 36)
+    g.lineTo(cx + 28, base - 18)
+    g.closePath()
+    g.stroke()
+    g.fillStyle = '#d9c4a0'
+    g.fillRect(cx - 26, top + 30, 52, 8)
+    g.strokeRect(cx - 26, top + 30, 52, 8)
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 2
+    for (let i = 0; i < 7; i++) {
+      const rx = cx - 24 + i * 8
+      g.beginPath()
+      g.moveTo(rx, top + 30)
+      g.lineTo(rx, top + 18)
+      g.stroke()
+    }
+    g.beginPath()
+    g.moveTo(cx - 26, top + 18)
+    g.lineTo(cx + 26, top + 18)
+    g.stroke()
+    g.fillStyle = glow > 0.35 ? '#ffe08a' : '#f3e2b0'
+    g.fillRect(cx - 14, top + 4, 28, 26)
+    g.strokeStyle = '#6b3d22'
+    g.strokeRect(cx - 14, top + 4, 28, 26)
+    g.beginPath()
+    g.moveTo(cx, top + 4)
+    g.lineTo(cx, top + 30)
+    g.moveTo(cx - 14, top + 17)
+    g.lineTo(cx + 14, top + 17)
+    g.stroke()
+    g.fillStyle = '#8a3b2c'
+    g.beginPath()
+    g.moveTo(cx - 18, top + 4)
+    g.lineTo(cx, top - 14)
+    g.lineTo(cx + 18, top + 4)
+    g.closePath()
+    g.fill()
+    g.stroke()
   }
 
   private drawTargets(): void {
@@ -3040,12 +3139,7 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    g.fillStyle = '#8ec8ef'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = '#f0d7a2'
-    g.fillRect(0, h * 0.62, w, h * 0.38)
-    g.fillStyle = '#7dbe6a'
-    g.fillRect(0, h * 0.58, w, h * 0.08)
+    this.paintTargetRange(g, w, h)
     if (game.mode === 'math') {
       this.paintCountGroup(g, game.countA, w * 0.38, h * 0.28, Math.min(w, h) * 0.035)
       if (game.countB > 0) {
@@ -3061,27 +3155,40 @@ export class Overworld {
     for (const box of boxes) {
       const bounce = game.bounce > 0 && game.bounceId === box.id ? Math.sin(this.t * 36) * 8 : 0
       const x = box.x + bounce
-      g.fillStyle = '#c4a574'
-      g.fillRect(x - 4, box.y, 8, h * 0.16)
-      g.fillStyle = '#f4efe4'
+      g.fillStyle = 'rgba(48, 28, 12, 0.22)'
+      g.beginPath()
+      g.ellipse(x + 6, box.y + h * 0.16, box.r * 0.7, 7, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#8a5a32'
+      g.fillRect(x - 7, box.y + box.r * 0.2, 14, h * 0.16)
+      g.fillStyle = '#c49258'
+      g.fillRect(x - 7, box.y + box.r * 0.2, 5, h * 0.16)
+      g.fillStyle = '#fffaf0'
       g.beginPath()
       g.arc(x, box.y, box.r, 0, Math.PI * 2)
       g.fill()
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 4
+      g.strokeStyle = '#5a3218'
+      g.lineWidth = 5
       g.stroke()
-      g.fillStyle = '#d4543c'
+      g.fillStyle = '#c44732'
       g.beginPath()
-      g.arc(x, box.y, box.r * 0.62, 0, Math.PI * 2)
+      g.arc(x, box.y, box.r * 0.68, 0, Math.PI * 2)
       g.fill()
-      g.fillStyle = '#f4efe4'
+      g.fillStyle = '#fffaf0'
       g.beginPath()
-      g.arc(x, box.y, box.r * 0.28, 0, Math.PI * 2)
+      g.arc(x, box.y, box.r * 0.4, 0, Math.PI * 2)
       g.fill()
-      g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(box.r * 0.7)}px "Trebuchet MS", sans-serif`
+      g.fillStyle = '#c44732'
+      g.beginPath()
+      g.arc(x, box.y, box.r * 0.16, 0, Math.PI * 2)
+      g.fill()
+      g.lineWidth = 4
+      g.strokeStyle = '#fffaf0'
+      g.font = `800 ${Math.round(box.r * 0.62)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
+      g.strokeText(box.label, x, box.y + 1)
+      g.fillStyle = '#3a220e'
       g.fillText(box.label, x, box.y + 1)
       if (game.burst > 0 && box.label === game.target) {
         g.fillStyle = '#ffe08a'
@@ -3126,6 +3233,85 @@ export class Overworld {
     this.paintSideButtons(prompt, game.caught, game.done, 'A star and a coin')
   }
 
+  private paintTargetRange(g: CanvasRenderingContext2D, w: number, h: number): void {
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.55)
+    sky.addColorStop(0, '#8ec8ef')
+    sky.addColorStop(0.55, '#f3d7a4')
+    sky.addColorStop(1, '#f6e2b0')
+    g.fillStyle = sky
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = 'rgba(255, 250, 240, 0.88)'
+    for (const cloud of [
+      [w * 0.18, h * 0.16, 46],
+      [w * 0.62, h * 0.12, 38],
+      [w * 0.84, h * 0.2, 32],
+    ] as const) {
+      g.beginPath()
+      g.ellipse(cloud[0], cloud[1], cloud[2], cloud[2] * 0.42, 0, 0, Math.PI * 2)
+      g.ellipse(cloud[0] + cloud[2] * 0.55, cloud[1] + 4, cloud[2] * 0.62, cloud[2] * 0.34, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.fillStyle = '#8fbf78'
+    g.beginPath()
+    g.moveTo(0, h * 0.42)
+    g.quadraticCurveTo(w * 0.2, h * 0.3, w * 0.42, h * 0.4)
+    g.quadraticCurveTo(w * 0.7, h * 0.28, w, h * 0.4)
+    g.lineTo(w, h * 0.52)
+    g.lineTo(0, h * 0.52)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#6fa35f'
+    g.beginPath()
+    g.moveTo(0, h * 0.48)
+    g.quadraticCurveTo(w * 0.28, h * 0.4, w * 0.55, h * 0.47)
+    g.quadraticCurveTo(w * 0.8, h * 0.4, w, h * 0.46)
+    g.lineTo(w, h * 0.56)
+    g.lineTo(0, h * 0.56)
+    g.closePath()
+    g.fill()
+    for (let i = 0; i < 9; i++) {
+      const x = w * (0.04 + i * 0.115)
+      const y = h * 0.4 + (i % 2) * 8
+      g.fillStyle = '#6b3d22'
+      g.fillRect(x - 3, y, 6, 28)
+      g.fillStyle = i % 2 === 0 ? '#3f8a48' : '#2f7340'
+      g.beginPath()
+      g.ellipse(x, y - 6, 22, 18, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#5aa85a'
+      g.beginPath()
+      g.ellipse(x - 8, y - 2, 12, 10, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    const grass = g.createLinearGradient(0, h * 0.5, 0, h)
+    grass.addColorStop(0, '#8fbf62')
+    grass.addColorStop(1, '#6ea24a')
+    g.fillStyle = grass
+    g.fillRect(0, h * 0.5, w, h * 0.5)
+    g.fillStyle = 'rgba(255, 244, 196, 0.18)'
+    for (let i = 0; i < 40; i++) {
+      const x = ((i * 97) % 100) / 100 * w
+      const y = h * 0.54 + ((i * 53) % 40) / 100 * h * 0.4
+      g.fillRect(x, y, 3, 7)
+    }
+    g.strokeStyle = '#8a5a32'
+    g.lineWidth = 5
+    g.beginPath()
+    g.moveTo(w * 0.06, h * 0.5)
+    g.lineTo(w * 0.94, h * 0.5)
+    g.moveTo(w * 0.06, h * 0.545)
+    g.lineTo(w * 0.94, h * 0.545)
+    g.stroke()
+    g.fillStyle = '#6b3d22'
+    for (let i = 0; i < 12; i++) {
+      const x = w * (0.07 + i * 0.078)
+      g.fillRect(x, h * 0.475, 8, h * 0.09)
+      g.fillStyle = '#c49258'
+      g.fillRect(x, h * 0.475, 3, h * 0.09)
+      g.fillStyle = '#6b3d22'
+    }
+  }
+
   private paintCountGroup(g: CanvasRenderingContext2D, count: number, cx: number, cy: number, r: number): void {
     const cols = Math.min(5, Math.max(1, count))
     for (let i = 0; i < count; i++) {
@@ -3144,35 +3330,65 @@ export class Overworld {
   }
 
   private drawRangeProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
-    g.fillStyle = 'rgba(60, 36, 16, 0.22)'
+    g.fillStyle = 'rgba(48, 28, 12, 0.24)'
     g.beginPath()
-    g.ellipse(footX, footY + tp * 0.08, tp * 1.5, tp * 0.28, 0, 0, Math.PI * 2)
+    g.ellipse(footX + tp * 0.08, footY + tp * 0.1, tp * 1.7, tp * 0.32, 0, 0, Math.PI * 2)
     g.fill()
+    g.fillStyle = '#a56b3c'
+    g.fillRect(footX - tp * 1.45, footY - tp * 0.28, tp * 2.9, tp * 0.28)
     g.fillStyle = '#8a5a32'
-    g.fillRect(footX - tp * 1.35, footY - tp * 1.55, tp * 0.22, tp * 1.55)
-    g.fillRect(footX + tp * 1.13, footY - tp * 1.55, tp * 0.22, tp * 1.55)
-    g.fillStyle = '#c4503a'
+    g.fillRect(footX - tp * 1.28, footY - tp * 1.62, tp * 0.2, tp * 1.4)
+    g.fillRect(footX + tp * 1.08, footY - tp * 1.62, tp * 0.2, tp * 1.4)
+    g.fillStyle = '#c49258'
+    g.fillRect(footX - tp * 1.28, footY - tp * 1.62, tp * 0.07, tp * 1.4)
+    g.fillRect(footX + tp * 1.08, footY - tp * 1.62, tp * 0.07, tp * 1.4)
+    g.fillStyle = '#7a4a28'
     g.beginPath()
-    g.moveTo(footX - tp * 1.7, footY - tp * 1.45)
-    g.lineTo(footX, footY - tp * 2.35)
-    g.lineTo(footX + tp * 1.7, footY - tp * 1.45)
+    g.moveTo(footX - tp * 1.85, footY - tp * 1.48)
+    g.lineTo(footX, footY - tp * 2.55)
+    g.lineTo(footX + tp * 1.85, footY - tp * 1.48)
     g.closePath()
     g.fill()
-    g.strokeStyle = '#6b3d22'
-    g.lineWidth = 3
-    g.stroke()
-    g.fillStyle = '#f4efe4'
+    g.save()
+    g.clip()
+    for (let row = 0; row < 5; row++) {
+      const y = footY - tp * 2.45 + row * tp * 0.2
+      g.fillStyle = row % 2 === 0 ? '#c46a45' : '#a65338'
+      g.fillRect(footX - tp * 1.9, y, tp * 3.8, tp * 0.18)
+      g.strokeStyle = 'rgba(74, 40, 16, 0.35)'
+      g.lineWidth = 1
+      for (let col = 0; col < 8; col++) {
+        const x = footX - tp * 1.7 + col * tp * 0.46 + (row % 2) * tp * 0.18
+        g.strokeRect(x, y, tp * 0.4, tp * 0.16)
+      }
+    }
+    g.restore()
+    g.strokeStyle = '#5a3218'
+    g.lineWidth = Math.max(2, tp * 0.06)
     g.beginPath()
-    g.arc(footX, footY - tp * 0.85, tp * 0.42, 0, Math.PI * 2)
+    g.moveTo(footX - tp * 1.85, footY - tp * 1.48)
+    g.lineTo(footX, footY - tp * 2.55)
+    g.lineTo(footX + tp * 1.85, footY - tp * 1.48)
+    g.closePath()
+    g.stroke()
+    g.fillStyle = '#6b3d22'
+    g.fillRect(footX - tp * 1.55, footY - tp * 1.52, tp * 3.1, tp * 0.1)
+    g.fillStyle = '#fffaf0'
+    g.beginPath()
+    g.arc(footX, footY - tp * 0.95, tp * 0.46, 0, Math.PI * 2)
     g.fill()
     g.stroke()
-    g.fillStyle = '#d4543c'
+    g.fillStyle = '#c44732'
     g.beginPath()
-    g.arc(footX, footY - tp * 0.85, tp * 0.24, 0, Math.PI * 2)
+    g.arc(footX, footY - tp * 0.95, tp * 0.3, 0, Math.PI * 2)
     g.fill()
-    g.fillStyle = '#f4efe4'
+    g.fillStyle = '#fffaf0'
     g.beginPath()
-    g.arc(footX, footY - tp * 0.85, tp * 0.1, 0, Math.PI * 2)
+    g.arc(footX, footY - tp * 0.95, tp * 0.16, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#c44732'
+    g.beginPath()
+    g.arc(footX, footY - tp * 0.95, tp * 0.07, 0, Math.PI * 2)
     g.fill()
   }
 
@@ -3345,29 +3561,44 @@ export class Overworld {
     if (!prompt) return
     const g = this.g
     const tp = this.tilePx
-    const w = Math.min(this.devW * 0.42, tp * 5.4)
-    const h = tp * 1.45
-    const x = this.devW / 2 - w / 2
-    const y = tp * 1.35
+    const cssW = this.canvas.clientWidth || this.devW
+    const cssH = this.canvas.clientHeight || this.devH
+    const sx = this.devW / Math.max(1, cssW)
+    const sy = this.devH / Math.max(1, cssH)
+    const grown = { x: 16 * sx, y: 6 * sy, w: 196 * sx, h: 74 * sy }
+    const purse = { x: this.devW - tp * 3.35, y: tp * 0.25, w: tp * 3.1, h: tp * 0.8 }
+    const rows = prompt.level === 9 && prompt.count > 5 ? 2 : 1
+    const w = Math.min(this.devW * 0.4, Math.max(200, tp * (prompt.level === 9 ? 4.2 : 4.8)))
+    const tall = prompt.level === 10 && (prompt.a > 5 || prompt.b > 5)
+    const h = (prompt.level === 9 ? (rows === 2 ? 92 : 74) : tall ? 100 : 84) * Math.min(1.15, sy)
+    let x = this.devW / 2 - w / 2
+    let y = Math.max(10 * sy, 8)
+    const hits = (box: { x: number; y: number; w: number; h: number }) =>
+      !(x + w + 10 <= box.x || box.x + box.w + 10 <= x || y + h + 8 <= box.y || box.y + box.h + 8 <= y)
+    if (hits(grown) || hits(purse)) y = Math.max(grown.y + grown.h, purse.y + purse.h) + 10
+    if (x < grown.x + grown.w + 10) x = grown.x + grown.w + 10
+    if (x + w > purse.x - 10) x = purse.x - 10 - w
     g.fillStyle = '#fff6e0'
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 3
     g.beginPath()
-    g.roundRect(x, y, w, h, 16)
+    g.roundRect(x, y, w, h, 14)
     g.fill()
     g.stroke()
+    const mid = x + w / 2
     if (prompt.level === 9) {
-      this.paintCountGroup(g, prompt.count, this.devW / 2, y + h * 0.52, Math.max(10, tp * 0.2))
+      this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), Math.max(8, Math.min(12, h * 0.16)))
     } else {
-      this.paintCountGroup(g, prompt.a, this.devW / 2 - tp * 1.5, y + h * 0.42, Math.max(8, tp * 0.16))
+      const r = Math.max(7, Math.min(11, h * 0.13))
+      this.paintCountGroup(g, prompt.a, mid - w * 0.28, y + h * 0.38, r)
       g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
+      g.font = `700 ${Math.round(h * 0.28)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText('+', this.devW / 2, y + h * 0.42)
-      this.paintCountGroup(g, prompt.b, this.devW / 2 + tp * 1.5, y + h * 0.42, Math.max(8, tp * 0.16))
+      g.fillText('+', mid, y + h * 0.36)
+      this.paintCountGroup(g, prompt.b, mid + w * 0.28, y + h * 0.38, r)
       g.fillStyle = '#4a2810'
-      g.fillText(`${prompt.a} + ${prompt.b}`, this.devW / 2, y + h * 0.82)
+      g.fillText(`${prompt.a} + ${prompt.b}`, mid, y + h * 0.74)
     }
   }
 
