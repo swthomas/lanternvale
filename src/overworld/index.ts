@@ -1517,7 +1517,7 @@ export class Overworld {
     }
     if (this.level === 15) {
       const round = l15Round(this.mathIndex)
-      return round ? { level: 15, text: `10 + ${round.ones} = ${round.answer}`, answer: String(round.answer), ones: round.ones } : null
+      return round ? { level: 15, text: `10 + ${round.ones} = ?`, answer: String(round.answer), ones: round.ones } : null
     }
     if (this.level === 16) {
       const round = l16Round(this.mathIndex)
@@ -4430,16 +4430,26 @@ export class Overworld {
     const grown = { x: 16 * sx, y: 6 * sy, w: 196 * sx, h: 74 * sy }
     const purse = { x: this.devW - tp * 3.35, y: tp * 0.25, w: tp * 3.1, h: tp * 0.8 }
     const rows = prompt.level === 9 && prompt.count > 5 ? 2 : 1
-    const w = Math.min(this.devW * 0.52, Math.max(200, tp * (prompt.level === 15 ? 6.4 : prompt.level === 9 ? 4.2 : 4.8)))
+    const leftLimit = grown.x + grown.w + 12
+    const rightLimit = purse.x - 12
+    const w =
+      prompt.level === 15
+        ? Math.min(Math.max(240, rightLimit - leftLimit), Math.max(280, tp * 6.2))
+        : Math.min(this.devW * 0.4, Math.max(200, tp * (prompt.level === 9 ? 4.2 : 4.8)))
     const tall = (prompt.level === 10 && (prompt.a > 5 || prompt.b > 5)) || (prompt.level === 12 && prompt.a > 5) || prompt.level === 15
     const h = (prompt.level === 9 ? (rows === 2 ? 92 : 74) : tall ? 108 : 84) * Math.min(1.15, sy)
     let x = this.devW / 2 - w / 2
     let y = Math.max(10 * sy, 8)
     const hits = (box: { x: number; y: number; w: number; h: number }) =>
       !(x + w + 10 <= box.x || box.x + box.w + 10 <= x || y + h + 8 <= box.y || box.y + box.h + 8 <= y)
-    if (hits(grown) || hits(purse) || prompt.level === 15) y = Math.max(y, grown.y + grown.h, purse.y + purse.h, tp * 1.7) + 10
-    if (x < grown.x + grown.w + 10) x = grown.x + grown.w + 10
-    if (x + w > this.devW - tp * 3.6) x = Math.max(grown.x + grown.w + 10, this.devW - tp * 3.6 - w)
+    if (prompt.level === 15) {
+      if (x < leftLimit) x = leftLimit
+      if (x + w > rightLimit) x = Math.max(leftLimit, rightLimit - w)
+    } else {
+      if (hits(grown) || hits(purse)) y = Math.max(grown.y + grown.h, purse.y + purse.h) + 10
+      if (x < grown.x + grown.w + 10) x = grown.x + grown.w + 10
+      if (x + w > purse.x - 10) x = purse.x - 10 - w
+    }
     g.fillStyle = '#fff6e0'
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 3
@@ -4449,12 +4459,12 @@ export class Overworld {
     g.stroke()
     const mid = x + w / 2
     if (prompt.level === 15) {
-      this.paintTenFrame(g, prompt.b, x + 16, y + 14, w - 32, h - 42)
+      this.paintTenFrame(g, prompt.b, x + 12, y + 10, w - 24, h - 40)
       g.fillStyle = '#4a2810'
       g.font = `700 ${Math.round(h * 0.22)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(`10 + ${prompt.b} = ${prompt.answer}`, mid, y + h - 16)
+      g.fillText(`10 + ${prompt.b} = ?`, mid, y + h - 16)
     } else if (prompt.level === 9) {
       this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), Math.max(8, Math.min(12, h * 0.16)))
     } else if (prompt.level === 12) {
@@ -4493,10 +4503,13 @@ export class Overworld {
   }
 
   private paintTenFrame(g: CanvasRenderingContext2D, ones: number, x: number, y: number, w: number, h: number): void {
-    const cell = Math.min(h / 2 - 2, w / 12)
+    const extraCols = Math.min(5, Math.max(1, ones))
+    const gapCells = 0.55
+    const cell = Math.min(h / 2 - 2, (w - 8) / (5 + gapCells + extraCols))
     const frameW = cell * 5
     const frameH = cell * 2
-    const left = x
+    const groupW = cell * (5 + gapCells + extraCols)
+    const left = x + (w - groupW) / 2
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 2
     for (let i = 0; i < 10; i++) {
@@ -4508,7 +4521,7 @@ export class Overworld {
       g.arc(cx + cell / 2, cy + cell / 2, cell * 0.28, 0, Math.PI * 2)
       g.fill()
     }
-    const extraX = left + frameW + cell * 0.7
+    const extraX = left + frameW + cell * gapCells
     for (let i = 0; i < ones; i++) {
       const cx = extraX + (i % 5) * cell
       const cy = y + Math.floor(i / 5) * cell
