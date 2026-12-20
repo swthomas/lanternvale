@@ -319,6 +319,7 @@ export class Overworld {
   private guideAge = 0
   private guideLetter = ''
   private guideAnchor = { x: 0, y: 0 }
+  private idleFor = 0
   private shake = 0
   private knockT = 0
   private knockX = 0
@@ -1311,6 +1312,8 @@ export class Overworld {
         if (this.blend.life <= 0) this.blend = null
       }
       this.stepGate()
+      if (moved > 0.004 || this.passportOpen) this.idleFor = 0
+      else this.idleFor += dt
       if (this.doorCool <= 0 && moved > 0.004) {
         const door = doorUnderfoot(buildingDoors(this.map), this.body.x, this.body.y)
         if (door) this.enterDoor(door)
@@ -4538,25 +4541,37 @@ export class Overworld {
       const lift = pressed ? 4 : 0
       g.save()
       if (visit.faded === index) g.globalAlpha = 0.28
-      g.shadowColor = 'rgba(50, 28, 10, 0.38)'
-      g.shadowBlur = pressed ? 6 : 16
-      g.shadowOffsetY = pressed ? 2 : 8
-      g.fillStyle = '#a56b3c'
-      g.beginPath()
-      g.roundRect(box.x + wiggle, box.y + lift, box.w, box.h, 16)
-      g.fill()
-      g.shadowColor = 'transparent'
-      g.fillStyle = index === visit.cursor ? '#fff1c9' : '#fffaf0'
-      g.beginPath()
-      g.roundRect(box.x + 8 + wiggle, box.y + 8 + lift, box.w - 16, box.h - 16, 10)
-      g.fill()
-      g.lineWidth = index === visit.cursor ? 6 : 3
-      g.strokeStyle = index === visit.cursor ? '#e0a020' : '#6b3d22'
-      g.stroke()
-      drawGlyph(g, letter, box.x + box.w / 2 + wiggle, box.y + box.h / 2 + lift, cardH * 0.55, {
-        fill: '#4a2810',
-        stroke: '#fffaf0',
-        strokeWidth: Math.max(3, cardH * 0.03),
+      const frame = outpostArt(visit.door.kind === 'market' ? 'market-tile.webp' : 'hut-card.webp')
+      if (frame) {
+        g.imageSmoothingEnabled = true
+        g.drawImage(frame, box.x + wiggle, box.y + lift, box.w, box.h)
+        if (index === visit.cursor) {
+          g.strokeStyle = '#e0a020'
+          g.lineWidth = 5
+          g.strokeRect(box.x + wiggle + 3, box.y + lift + 3, box.w - 6, box.h - 6)
+        }
+      } else {
+        g.shadowColor = 'rgba(50, 28, 10, 0.38)'
+        g.shadowBlur = pressed ? 6 : 16
+        g.shadowOffsetY = pressed ? 2 : 8
+        g.fillStyle = '#a56b3c'
+        g.beginPath()
+        g.roundRect(box.x + wiggle, box.y + lift, box.w, box.h, 16)
+        g.fill()
+        g.shadowColor = 'transparent'
+        g.fillStyle = index === visit.cursor ? '#fff1c9' : '#fffaf0'
+        g.beginPath()
+        g.roundRect(box.x + 8 + wiggle, box.y + 8 + lift, box.w - 16, box.h - 16, 10)
+        g.fill()
+        g.lineWidth = index === visit.cursor ? 6 : 3
+        g.strokeStyle = index === visit.cursor ? '#e0a020' : '#6b3d22'
+        g.stroke()
+      }
+      const letterY = box.y + box.h / 2 + lift - (visit.door.kind === 'market' ? cardH * 0.06 : 0)
+      drawGlyph(g, letter, box.x + box.w / 2 + wiggle, letterY, cardH * (visit.door.kind === 'market' ? 0.42 : 0.5), {
+        fill: '#3a220e',
+        stroke: '#fff8ee',
+        strokeWidth: Math.max(2, cardH * 0.02),
       })
       g.restore()
     })
@@ -4643,7 +4658,7 @@ export class Overworld {
   }
 
   private drawHintArrow(): void {
-    if (this.mode !== 'roam' || this.visit) return
+    if (this.mode !== 'roam' || this.visit || this.passportOpen) return
     const letter = this.shownLetter()
     const area = this.letterArea()
     const pool = area ? this.map.letters.filter((item) => item.area === area) : this.map.letters
@@ -4652,21 +4667,34 @@ export class Overworld {
     const sx = this.screenX(cell.x + 0.5)
     const sy = this.screenY(cell.y + 0.45)
     const margin = this.tilePx
-    if (sx > margin && sy > margin && sx < this.devW - margin && sy < this.devH - margin) return
+    const idle = this.idleFor >= 6 && !this.reduced
+    if (!idle && sx > margin && sy > margin && sx < this.devW - margin && sy < this.devH - margin) return
     const edge = Math.max(56, this.tilePx * 1.1)
     const dx = sx - this.devW / 2
     const dy = sy - this.devH / 2
-    if (Math.abs(dx) < this.devW / 2 - edge && Math.abs(dy) < this.devH / 2 - edge) return
+    if (!idle && Math.abs(dx) < this.devW / 2 - edge && Math.abs(dy) < this.devH / 2 - edge) return
     const hw = this.devW / 2 - edge
     const hh = this.devH / 2 - edge
     const fit = 1 / Math.max(Math.abs(dx) / hw, Math.abs(dy) / hh, 1e-6)
-    const x = this.devW / 2 + dx * Math.min(1, fit)
-    const y = this.devH / 2 + dy * Math.min(1, fit)
+    let x = this.devW / 2 + dx * Math.min(1, fit)
+    let y = this.devH / 2 + dy * Math.min(1, fit)
     const ang = Math.atan2(dy, dx)
+    if (idle) {
+      const reach = this.tilePx * 1.15
+      x = this.devW / 2 + Math.cos(ang) * reach
+      y = this.devH / 2 + Math.sin(ang) * reach
+    }
     const g = this.g
+    const pulse = idle ? 1 + Math.sin(this.t * 3.2) * 0.08 : 1
+    const nudge = idle ? Math.sin(this.t * 3.2) * 5 : 0
     g.save()
-    g.translate(x, y)
+    g.translate(x + Math.cos(ang) * nudge, y + Math.sin(ang) * nudge)
     g.rotate(ang)
+    g.scale(pulse, pulse)
+    if (idle) {
+      g.shadowColor = 'rgba(240, 193, 74, 0.9)'
+      g.shadowBlur = 16
+    }
     g.fillStyle = '#ffe08a'
     g.strokeStyle = '#4a2810'
     g.lineWidth = 4
@@ -5603,16 +5631,23 @@ export class Overworld {
     g.roundRect((w - bannerW) / 2, bannerY, bannerW, bannerH, 18)
     g.fill()
     g.stroke()
-    g.fillStyle = '#4a2810'
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    if (visit.done) {
-      g.font = `700 ${Math.round(bannerH * 0.28)}px "Trebuchet MS", sans-serif`
-      g.fillText('Great job!', w / 2, bannerY + bannerH * 0.38)
-    } else {
-      g.font = `800 ${Math.round(bannerH * 0.62)}px Palatino, "Times New Roman", serif`
-      g.fillText(round?.target ?? '', w / 2, bannerY + bannerH * 0.42)
-    }
+      g.fillStyle = '#3a220e'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      if (visit.done) {
+        g.font = `700 ${Math.round(bannerH * 0.28)}px "Trebuchet MS", sans-serif`
+        g.fillText('Great job!', w / 2, bannerY + bannerH * 0.38)
+      } else {
+        const targetCard = outpostArt('cottage-card.webp')
+        const card = Math.min(bannerH * 0.72, 92)
+        if (targetCard) {
+          g.imageSmoothingEnabled = true
+          g.drawImage(targetCard, w / 2 - card / 2, bannerY + bannerH * 0.42 - card / 2, card, card)
+        }
+        g.fillStyle = '#3a220e'
+        g.font = `800 ${Math.round(card * 0.48)}px Palatino, "Times New Roman", serif`
+        g.fillText(round?.target ?? '', w / 2, bannerY + bannerH * 0.42)
+      }
     this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
     if (visit.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
     const exitH = Math.max(64, h * 0.08)
@@ -5671,23 +5706,29 @@ export class Overworld {
       const glow = true
       g.save()
       if (visit.faded === index) g.globalAlpha = 0.28
-      g.shadowColor = glow ? 'rgba(224, 160, 32, 0.7)' : 'rgba(50, 28, 10, 0.35)'
-      g.shadowBlur = glow ? 18 : 12
-      g.shadowOffsetY = 6
-      g.fillStyle = '#a56b3c'
-      g.beginPath()
-      g.roundRect(box.x, box.y, box.w, box.h, 16)
-      g.fill()
-      g.shadowColor = 'transparent'
-      g.fillStyle = '#fffaf0'
-      g.beginPath()
-      g.roundRect(box.x + 8, box.y + 8, box.w - 16, box.h - 16, 10)
-      g.fill()
-      g.lineWidth = glow ? 5 : 3
-      g.strokeStyle = glow ? '#e0a020' : '#6b3d22'
-      g.stroke()
-      g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(cardH * 0.48)}px Palatino, "Times New Roman", serif`
+      const frame = outpostArt('cottage-card.webp')
+      if (frame) {
+        g.imageSmoothingEnabled = true
+        g.drawImage(frame, box.x, box.y, box.w, box.h)
+      } else {
+        g.shadowColor = glow ? 'rgba(224, 160, 32, 0.7)' : 'rgba(50, 28, 10, 0.35)'
+        g.shadowBlur = glow ? 18 : 12
+        g.shadowOffsetY = 6
+        g.fillStyle = '#a56b3c'
+        g.beginPath()
+        g.roundRect(box.x, box.y, box.w, box.h, 16)
+        g.fill()
+        g.shadowColor = 'transparent'
+        g.fillStyle = '#fffaf0'
+        g.beginPath()
+        g.roundRect(box.x + 8, box.y + 8, box.w - 16, box.h - 16, 10)
+        g.fill()
+        g.lineWidth = glow ? 5 : 3
+        g.strokeStyle = glow ? '#e0a020' : '#6b3d22'
+        g.stroke()
+      }
+      g.fillStyle = '#3a220e'
+      g.font = `700 ${Math.round(cardH * 0.42)}px Palatino, "Times New Roman", serif`
       g.fillText(letter, box.x + box.w / 2, box.y + box.h / 2)
       g.restore()
     })
