@@ -33,7 +33,9 @@ await build({
 
 cpSync('public', 'dist', {
   recursive: true,
-  filter: (source) => !/\/(outpost-tent|outpost-interior|hat-sun|hat-cap|hat-captain|hat-crown|companion-puppy|companion-kitten|companion-turtle|companion-bluebird|barn-interior|bakery-interior|lighthouse-interior|range-interior)\.(png|jpg)$/.test(source),
+  filter: (source) =>
+    !/\/(outpost-tent|outpost-interior|hat-sun|hat-cap|hat-captain|hat-crown|companion-puppy|companion-kitten|companion-turtle|companion-bluebird|barn-interior|bakery-interior|lighthouse-interior|range-interior)\.(png|jpg)$/.test(source) &&
+    !/\/(hut_interior|market_interior|treehouse_interior)\.webp$/.test(source),
 })
 
 const html = readFileSync('index.html', 'utf8')

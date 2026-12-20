@@ -3311,15 +3311,17 @@ export class Overworld {
     const h = this.devH
     const water = { x: w * 0.0, y: h * 0.16, w, h: h * 0.84 }
     const deckH = h * 0.18
-    g.fillStyle = '#8ec8d8'
-    g.fillRect(0, 0, w, h)
-    const sea = g.createLinearGradient(0, water.y, 0, h)
-    sea.addColorStop(0, '#d5e7b0')
-    sea.addColorStop(0.16, '#8ed0c4')
-    sea.addColorStop(0.48, '#3c97be')
-    sea.addColorStop(1, '#165e8c')
-    g.fillStyle = sea
-    g.fillRect(0, water.y, w, h - water.y)
+    if (!this.paintCover(g, 'treehouse-interior.webp', w, h)) {
+      g.fillStyle = '#8ec8d8'
+      g.fillRect(0, 0, w, h)
+      const sea = g.createLinearGradient(0, water.y, 0, h)
+      sea.addColorStop(0, '#d5e7b0')
+      sea.addColorStop(0.16, '#8ed0c4')
+      sea.addColorStop(0.48, '#3c97be')
+      sea.addColorStop(1, '#165e8c')
+      g.fillStyle = sea
+      g.fillRect(0, water.y, w, h - water.y)
+    }
     g.save()
     for (let i = 0; i < 8; i++) {
       const y = water.y + 28 + i * (h * 0.085)
@@ -4201,8 +4203,12 @@ export class Overworld {
       g.fillStyle = '#f3e0b5'
       g.strokeStyle = '#8a5a32'
       g.lineWidth = 3
+      const orderW = Math.min(w * 0.42, 340)
+      const orderH = h * 0.2
+      const orderX = w / 2 - orderW / 2
+      const orderY = h * 0.16
       g.beginPath()
-      g.roundRect(w * 0.42, h * 0.22, w * 0.42, h * 0.28, 8)
+      g.roundRect(orderX, orderY, orderW, orderH, 8)
       g.fill()
       g.stroke()
       g.fillStyle = '#4a2810'
@@ -4216,26 +4222,26 @@ export class Overworld {
         const beforeW = g.measureText(before ?? '').width
         const afterW = g.measureText(after ?? '').width
         const total = beforeW + (before ? gap : 0) + blankW + (after ? gap : 0) + afterW
-        let cursor = w * 0.63 - total / 2
+        let cursor = w / 2 - total / 2
         g.textAlign = 'left'
         if (before) {
-          g.fillText(before, cursor, h * 0.34)
+          g.fillText(before, cursor, orderY + orderH * 0.48)
           cursor += beforeW + gap
         }
         const pulse = this.reduced ? 3 : 3 + Math.sin(this.t * 5) * 1.5
         g.strokeStyle = '#e0a020'
         g.lineWidth = pulse
-        g.strokeRect(cursor, h * 0.34 - 22, blankW, 44)
+        g.strokeRect(cursor, orderY + orderH * 0.48 - 22, blankW, 44)
         cursor += blankW + (after ? gap : 0)
-        if (after) g.fillText(after, cursor, h * 0.34)
+        if (after) g.fillText(after, cursor, orderY + orderH * 0.48)
         g.textAlign = 'center'
       } else {
-        g.fillText(`${round.start} - ${round.take} = ?`, w * 0.63, h * 0.3)
+        g.fillText(`${round.start} - ${round.take} = ?`, w / 2, orderY + orderH * 0.38)
         g.fillStyle = '#c49258'
         g.beginPath()
-        g.roundRect(w * 0.5, h * 0.38, w * 0.28, 36, 10)
+        g.roundRect(w / 2 - orderW * 0.32, orderY + orderH * 0.62, orderW * 0.64, 28, 10)
         g.fill()
-        this.paintMuffins(g, round.start, w * 0.63, h * 0.42)
+        this.paintMuffins(g, round.start, w / 2, orderY + orderH * 0.72)
       }
     }
     for (const box of bakeryBoxes(game, w, h)) {
@@ -4448,6 +4454,7 @@ export class Overworld {
   }
 
   private paintHutRoom(g: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.paintCover(g, 'hut-interior.webp', w, h)) return
     g.fillStyle = '#c9a36a'
     g.fillRect(0, 0, w, h)
     g.strokeStyle = 'rgba(120, 78, 32, 0.35)'
@@ -4485,6 +4492,7 @@ export class Overworld {
   }
 
   private paintMarketRoom(g: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.paintCover(g, 'market-interior.webp', w, h)) return
     g.fillStyle = '#f0d2a0'
     g.fillRect(0, 0, w, h)
     const stripe = Math.max(28, w * 0.06)
@@ -5384,7 +5392,7 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    if (!drawRoom(g, 'cottage', w, h)) {
+    if (!this.paintCover(g, 'cottage-interior.webp', w, h) && !drawRoom(g, 'cottage', w, h)) {
       drawRoom(g, 'hut', w, h)
     }
     this.paintCottageDesk(g, w, h)
@@ -5563,7 +5571,7 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    if (!drawRoom(g, 'cottage', w, h)) drawRoom(g, 'hut', w, h)
+    if (!this.paintCover(g, 'cottage-interior.webp', w, h) && !drawRoom(g, 'cottage', w, h)) drawRoom(g, 'hut', w, h)
     this.paintCottageDesk(g, w, h)
     const box = trace.box
     g.save()
@@ -5917,7 +5925,7 @@ export class Overworld {
     const wide = (this.equippedHat === 'straw' ? 1.28 : this.equippedHat === 'crown' ? 1.22 : 1.16) * 0.7
     const dw = s * wide
     const dh = dw * (picture.height / picture.width)
-    const y = fy - s * 1.5
+    const y = fy - s * 1.5 + 6
     g.save()
     g.imageSmoothingEnabled = true
     g.translate(fx, y)

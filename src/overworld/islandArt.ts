@@ -237,10 +237,10 @@ export async function loadHeroSheet(base: string): Promise<void> {
   const [boy, girl, hut, tree, market, room, cottage, cottageRoom] = await Promise.all([
     loadImage(`${root}art/island/hero_boy.webp`),
     loadImage(`${root}art/island/hero_girl.webp`),
-    loadImage(`${root}art/island/hut_interior.webp`),
-    loadImage(`${root}art/island/treehouse_interior.webp`),
+    loadImage(`${root}art/island/hut-interior.webp`),
+    loadImage(`${root}art/island/treehouse-interior.webp`),
     loadImage(`${root}art/island/market.webp`),
-    loadImage(`${root}art/island/market_interior.webp`),
+    loadImage(`${root}art/island/market-interior.webp`),
     loadImage(`${root}art/island/cottage.webp`),
     loadImage(`${root}art/island/cottage-interior.webp`),
   ])
@@ -259,6 +259,10 @@ export async function loadHeroSheet(base: string): Promise<void> {
     'bakery-interior.webp',
     'lighthouse-interior.webp',
     'range-interior.webp',
+    'hut-interior.webp',
+    'market-interior.webp',
+    'cottage-interior.webp',
+    'treehouse-interior.webp',
   ]
   const painted = await Promise.all(extras.map((file) => loadImage(`${root}art/island/${file}`)))
   extras.forEach((file, index) => {
