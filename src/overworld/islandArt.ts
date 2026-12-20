@@ -131,6 +131,21 @@ export function islandSprite(name: IslandSpriteName): HTMLImageElement | null {
   return images.get(name) ?? null
 }
 
+/** Painted outpost, hat, and companion pictures. */
+export function outpostArt(file: string): HTMLImageElement | null {
+  return images.get(file) ?? null
+}
+
+/** Front-facing safari hat cropped from the painted hero sheet. */
+export function drawSafariPreview(g: CanvasRenderingContext2D, x: number, y: number, size: number): boolean {
+  const sheet = heroSheets.boy
+  if (!sheet) return false
+  const sw = sheet.width / 4
+  const sh = sheet.height / 2
+  g.drawImage(sheet, sw * 0.06, 0, sw * 0.88, sh * 0.24, x - size / 2, y - size * 0.22, size, size * 0.5)
+  return true
+}
+
 function spriteCanvas(name: IslandSpriteName, tilePx: number): HTMLCanvasElement | null {
   const image = images.get(name)
   if (!image) return null
@@ -229,6 +244,23 @@ export async function loadHeroSheet(base: string): Promise<void> {
     loadImage(`${root}art/island/cottage.webp`),
     loadImage(`${root}art/island/cottage-interior.webp`),
   ])
+  const extras = [
+    'outpost-tent.webp',
+    'outpost-interior.webp',
+    'hat-sun.webp',
+    'hat-cap.webp',
+    'hat-captain.webp',
+    'hat-crown.webp',
+    'companion-puppy.webp',
+    'companion-kitten.webp',
+    'companion-turtle.webp',
+    'companion-bluebird.webp',
+  ]
+  const painted = await Promise.all(extras.map((file) => loadImage(`${root}art/island/${file}`)))
+  extras.forEach((file, index) => {
+    const image = painted[index]
+    if (image) images.set(file, image)
+  })
   heroSheets.boy = boy
   heroSheets.girl = girl
   rooms.hut = hut

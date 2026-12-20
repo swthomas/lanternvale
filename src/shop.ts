@@ -65,7 +65,7 @@ export function shopBoxes(width: number, height: number): { cards: ShopBox[]; ex
   const bottom = height - 78
   const rows = Math.ceil(SHOP_ITEMS.length / cols)
   const cardW = Math.min(220, (width - 36 - gap * (cols - 1)) / cols)
-  const cardH = Math.min(118, (bottom - top - gap * (rows - 1)) / rows)
+  const cardH = Math.min(156, (bottom - top - gap * (rows - 1)) / rows)
   const gridW = cols * cardW + (cols - 1) * gap
   const left = (width - gridW) / 2
   const cards = SHOP_ITEMS.map((item, index) => {

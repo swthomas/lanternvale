@@ -19,6 +19,9 @@ const types = {
   '.m4a': 'audio/mp4',
   '.ttf': 'font/ttf',
   '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
 }
 
 createServer((request, response) => {

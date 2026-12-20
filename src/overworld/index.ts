@@ -13,7 +13,7 @@ import { bakeryBoxes, currentBakery, hitBakery, startBakery, tapBakery, tickBake
 import { builderSlotLayout, builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
 import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets, type TargetGame } from './targetGame'
 import { heroSource, rewardStandOff } from './heroSheet'
-import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawWordPicture, islandArtReady, loadIslandArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
+import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawSafariPreview, drawWordPicture, islandArtReady, loadIslandArt, outpostArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
@@ -201,7 +201,7 @@ export class Overworld {
   purseBox: { x: number; y: number; w: number; h: number } | null = null
   shopOpen = false
   shopCards: { id: string; x: number; y: number; w: number; h: number }[] = []
-  private mate = { x: 0, y: 0, ready: false }
+  private mate = { x: 0, y: 0, ready: false, face: 1 }
   private shopFromDoor = false
   passportClose: { x: number; y: number; w: number; h: number } | null = null
   digraphSpots: { n: string; x: number; y: number }[] = []
@@ -3139,7 +3139,7 @@ export class Overworld {
     const bob = this.reduced || this.body.walkClock <= 0 ? 0 : Math.abs(Math.sin((this.body.walkClock * Math.PI) / 2)) * -this.tilePx * 0.06
     const hop = this.hop > 0 ? -Math.sin((1 - this.hop / 0.55) * Math.PI) * this.tilePx * 0.45 : 0
     if (drawPaintedHero(g, this.hero, this.body.facing, frame, fx, fy + bob + hop, this.tilePx)) {
-      this.drawHat(fx, fy + bob + hop)
+      this.drawHat(fx, fy + bob + hop, this.body.facing)
       return
     }
     const src = heroSource(this.body.facing, this.body.walkClock > 0 ? Math.floor(this.body.walkClock) % 4 : 0)
@@ -3155,7 +3155,7 @@ export class Overworld {
     g.imageSmoothingEnabled = true
     g.drawImage(picture, fx - w / 2, fy - h + this.tilePx * 0.15 + bob + hop, w, h)
     g.restore()
-    this.drawHat(fx, fy + bob + hop)
+    this.drawHat(fx, fy + bob + hop, this.body.facing)
   }
 
   private drawLetter(letter: string, x: number, y: number, found: boolean, tp: number, themeId = 'coconut'): void {
@@ -5737,10 +5737,21 @@ export class Overworld {
     document.body.dataset.shop = 'open'
     document.body.dataset.hat = this.equippedHat
     document.body.dataset.companion = this.equippedCompanion
-    g.fillStyle = '#6b4226'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = '#8a5a32'
-    for (let y = 0; y < h; y += 28) g.fillRect(0, y, w, 12)
+    const interior = outpostArt('outpost-interior.webp')
+    if (interior) {
+      const scale = Math.max(w / interior.width, h / interior.height)
+      const dw = interior.width * scale
+      const dh = interior.height * scale
+      g.drawImage(interior, (w - dw) / 2, (h - dh) / 2, dw, dh)
+    } else {
+      g.fillStyle = '#6b4226'
+      g.fillRect(0, 0, w, h)
+    }
+    const shade = g.createLinearGradient(0, 0, 0, 110)
+    shade.addColorStop(0, 'rgba(42, 22, 10, 0.62)')
+    shade.addColorStop(1, 'rgba(42, 22, 10, 0)')
+    g.fillStyle = shade
+    g.fillRect(0, 0, w, 110)
     g.fillStyle = '#fff6e0'
     g.font = '700 28px "Trebuchet MS", sans-serif'
     g.textAlign = 'center'
@@ -5751,23 +5762,58 @@ export class Overworld {
     const layout = shopBoxes(w, h)
     this.shopCards = layout.cards
     this.exitBox = layout.exit
+    const artFor = (id: string) => {
+      if (id === 'straw') return outpostArt('hat-sun.webp')
+      if (id === 'cap') return outpostArt('hat-cap.webp')
+      if (id === 'captain') return outpostArt('hat-captain.webp')
+      if (id === 'crown') return outpostArt('hat-crown.webp')
+      if (id === 'puppy') return outpostArt('companion-puppy.webp')
+      if (id === 'kitten') return outpostArt('companion-kitten.webp')
+      if (id === 'turtle') return outpostArt('companion-turtle.webp')
+      if (id === 'bluebird') return outpostArt('companion-bluebird.webp')
+      return null
+    }
     for (const box of layout.cards) {
       const item = SHOP_ITEMS.find((entry) => entry.id === box.id)
       if (!item) continue
       const owned = item.kind === 'hat' ? this.unlockedHats.includes(item.id as HatId) : this.unlockedCompanions.includes(item.id as CompanionId)
       const equipped = item.kind === 'hat' ? this.equippedHat === item.id : this.equippedCompanion === item.id
-      g.fillStyle = equipped ? '#ffe08a' : '#fff6e0'
-      g.strokeStyle = '#4a2810'
-      g.lineWidth = 3
+      g.fillStyle = 'rgba(255, 246, 224, 0.94)'
+      g.strokeStyle = equipped ? '#e0a800' : '#6b3d22'
+      g.lineWidth = equipped ? 5 : 3
       g.beginPath()
       g.roundRect(box.x, box.y, box.w, box.h, 16)
       g.fill()
       g.stroke()
+      const pic = Math.min(76, box.h * 0.48, box.w * 0.42)
+      const picture = artFor(item.id)
+      g.imageSmoothingEnabled = true
+      if (picture) {
+        const scale = Math.min(pic / picture.width, pic / picture.height)
+        const pw = picture.width * scale
+        const ph = picture.height * scale
+        g.drawImage(picture, box.x + box.w / 2 - pw / 2, box.y + 8, pw, ph)
+      } else if (item.id === 'safari') {
+        drawSafariPreview(g, box.x + box.w / 2, box.y + 8 + pic * 0.42, pic)
+      }
       g.fillStyle = '#4a2810'
-      g.font = '700 16px "Trebuchet MS", sans-serif'
-      g.fillText(item.name, box.x + box.w / 2, box.y + box.h * 0.38)
-      g.font = '700 14px "Trebuchet MS", sans-serif'
-      g.fillText(equipped ? 'Wearing' : owned ? 'Tap to wear' : `${item.price} coins`, box.x + box.w / 2, box.y + box.h * 0.68)
+      g.font = '700 15px "Trebuchet MS", sans-serif'
+      g.fillText(item.name, box.x + box.w / 2, box.y + box.h - 36)
+      if (equipped) {
+        const label = item.kind === 'companion' ? 'With you' : 'Wearing'
+        g.font = '700 13px "Trebuchet MS", sans-serif'
+        const bw = g.measureText(label).width + 16
+        g.fillStyle = '#3e6b4f'
+        g.beginPath()
+        g.roundRect(box.x + box.w / 2 - bw / 2, box.y + box.h - 26, bw, 20, 10)
+        g.fill()
+        g.fillStyle = '#f7f1e6'
+        g.fillText(label, box.x + box.w / 2, box.y + box.h - 16)
+      } else {
+        g.font = '700 14px "Trebuchet MS", sans-serif'
+        g.fillStyle = '#4a2810'
+        g.fillText(owned ? 'Tap to wear' : `${item.price} coins`, box.x + box.w / 2, box.y + box.h - 16)
+      }
     }
     g.fillStyle = '#fff6e0'
     g.beginPath()
@@ -5788,148 +5834,82 @@ export class Overworld {
     const tx = this.body.x + back
     const ty = this.body.y + behind
     if (!this.mate.ready) {
-      this.mate = { x: tx, y: ty, ready: true }
+      this.mate = { x: tx, y: ty, ready: true, face: this.body.facing === 'left' ? -1 : 1 }
       return
     }
+    const dx = tx - this.mate.x
+    if (Math.abs(dx) > 0.02) this.mate.face = dx < 0 ? -1 : 1
     const k = 1 - Math.exp(-dt * 5.5)
-    this.mate.x += (tx - this.mate.x) * k
+    this.mate.x += dx * k
     this.mate.y += (ty - this.mate.y) * k
   }
 
-  private drawHat(fx: number, fy: number): void {
-    if (!this.equippedHat) return
+  private drawHat(fx: number, fy: number, facing: 'down' | 'up' | 'left' | 'right'): void {
+    if (!this.equippedHat || this.equippedHat === 'safari') return
+    const file = this.equippedHat === 'straw' ? 'hat-sun.webp' : this.equippedHat === 'cap' ? 'hat-cap.webp' : this.equippedHat === 'captain' ? 'hat-captain.webp' : 'hat-crown.webp'
+    const picture = outpostArt(file)
+    if (!picture) return
     const g = this.g
     const s = this.tilePx
-    const y = fy - s * 1.42
+    const wide = this.equippedHat === 'straw' ? 1.28 : this.equippedHat === 'crown' ? 1.22 : 1.16
+    const dw = s * wide
+    const dh = dw * (picture.height / picture.width)
+    const y = fy - s * 1.28
     g.save()
-    if (this.equippedHat === 'safari') {
-      g.fillStyle = '#c4a46a'
-      g.beginPath()
-      g.ellipse(fx, y + s * 0.08, s * 0.34, s * 0.08, 0, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#d7bc86'
-      g.beginPath()
-      g.ellipse(fx, y, s * 0.2, s * 0.12, 0, Math.PI, 0)
-      g.fill()
-    } else if (this.equippedHat === 'straw') {
-      g.fillStyle = '#e6c15a'
-      g.beginPath()
-      g.ellipse(fx, y + s * 0.06, s * 0.4, s * 0.09, 0, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#f0d27a'
-      g.beginPath()
-      g.ellipse(fx, y - s * 0.02, s * 0.18, s * 0.12, 0, Math.PI, 0)
-      g.fill()
-    } else if (this.equippedHat === 'cap') {
-      g.fillStyle = '#d4543c'
-      g.beginPath()
-      g.ellipse(fx, y, s * 0.22, s * 0.12, 0, Math.PI, 0)
-      g.fill()
-      g.fillRect(fx - s * 0.02, y, s * 0.28, s * 0.06)
-    } else if (this.equippedHat === 'captain') {
-      g.fillStyle = '#1e3a5f'
-      g.fillRect(fx - s * 0.22, y - s * 0.02, s * 0.44, s * 0.12)
-      g.fillStyle = '#f4f0e4'
-      g.fillRect(fx - s * 0.22, y + s * 0.08, s * 0.44, s * 0.05)
-      g.fillStyle = '#e0a800'
-      g.beginPath()
-      g.arc(fx, y + s * 0.04, s * 0.05, 0, Math.PI * 2)
-      g.fill()
-    } else {
-      g.fillStyle = '#f0c43a'
-      g.beginPath()
-      g.moveTo(fx - s * 0.22, y + s * 0.1)
-      g.lineTo(fx - s * 0.16, y - s * 0.08)
-      g.lineTo(fx - s * 0.06, y + s * 0.04)
-      g.lineTo(fx, y - s * 0.14)
-      g.lineTo(fx + s * 0.06, y + s * 0.04)
-      g.lineTo(fx + s * 0.16, y - s * 0.08)
-      g.lineTo(fx + s * 0.22, y + s * 0.1)
-      g.closePath()
-      g.fill()
-    }
+    g.imageSmoothingEnabled = true
+    g.translate(fx, y)
+    if (facing === 'left') g.scale(-1, 1)
+    g.drawImage(picture, -dw / 2, -dh * 0.62, dw, dh)
     g.restore()
   }
 
   private drawCompanion(): void {
+    const id = this.equippedCompanion
+    if (!id) return
+    const picture = outpostArt(`companion-${id}.webp`)
     const g = this.g
     const tp = this.tilePx
-    const bob = this.reduced ? 0 : Math.sin(this.t * 8) * tp * 0.06
+    const flutter = id === 'bluebird'
+    const bob = this.reduced ? 0 : Math.sin(this.t * (flutter ? 10 : 8)) * tp * (flutter ? 0.1 : 0.05)
     const x = this.screenX(this.mate.x)
-    const y = this.screenY(this.mate.y) + bob
-    const id = this.equippedCompanion
+    const foot = this.screenY(this.mate.y)
+    const y = foot + bob
     g.save()
-    g.fillStyle = 'rgba(36, 49, 32, 0.22)'
+    g.fillStyle = 'rgba(36, 49, 32, 0.24)'
     g.beginPath()
-    g.ellipse(x, this.screenY(this.mate.y), tp * 0.22, tp * 0.07, 0, 0, Math.PI * 2)
+    g.ellipse(x, foot, tp * 0.24, tp * 0.07, 0, 0, Math.PI * 2)
     g.fill()
-    if (id === 'puppy') {
-      g.fillStyle = '#c4844a'
-      g.beginPath()
-      g.ellipse(x, y - tp * 0.2, tp * 0.28, tp * 0.2, 0, 0, Math.PI * 2)
-      g.fill()
-      g.beginPath()
-      g.arc(x + tp * 0.2, y - tp * 0.34, tp * 0.15, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#3a2418'
-      g.beginPath()
-      g.arc(x + tp * 0.26, y - tp * 0.36, tp * 0.03, 0, Math.PI * 2)
-      g.fill()
-    } else if (id === 'kitten') {
-      g.fillStyle = '#d08a3a'
-      g.beginPath()
-      g.ellipse(x, y - tp * 0.16, tp * 0.2, tp * 0.14, 0, 0, Math.PI * 2)
-      g.fill()
-      g.beginPath()
-      g.moveTo(x + tp * 0.08, y - tp * 0.28)
-      g.lineTo(x + tp * 0.12, y - tp * 0.42)
-      g.lineTo(x + tp * 0.18, y - tp * 0.28)
-      g.fill()
-      g.fillStyle = '#3a2418'
-      g.fillRect(x - tp * 0.08, y - tp * 0.2, tp * 0.16, tp * 0.03)
-    } else if (id === 'turtle') {
-      g.fillStyle = '#3f8f4a'
-      g.beginPath()
-      g.ellipse(x, y - tp * 0.14, tp * 0.22, tp * 0.14, 0, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#7dbe6a'
-      g.beginPath()
-      g.arc(x + tp * 0.2, y - tp * 0.16, tp * 0.08, 0, Math.PI * 2)
-      g.fill()
-    } else {
-      const flap = this.reduced ? 0 : Math.sin(this.t * 14) * tp * 0.03
-      g.fillStyle = '#4f8fd6'
-      g.beginPath()
-      g.ellipse(x - tp * 0.12, y - tp * 0.28, tp * 0.14, Math.max(tp * 0.03, tp * 0.06 + flap), -0.4, 0, Math.PI * 2)
-      g.ellipse(x + tp * 0.12, y - tp * 0.28, tp * 0.14, Math.max(tp * 0.03, tp * 0.06 + flap), 0.4, 0, Math.PI * 2)
-      g.fill()
-      g.beginPath()
-      g.ellipse(x, y - tp * 0.26, tp * 0.1, tp * 0.08, 0, 0, Math.PI * 2)
-      g.fill()
+    if (picture) {
+      const dh = Math.max(44, Math.min(52, tp * 0.8))
+      const dw = dh * (picture.width / picture.height)
+      // Puppy art faces right. The others face left.
+      const native = id === 'puppy' ? 1 : -1
+      g.imageSmoothingEnabled = true
+      g.translate(x, y)
+      if (this.mate.face !== native) g.scale(-1, 1)
+      g.drawImage(picture, -dw / 2, -dh, dw, dh)
     }
     g.restore()
   }
 
   private drawOutpostProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
-    g.fillStyle = 'rgba(48, 28, 12, 0.24)'
+    g.fillStyle = 'rgba(48, 28, 12, 0.26)'
     g.beginPath()
-    g.ellipse(footX, footY + tp * 0.06, tp * 1.35, tp * 0.26, 0, 0, Math.PI * 2)
+    g.ellipse(footX, footY + tp * 0.04, tp * 1.45, tp * 0.28, 0, 0, Math.PI * 2)
     g.fill()
-    g.fillStyle = '#c4a46a'
+    const glow = g.createRadialGradient(footX, footY - tp * 0.55, 2, footX, footY - tp * 0.45, tp * 0.85)
+    glow.addColorStop(0, 'rgba(255, 206, 110, 0.42)')
+    glow.addColorStop(1, 'rgba(255, 206, 110, 0)')
+    g.fillStyle = glow
     g.beginPath()
-    g.moveTo(footX - tp * 1.15, footY)
-    g.lineTo(footX, footY - tp * 1.7)
-    g.lineTo(footX + tp * 1.15, footY)
-    g.closePath()
+    g.arc(footX, footY - tp * 0.45, tp * 0.85, 0, Math.PI * 2)
     g.fill()
-    g.fillStyle = '#8a5a32'
-    g.fillRect(footX - tp * 0.28, footY - tp * 0.7, tp * 0.56, tp * 0.7)
-    g.fillStyle = '#f6d98a'
-    g.fillRect(footX - tp * 0.16, footY - tp * 0.52, tp * 0.32, tp * 0.22)
-    g.fillStyle = '#4a2810'
-    g.font = `700 ${Math.max(9, Math.round(tp * 0.22))}px "Trebuchet MS", sans-serif`
-    g.textAlign = 'center'
-    g.fillText('Shop', footX, footY - tp * 1.15)
+    const picture = outpostArt('outpost-tent.webp')
+    if (!picture) return
+    const dh = tp * 3.35
+    const dw = dh * (picture.width / picture.height)
+    g.imageSmoothingEnabled = true
+    g.drawImage(picture, footX - dw / 2, footY - dh, dw, dh)
   }
 
   private drawAmbience(): void {

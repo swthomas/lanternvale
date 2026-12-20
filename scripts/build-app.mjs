@@ -31,7 +31,10 @@ await build({
   ],
 })
 
-cpSync('public', 'dist', { recursive: true })
+cpSync('public', 'dist', {
+  recursive: true,
+  filter: (source) => !/\/(outpost-tent|outpost-interior|hat-sun|hat-cap|hat-captain|hat-crown|companion-puppy|companion-kitten|companion-turtle|companion-bluebird)\.(png|jpg)$/.test(source),
+})
 
 const html = readFileSync('index.html', 'utf8')
   .replace(
