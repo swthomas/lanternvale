@@ -13,7 +13,7 @@ import { bakeryBoxes, currentBakery, hitBakery, startBakery, tapBakery, tickBake
 import { builderSlotLayout, builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
 import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets, type TargetGame } from './targetGame'
 import { heroSource, rewardStandOff } from './heroSheet'
-import { blitIsland, drawHint, drawPaintedHero, drawRoom, drawSafariPreview, drawWordPicture, islandArtReady, loadIslandArt, outpostArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
+import { blitIsland, drawHeroPortrait, drawHint, drawPaintedHero, drawRoom, drawSafariPreview, drawWordPicture, islandArtReady, loadIslandArt, outpostArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
@@ -231,6 +231,7 @@ export class Overworld {
   listen: ListenState = newListen(pickListenRound(() => Math.random()))
   levelCoins = 0
   onLevelComplete: ((level: GameLevel) => void) | null = null
+  onPassportFull: (() => void) | null = null
   onGate: (() => void) | null = null
   demos: string[] = []
 
@@ -321,9 +322,12 @@ export class Overworld {
       const g = canvas.getContext('2d')
       if (!g) continue
       g.imageSmoothingEnabled = true
+      canvas.width = 80
+      canvas.height = 96
       g.clearRect(0, 0, canvas.width, canvas.height)
+      if (drawHeroPortrait(g, hero, canvas.width, canvas.height)) continue
       const frame = portraits.hero[hero][0][0]
-      g.drawImage(frame, 8, 2, 48, 60)
+      g.drawImage(frame, 16, 8, 48, 60)
     }
   }
 
@@ -1739,7 +1743,9 @@ export class Overworld {
   }
 
   private stampBuilding(id: string): void {
-    if (!this.buildingStamps.includes(id)) this.buildingStamps.push(id)
+    if (this.buildingStamps.includes(id)) return
+    this.buildingStamps.push(id)
+    if (this.buildingStamps.length >= 8) this.onPassportFull?.()
   }
 
   noteMiss(kind: 'letter' | 'word', value: string): void {
@@ -4959,7 +4965,7 @@ export class Overworld {
       g.globalAlpha = 1
       g.font = `700 ${Math.round(cardH * 0.04)}px "Trebuchet MS", sans-serif`
       g.fillText(item[1], cx, cy + radius + 12)
-      const visit = { id: item[0], x: cx - 34, y: cy + radius + 20, w: 68, h: 24 }
+      const visit = { id: item[0], x: cx - 34, y: cy + radius + 32, w: 68, h: 24 }
       this.passportVisits.push(visit)
       g.fillStyle = '#3e6b4f'
       g.beginPath()

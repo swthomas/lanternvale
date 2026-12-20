@@ -67,6 +67,30 @@ export class Sfx {
     this.play('boing', 0.45)
   }
 
+  /** Rising major-chord harp, synthesized so the celebration adds no audio files. */
+  harp(): void {
+    if (this.muted) return
+    const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const notes = [523.25, 659.25, 783.99, 1046.5]
+    notes.forEach((freq, index) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.value = freq
+      const start = ctx.currentTime + index * 0.12
+      gain.gain.setValueAtTime(0.0001, start)
+      gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.55)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(start)
+      osc.stop(start + 0.58)
+    })
+    window.setTimeout(() => void ctx.close(), 1200)
+  }
+
   startMusic(): void {
     if (!this.music) {
       this.music = new Audio(clipUrl('music-village.m4a'))

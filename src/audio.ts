@@ -77,6 +77,8 @@ export class Voice {
   private token = 0
   unlocked = false
   onIdle: (() => void) | null = null
+  onClip: ((file: string, index: number) => void) | null = null
+  private played = 0
 
   constructor() {
     this.el = document.createElement('audio')
@@ -88,6 +90,7 @@ export class Voice {
     this.unlocked = true
     this.token += 1
     this.queue = files.slice()
+    this.played = 0
     this.el.onended = null
     this.el.onerror = null
     this.el.pause()
@@ -117,6 +120,8 @@ export class Voice {
     const safety = window.setTimeout(finish, 8000)
     this.el.onended = () => finish()
     this.el.onerror = () => finish()
+    this.onClip?.(file, this.played)
+    this.played += 1
     this.el.src = clipUrl(file)
     const pending = this.el.play()
     if (pending) pending.catch(() => finish())

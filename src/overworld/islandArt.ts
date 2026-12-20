@@ -293,6 +293,19 @@ export async function loadHeroSheet(base: string): Promise<void> {
   )
 }
 
+/** Front-facing painted hero for the title-screen portrait buttons. */
+export function drawHeroPortrait(g: CanvasRenderingContext2D, who: 'boy' | 'girl', width: number, height: number): boolean {
+  const sheet = heroSheets[who]
+  if (!sheet) return false
+  const sw = sheet.width / 4
+  const sh = sheet.height / 2
+  const dh = height * 0.96
+  const dw = dh * (sw / sh)
+  g.imageSmoothingEnabled = true
+  g.drawImage(sheet, 0, 0, sw, sh, (width - dw) / 2, height - dh, dw, dh)
+  return true
+}
+
 /** Painted hero, four directions, stand and step. Returns false until that sheet has loaded. */
 export function drawPaintedHero(
   g: CanvasRenderingContext2D,

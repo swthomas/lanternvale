@@ -100,9 +100,10 @@ button {
 
 .title-screen .title-card #heroes {
   width: min(520px, 100%);
-  padding: 8px;
+  padding: 6px 8px 8px;
   border-radius: 18px;
   background: rgba(255, 248, 232, 0.86);
+  margin-bottom: 18px;
 }
 
 .title-profiles {
@@ -477,19 +478,107 @@ button:focus-visible {
 }
 
 #heroes .choices button {
-  min-height: 120px;
-  font-size: 28px;
+  min-height: 108px;
+  font-size: 22px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
+  padding: 6px 12px 8px;
 }
 
 #heroes canvas {
-  width: 72px;
-  height: 72px;
-  image-rendering: pixelated;
+  width: 56px;
+  height: 64px;
+  image-rendering: auto;
+}
+
+#heroes .choices button[aria-pressed='true'] {
+  box-shadow: 0 0 0 4px #e0a800;
+  background: #fff6e0;
+  color: #4a2810;
+}
+
+#blend-bar {
+  position: fixed;
+  left: 50%;
+  top: 148px;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 246, 224, 0.94);
+  border: 3px solid #6b3d22;
+  pointer-events: none;
+}
+
+#blend-bar[hidden] {
+  display: none;
+}
+
+#blend-bar span {
+  min-width: 42px;
+  height: 48px;
+  border-radius: 12px;
+  background: #fffdf6;
+  border: 2px solid #c4a46a;
+  color: #4a2810;
+  font: 700 28px "Trebuchet MS", sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+#blend-bar span.hot {
+  background: #f0c14a;
+  transform: translateY(-8px);
+  box-shadow: 0 0 0 3px #e0a800;
+}
+
+#blend-bar.sweep::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 8px;
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e0a800, #f6d56a);
+  transform-origin: left center;
+  animation: blend-sweep 0.7s ease-out forwards;
+}
+
+@keyframes blend-sweep {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+#complete {
+  background: rgba(255, 244, 214, 0.88);
+}
+
+.complete-card {
+  background: #fff6e0;
+  text-align: center;
+  border: 3px solid #e0a800;
+}
+
+#complete-next {
+  background: #3e6b4f;
+  color: #fff6e0;
+  box-shadow: inset 0 -4px 0 #e0a800;
+}
+
+.confetti.star {
+  width: auto;
+  height: auto;
+  background: transparent !important;
+  color: #e0a800;
+  font-size: 22px;
 }
 
 #alphabet {

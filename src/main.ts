@@ -38,6 +38,8 @@ import {
 } from './mastery'
 import { matchSpokenReading, speechSupported } from './readAloud'
 import { speakWholeText } from './speakText'
+import { splitGraphemes } from './graphemes'
+import { drawHeroPortrait } from './overworld/islandArt'
 import type { GameLevel } from './overworld/phonics'
 import {
   activeProfile,
@@ -331,11 +333,11 @@ function answerNumber(index: number): void {
 }
 
 function replay(): void {
-  if (busy) return
   if (phase === 'explore') {
     speakTarget()
     return
   }
+  if (busy) return
   if (phase === 'hunt' && huntItem) {
     spoken(letterLine(huntItem))
     say(letterPrompt(huntItem), () => undefined)
@@ -396,6 +398,8 @@ function beginSession(): void {
   stoppedScreen.hidden = true
   if (world2 && overworld) {
     startExplore(null, true)
+    if (testMode && params.get('celebrate') === '1') showComplete(overworld.level)
+    if (testMode && params.get('celebrate') === 'passport') showComplete(overworld.level, true)
     return
   }
   const atTask = world?.atActivity() ?? false
@@ -430,7 +434,63 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   else voices().play(letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello])
 }
 
+function readingLevel(): boolean {
+  const level = overworld?.level
+  return level === 4 || level === 6 || level === 11 || level === 13 || level === 14 || level === 17 || level === 19 || level === 21 || level === 22
+}
+
+let blendTimer = 0
+
+function soundOutWord(): boolean {
+  if (!overworld || !readingLevel() || insideBuilding()) return false
+  const word = overworld.readingTarget()
+  if (!word || word.length < 2) return false
+  const parts = splitGraphemes(word)
+  if (!parts.length) return false
+  const bar = document.getElementById('blend-bar')
+  if (!bar) return false
+  window.clearTimeout(blendTimer)
+  bar.hidden = false
+  bar.classList.remove('sweep')
+  bar.replaceChildren()
+  for (const part of parts) {
+    const tile = document.createElement('span')
+    tile.textContent = part.text
+    bar.append(tile)
+  }
+  document.body.dataset.blend = 'sound'
+  spoken(word)
+  busy = true
+  document.body.dataset.busy = '1'
+  let index = 0
+  const step = () => {
+    const tiles = [...bar.querySelectorAll('span')]
+    tiles.forEach((tile) => tile.classList.remove('hot'))
+    if (index >= parts.length) {
+      bar.classList.add('sweep')
+      document.body.dataset.blend = 'sweep'
+      speakWholeText(word)
+      blendTimer = window.setTimeout(() => {
+        bar.hidden = true
+        bar.classList.remove('sweep')
+        document.body.dataset.blend = ''
+        busy = false
+        document.body.dataset.busy = '0'
+      }, 900)
+      return
+    }
+    tiles[index]?.classList.add('hot')
+    const sounds = parts[index]?.sounds ?? []
+    if (sounds.length) voices().play(sounds.map((letter) => soundFile(letter)))
+    index += 1
+    blendTimer = window.setTimeout(step, 520)
+  }
+  step()
+  return true
+}
+
 function speakTarget(): void {
+  if (soundOutWord()) return
   const builder = overworld?.builderNeed()
   if (builder && !builder.done && builder.word) {
     spoken('Build the word.')
@@ -466,6 +526,7 @@ function speakTarget(): void {
   const digraph = overworld?.digraphPrompt()
   if (digraph) {
     spoken(`Find ${digraph}.`)
+    soundOutWord()
     return
   }
   const math = overworld?.mathPrompt()
@@ -506,6 +567,7 @@ function speakTarget(): void {
     say([letterFile(letter), soundFile(letter)], () => undefined)
     return
   }
+  if (soundOutWord()) return
   if (overworld?.level === 4 || overworld?.level === 6 || overworld?.level === 13 || overworld?.level === 8) {
     const letter = overworld.currentWordLetter() ?? (overworld.level === 8 ? overworld.shownReview() : null)
     const word = overworld.readingTarget()
@@ -663,28 +725,38 @@ let matchItem: MatchItem | null = null
 
 let completedLevel: GameLevel = 1
 
-function showComplete(level: GameLevel): void {
+let passportCheer = false
+
+function showComplete(level: GameLevel, passport = false): void {
   completedLevel = level
+  passportCheer = passport
   const screen = document.getElementById('complete')
   const stats = document.getElementById('complete-stats')
+  const title = document.getElementById('complete-title')
+  const next = document.getElementById('complete-next')
   if (!screen || !overworld) return
   const letters = level === 1 ? 26 : level === 3 ? 8 : level === 5 ? 11 : level === 4 ? 4 : level === 6 ? 10 : level === 7 ? 5 : level === 8 ? 6 : level === 11 ? 8 : level === 13 ? 17 : level === 14 || level === 15 ? 10 : level === 16 ? 6 : level === 9 || level === 10 || level === 12 ? 10 : overworld.listen.order.length
   const unit = level === 4 || level === 6 ? 'words' : level === 7 ? 'pictures' : level === 8 ? 'reviews' : level === 9 ? 'groups' : level === 10 ? 'sums' : level === 11 ? 'digraphs' : level === 12 ? 'take-aways' : level === 3 || level === 5 ? 'sounds' : 'letters'
-  if (stats) stats.textContent = `${letters} ${unit}. ${overworld.levelCoins} coins.`
+  if (title) title.textContent = passport ? 'All 8 stamps!' : 'Level complete!'
+  if (next) next.textContent = passport || level === 24 ? 'Keep Exploring!' : 'Next Level!'
+  if (stats) stats.textContent = passport ? `Stars ${overworld.progress.stars} · Coins ${overworld.purse}` : `${letters} ${unit}. Stars ${overworld.progress.stars} · ${overworld.levelCoins} coins.`
   const canvas = document.getElementById('cheer') as HTMLCanvasElement | null
   const g = canvas?.getContext('2d')
   if (canvas && g) {
     g.imageSmoothingEnabled = true
     g.clearRect(0, 0, canvas.width, canvas.height)
-    const art = buildStory(90)
-    g.drawImage(art.hero[overworld.heroName()][0][0], 30, 8, 120, 174)
+    if (!drawHeroPortrait(g, overworld.heroName(), canvas.width, canvas.height)) {
+      const art = buildStory(90)
+      g.drawImage(art.hero[overworld.heroName()][0][0], 30, 8, 120, 174)
+    }
   }
+  overworld.sfx.harp()
   screen.querySelectorAll('.confetti').forEach((node) => node.remove())
   for (let i = 0; i < 14; i++) {
     const bit = document.createElement('span')
-    bit.className = 'confetti'
+    bit.className = 'confetti star'
+    bit.textContent = '★'
     bit.style.left = `${20 + (i * 17) % 80}%`
-    bit.style.background = ['#f6c453', '#e07a8a', '#8fd4ee', '#7dbe6a'][i % 4]
     bit.style.animationDelay = `${(i % 5) * 0.12}s`
     screen.appendChild(bit)
   }
@@ -1303,6 +1375,11 @@ function bindChrome(): void {
     const screen = document.getElementById('complete')
     if (screen) screen.hidden = true
     if (!overworld) return
+    if (passportCheer || completedLevel === 24) {
+      passportCheer = false
+      paintAlphabet()
+      return
+    }
     if (completedLevel === 1) {
       overworld.level1Done = true
       overworld.enterLevel(2, true)
@@ -1466,6 +1543,8 @@ async function main(): Promise<void> {
     const lead = startScreen.querySelector('.lead')
     if (lead) lead.textContent = 'Find the letters in order. A, then B, then C. Pick your hero, then walk.'
     const pick = (h: Hero) => {
+      document.getElementById('hero-boy')?.setAttribute('aria-pressed', h === 'boy' ? 'true' : 'false')
+      document.getElementById('hero-girl')?.setAttribute('aria-pressed', h === 'girl' ? 'true' : 'false')
       overworld?.setHero(h)
       save.world.hero = h
       persist()
@@ -1515,6 +1594,7 @@ async function main(): Promise<void> {
     overworld.onOpen = (id) => openSpot(id)
     overworld.onHuntChoice = (index) => answerHunt(index)
     overworld.onLevelComplete = (finished) => showComplete(finished)
+    overworld.onPassportFull = () => showComplete(overworld?.level ?? 1, true)
     overworld.onGate = () => {
       overworld?.enterLevel(2, save.world.listenOrder.length !== 10)
       syncWorld()
