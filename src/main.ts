@@ -696,7 +696,8 @@ function paintAlphabet(): void {
   const strip = document.getElementById('letter-strip')
   if (!box || !badge || !strip) return
   const insideHut = insideBuilding()
-  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut
+  const celebrating = document.getElementById('complete')?.hidden === false
+  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating
   box.hidden = !roaming
   if (!roaming) {
     badge.hidden = true
@@ -752,15 +753,22 @@ function showComplete(level: GameLevel, passport = false): void {
   }
   overworld.sfx.harp()
   screen.querySelectorAll('.confetti').forEach((node) => node.remove())
-  for (let i = 0; i < 14; i++) {
+  const arc = [
+    [8, 10, 34], [16, 4, 22], [26, 8, 28], [72, 7, 30], [82, 3, 20], [90, 12, 26],
+    [4, 28, 18], [94, 30, 24], [6, 48, 16], [92, 52, 20], [12, 68, 22], [86, 70, 18],
+  ] as const
+  arc.forEach(([left, top, size], index) => {
     const bit = document.createElement('span')
     bit.className = 'confetti star'
     bit.textContent = '★'
-    bit.style.left = `${20 + (i * 17) % 80}%`
-    bit.style.animationDelay = `${(i % 5) * 0.12}s`
+    bit.style.left = `${left}%`
+    bit.style.top = `${top}%`
+    bit.style.fontSize = `${size}px`
+    bit.style.animationDelay = `${(index % 6) * 0.16}s`
     screen.appendChild(bit)
-  }
+  })
   screen.hidden = false
+  paintAlphabet()
 }
 
 function showMatch(): void {
@@ -1075,6 +1083,45 @@ function closeParent(): void {
   tick()
 }
 
+function practiceLetters(): string[] {
+  const missed = save.world.missedLetters.map((letter) => letter.toUpperCase()).filter((letter) => /^[A-Z]$/.test(letter))
+  if (missed.length) return [...new Set(missed)].slice(0, 5)
+  return []
+}
+
+function practiceSummary(): string {
+  const letters = practiceLetters()
+  const words = save.world.missedWords.slice(0, 3)
+  if (!letters.length && !words.length) return 'All caught up — great work!'
+  return [...letters, ...words].join(', ')
+}
+
+function paintReport(): void {
+  const profile = activeProfile(book)
+  const name = document.getElementById('report-name')
+  const lines = document.getElementById('report-lines')
+  const practice = document.getElementById('report-practice')
+  if (name) name.textContent = profile.name
+  const done = [save.world.level1Done, save.world.level2Done, save.world.level3Done, save.world.level4Done, save.world.level5Done, save.world.level6Done, save.world.level7Done, save.world.level8Done, save.world.level9Done, save.world.level10Done, save.world.level11Done, save.world.level12Done, save.world.level13Done, save.world.level14Done, save.world.level15Done, save.world.level16Done, save.world.level17Done, save.world.level18Done, save.world.level19Done, save.world.level20Done, save.world.level21Done, save.world.level22Done, save.world.level23Done]
+  const mastered = done.map((flag, index) => (flag ? index + 1 : 0)).filter((level) => level > 0)
+  if (lines) {
+    lines.replaceChildren()
+    const rows = [
+      `Level ${save.world.level}`,
+      `Stars ${save.world.stars}`,
+      `Coins ${save.world.purse}`,
+      `Island Passport ${save.world.buildingStamps.length}/8`,
+      mastered.length ? `Mastered stages ${mastered.join(', ')}` : 'Mastered stages: none yet',
+    ]
+    for (const row of rows) {
+      const item = document.createElement('li')
+      item.textContent = row
+      lines.append(item)
+    }
+  }
+  if (practice) practice.textContent = `Practice Next: ${practiceSummary()}`
+}
+
 function paintParent(): void {
   for (const button of minuteButtons) {
     button.setAttribute('aria-pressed', button.dataset.minutes === String(save.sessionMinutes) ? 'true' : 'false')
@@ -1088,6 +1135,8 @@ function paintParent(): void {
     const practicing = save.world.missedWords[0] ?? save.world.missedLetters[0] ?? 'none yet'
     mastery.textContent = `Stars ${save.world.stars} · Coins ${save.world.purse} · Stamps ${save.world.buildingStamps.length}/8 · Level ${save.world.level} · Practicing ${practicing}`
   }
+  const practice = document.getElementById('practice-next')
+  if (practice) practice.textContent = `Practice Next: ${practiceSummary()}`
   const mic = document.getElementById('mic-toggle') as HTMLInputElement | null
   if (mic) mic.checked = save.world.micReadAloud
   const mastered = save.letters.mastered ? 'letters mastered' : `${save.letters.correct} letters right`
@@ -1292,6 +1341,27 @@ function bindChrome(): void {
   closeParentButton.addEventListener('click', () => {
     resetArmed = false
     closeParent()
+  })
+  document.getElementById('practice-tricky')?.addEventListener('click', () => {
+    const letters = practiceLetters()
+    const focus = letters.length ? letters : ['S', 'A', 'T', 'P', 'I']
+    closeParent()
+    overworld?.startPractice(focus)
+    paintAlphabet()
+    speakTarget()
+  })
+  document.getElementById('view-report')?.addEventListener('click', () => {
+    paintReport()
+    const report = document.getElementById('report')
+    if (report) report.hidden = false
+  })
+  document.getElementById('report-close')?.addEventListener('click', () => {
+    const report = document.getElementById('report')
+    if (report) report.hidden = true
+  })
+  document.getElementById('report-print')?.addEventListener('click', () => {
+    paintReport()
+    window.print()
   })
   document.getElementById('profile-add')?.addEventListener('click', () => {
     const input = document.getElementById('profile-name') as HTMLInputElement | null
@@ -1867,6 +1937,7 @@ async function main(): Promise<void> {
           digraphPrompt: () => overworld?.digraphPrompt() ?? null,
           barnNeed: () => overworld?.barnNeed() ?? null,
           bakeryNeed: () => overworld?.bakeryNeed() ?? null,
+          hutNeed: () => overworld?.hutPrompt()?.letter ?? null,
           grantCoins: (n: number) => overworld?.grantCoins(n),
           wardrobe: () => overworld?.wardrobe() ?? null,
           stamps: () => overworld?.buildingStamps.slice() ?? [],
@@ -1915,6 +1986,7 @@ declare global {
         digraphPrompt: () => string | null
         barnNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
         bakeryNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
+        hutNeed: () => string | null
         grantCoins: (n: number) => void
         wardrobe: () => { purse: number; unlockedHats: string[]; equippedHat: string; unlockedCompanions: string[]; equippedCompanion: string } | null
         stamps: () => string[]

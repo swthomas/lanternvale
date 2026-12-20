@@ -57,6 +57,8 @@ export type HutVisit = {
   message: '' | 'try' | 'yes' | 'reward'
   wait: number
   done: boolean
+  /** When set, each round asks for one of these letters. */
+  focus?: string[]
 }
 
 function standNear(map: OverMap, x: number, y: number): { x: number; y: number } | null {
@@ -166,6 +168,18 @@ export function startVisit(door: BuildingDoor, rng: () => number = Math.random):
   return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false }
 }
 
+/** Five hut rounds that stay on the letters a grown-up asked to practice. */
+export function startPracticeVisit(door: BuildingDoor, letters: string[], rng: () => number = Math.random): HutVisit {
+  const focus = letters.map((letter) => letter.toUpperCase()).filter((letter) => /^[A-Z]$/.test(letter))
+  const pool = focus.length ? focus : ['S', 'A', 'T', 'P', 'I']
+  const count = gridSize(door.kind, 0)
+  const rounds = Array.from({ length: HUT_ROUNDS }, (_, index) => {
+    const target = pool[index % pool.length] ?? 'S'
+    return { target, cards: distinct(target, rng, 0, count) }
+  })
+  return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false, focus: pool }
+}
+
 export function currentRound(visit: HutVisit): HutRound | null {
   if (visit.done) return null
   return visit.rounds[visit.index] ?? null
@@ -181,7 +195,13 @@ export function chooseCard(visit: HutVisit, card: number, rng: () => number = Ma
     const done = index >= HUT_ROUNDS
     const streak = visit.streak + 1
     const rounds = visit.rounds.slice()
-    if (!done) rounds[index] = makeHutRound(rng, streak, gridSize(visit.door.kind, streak))
+    if (!done) {
+      const count = gridSize(visit.door.kind, streak)
+      if (visit.focus?.length) {
+        const target = visit.focus[index % visit.focus.length] ?? 'S'
+        rounds[index] = { target, cards: distinct(target, rng, streak, count) }
+      } else rounds[index] = makeHutRound(rng, streak, count)
+    }
     return {
       ...visit,
       rounds,

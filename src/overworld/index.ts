@@ -14,7 +14,7 @@ import { builderSlotLayout, builderTileBoxes, currentBuilder, hitBuilderTile, st
 import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets, type TargetGame } from './targetGame'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHeroPortrait, drawHint, drawPaintedHero, drawRoom, drawSafariPreview, drawWordPicture, islandArtReady, loadIslandArt, outpostArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
-import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startVisit, tickVisit, type HutVisit } from './hutGame'
+import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startPracticeVisit, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
@@ -891,6 +891,27 @@ export class Overworld {
     this.body.vy = 0
     this.path = []
     this.mate.ready = false
+  }
+
+  /** Open a five-round beach hut that asks only for these letters. */
+  startPractice(letters: string[]): boolean {
+    const door = buildingDoors(this.map).find((item) => item.kind === 'hut')
+    if (!door) return false
+    this.standOutside(door)
+    this.visit = startPracticeVisit(door, letters)
+    this.reel = null
+    this.twins = null
+    this.trace = null
+    this.passportOpen = false
+    this.shopOpen = false
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    this.sfx.door()
+    document.body.dataset.hut = 'play'
+    this.onHud?.()
+    const round = currentRound(this.visit)
+    if (round) this.onHut?.({ kind: 'ask', letter: round.target })
+    return true
   }
 
   grantCoins(n: number): void {

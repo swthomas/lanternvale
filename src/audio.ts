@@ -18,18 +18,11 @@ export const CLIPS = {
 const SOUNDS = ['s', 'a', 't', 'p', 'i', 'n'] as const
 export type SoundId = (typeof SOUNDS)[number]
 
-function prefersOgg(): boolean {
-  try {
-    return typeof Audio !== 'undefined' && new Audio().canPlayType('audio/ogg; codecs=vorbis') !== ''
-  } catch {
-    return false
-  }
-}
-
 export function clipUrl(file: string): string {
   let name = file
   if (file.endsWith('.mp3') || file.endsWith('.ogg')) {
-    name = `${file.replace(/\.(mp3|ogg)$/, '')}.${prefersOgg() ? 'ogg' : 'mp3'}`
+    // MP3 plays on Safari and Chromium. Shipping one copy keeps the build small.
+    name = `${file.replace(/\.(mp3|ogg)$/, '')}.mp3`
   }
   return `${import.meta.env.BASE_URL}audio/${name}`
 }

@@ -185,6 +185,51 @@ button[hidden] {
   overflow: auto;
 }
 
+.mastery-panel {
+  margin: 8px 0 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fff6e0;
+  border: 2px solid #e0a800;
+}
+
+.mastery-panel h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+#report {
+  z-index: 14;
+}
+
+.report-card ul {
+  text-align: left;
+  margin: 8px 0 12px;
+  padding-left: 22px;
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #report,
+  #report * {
+    visibility: visible;
+  }
+  #report {
+    position: static;
+    background: white;
+    display: block;
+  }
+  #report .profile-edit,
+  #grownups,
+  #nocap {
+    display: none !important;
+  }
+}
+
 .mastery-strip {
   margin: 0 0 12px;
   padding: 10px 12px;
@@ -558,7 +603,8 @@ button:focus-visible {
 }
 
 #complete {
-  background: rgba(255, 244, 214, 0.88);
+  z-index: 12;
+  background: rgba(72, 42, 18, 0.48);
 }
 
 .complete-card {
@@ -574,11 +620,18 @@ button:focus-visible {
 }
 
 .confetti.star {
+  position: absolute;
   width: auto;
   height: auto;
   background: transparent !important;
   color: #e0a800;
-  font-size: 22px;
+  animation: star-drift 2.4s ease-in-out infinite;
+  text-shadow: 0 1px 0 #fff6d0;
+}
+
+@keyframes star-drift {
+  0%, 100% { transform: translateY(0); opacity: 0.85; }
+  50% { transform: translateY(10px); opacity: 1; }
 }
 
 #alphabet {

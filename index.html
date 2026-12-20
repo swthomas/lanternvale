@@ -13,6 +13,19 @@
     <canvas id="view" aria-hidden="true"></canvas>
     <canvas id="over" aria-hidden="true" hidden></canvas>
     <button id="round-exit" type="button" hidden>Done</button>
+    <section id="report" class="screen" hidden>
+      <div class="card report-card">
+        <p class="eyebrow">Lanternvale</p>
+        <h1>Progress Report</h1>
+        <p id="report-name" class="lead"></p>
+        <ul id="report-lines"></ul>
+        <p id="report-practice" class="lead"></p>
+        <div class="profile-edit">
+          <button id="report-print" type="button">Print / Save PDF</button>
+          <button id="report-close" type="button">Close</button>
+        </div>
+      </div>
+    </section>
     <section id="complete" class="screen" hidden>
       <div class="card complete-card">
         <p class="eyebrow">Lanternvale</p>
@@ -104,6 +117,14 @@
         <h1>Session</h1>
         <p class="lead">How long may they play? There is no timer on their screen.</p>
         <p id="mastery-strip" class="mastery-strip">Stars 0 · Coins 0 · Stamps 0/8 · Level 1 · Practicing none yet</p>
+        <section class="mastery-panel" aria-label="Mastery and Progress">
+          <h2>Mastery &amp; Progress</h2>
+          <p id="practice-next" class="lead">Practice Next: All caught up — great work!</p>
+          <div class="profile-edit">
+            <button id="practice-tricky" type="button">Practice Tricky Letters</button>
+            <button id="view-report" type="button">View Report Card</button>
+          </div>
+        </section>
         <p class="lead">Which level?</p>
         <div class="level-scroll">
           <details class="level-stage" data-min="1" data-max="8" open>
