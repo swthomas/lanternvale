@@ -57,6 +57,8 @@ const KEY_MAP: Record<string, 'left' | 'right' | 'up' | 'down' | 'act'> = {
 
 const STICKERS = ['lantern', 'spark', 'meadow']
 
+const FISH_SPRITES = ['fish-gold.webp', 'fish-red.webp', 'fish-orange.webp', 'fish-teal.webp', 'fish-purple.webp'] as const
+
 const FISH_TONES = [
   { body: '#e0b03a', fin: '#c48a22', ink: '#3a2412', edge: '#fff6d8' },
   { body: '#c4453c', fin: '#9a322c', ink: '#fff8ee', edge: '#4a1814' },
@@ -76,7 +78,36 @@ function drawLetterFish(
   wag: number,
   tone: (typeof FISH_TONES)[number],
   glyph: string,
+  spriteName = '',
 ): void {
+  const sprite = spriteName ? outpostArt(spriteName) : null
+  if (sprite) {
+    g.save()
+    g.translate(x, y)
+    g.rotate(Math.sin(wag * 0.35) * 0.05)
+    g.scale(face < 0 ? -1 : 1, 1)
+    g.fillStyle = 'rgba(16, 42, 64, 0.22)'
+    g.beginPath()
+    g.ellipse(4, r * 0.42, r * 1.05, r * 0.22, 0, 0, Math.PI * 2)
+    g.fill()
+    const dw = r * 2.55
+    const dh = dw * (sprite.height / sprite.width)
+    g.imageSmoothingEnabled = true
+    g.drawImage(sprite, -dw * 0.48, -dh * 0.52, dw, dh)
+    g.restore()
+    g.save()
+    g.font = `800 ${Math.round(r * 0.72)}px "Trebuchet MS", "Segoe UI", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.lineJoin = 'round'
+    g.lineWidth = Math.max(3.5, r * 0.1)
+    g.strokeStyle = '#2a160c'
+    g.strokeText(glyph, x - face * r * 0.08, y + 1)
+    g.fillStyle = '#fffdf6'
+    g.fillText(glyph, x - face * r * 0.08, y + 1)
+    g.restore()
+    return
+  }
   g.save()
   g.translate(x, y)
   g.rotate(Math.sin(wag * 0.35) * 0.05)
@@ -3391,7 +3422,8 @@ export class Overworld {
       }
       g.restore()
       const tone = FISH_TONES[(box.id - 1) % FISH_TONES.length] ?? FISH_TONES[0]
-      drawLetterFish(g, x, y, box.r, face, this.t * 8 + box.id, tone, fish?.glyph ?? '')
+      const spriteName = FISH_SPRITES[(box.id - 1) % FISH_SPRITES.length] ?? FISH_SPRITES[0]
+      drawLetterFish(g, x, y, box.r, face, this.t * 8 + box.id, tone, fish?.glyph ?? '', spriteName)
       box.y = y
       box.x = x + face * box.r * 1.05
     }
@@ -3931,31 +3963,35 @@ export class Overworld {
       g.fillRect(x - 7, box.y + box.r * 0.2, 14, h * 0.16)
       g.fillStyle = '#c49258'
       g.fillRect(x - 7, box.y + box.r * 0.2, 5, h * 0.16)
-      g.fillStyle = '#fffaf0'
-      g.beginPath()
-      g.arc(x, box.y, box.r, 0, Math.PI * 2)
-      g.fill()
-      g.strokeStyle = '#5a3218'
-      g.lineWidth = 5
-      g.stroke()
-      g.fillStyle = '#c44732'
-      g.beginPath()
-      g.arc(x, box.y, box.r * 0.68, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#fffaf0'
-      g.beginPath()
-      g.arc(x, box.y, box.r * 0.4, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#c44732'
-      g.beginPath()
-      g.arc(x, box.y, box.r * 0.16, 0, Math.PI * 2)
-      g.fill()
-      g.lineWidth = 4
-      g.strokeStyle = '#fffaf0'
-      g.font = `800 ${Math.round(box.r * 0.62)}px "Trebuchet MS", sans-serif`
+      const targetArt = outpostArt('archery-target.webp')
+      if (targetArt) {
+        const size = box.r * 2.15
+        g.imageSmoothingEnabled = true
+        g.drawImage(targetArt, x - size / 2, box.y - size / 2, size, size)
+      } else {
+        g.fillStyle = '#fffaf0'
+        g.beginPath()
+        g.arc(x, box.y, box.r, 0, Math.PI * 2)
+        g.fill()
+        g.strokeStyle = '#5a3218'
+        g.lineWidth = 5
+        g.stroke()
+        g.fillStyle = '#c44732'
+        g.beginPath()
+        g.arc(x, box.y, box.r * 0.68, 0, Math.PI * 2)
+        g.fill()
+        g.fillStyle = '#fffaf0'
+        g.beginPath()
+        g.arc(x, box.y, box.r * 0.4, 0, Math.PI * 2)
+        g.fill()
+        g.fillStyle = '#c44732'
+        g.beginPath()
+        g.arc(x, box.y, box.r * 0.16, 0, Math.PI * 2)
+        g.fill()
+      }
+      g.font = `800 ${Math.round(box.r * (box.label.length > 2 ? 0.38 : 0.52))}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.strokeText(box.label, x, box.y + 1)
       g.fillStyle = '#3a220e'
       g.fillText(box.label, x, box.y + 1)
       if (game.burst > 0 && box.label === game.target) {
@@ -4106,8 +4142,13 @@ export class Overworld {
   }
 
   private paintMuffins(g: CanvasRenderingContext2D, count: number, cx: number, cy: number): void {
+    const muffin = outpostArt('bakery-muffin.webp')
     for (let i = 0; i < count; i++) {
       const x = cx + (i - (count - 1) / 2) * 16
+      if (muffin) {
+        g.drawImage(muffin, x - 8, cy - 9, 16, 16)
+        continue
+      }
       g.fillStyle = '#c9843a'
       g.beginPath()
       g.arc(x, cy, 7, 0, Math.PI * 2)
@@ -4278,22 +4319,43 @@ export class Overworld {
       const cx = box.x + box.w / 2 + shake
       const cy = box.y + box.h / 2
       const r = Math.min(box.w, box.h) * 0.48
-      g.fillStyle = '#c9843a'
-      g.beginPath()
-      g.arc(cx, cy, r, 0, Math.PI * 2)
-      g.fill()
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 3
-      g.stroke()
-      g.fillStyle = '#e8b86a'
-      g.beginPath()
-      g.arc(cx - r * 0.15, cy - r * 0.18, r * 0.72, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(r * 0.7)}px "Trebuchet MS", sans-serif`
+      const treat = outpostArt(game.mode === 'subtract' ? 'bakery-muffin.webp' : 'bakery-cookie.webp')
+      if (treat) {
+        const size = r * 2.15
+        g.imageSmoothingEnabled = true
+        g.drawImage(treat, cx - size / 2, cy - size / 2, size, size)
+      } else {
+        g.fillStyle = '#c9843a'
+        g.beginPath()
+        g.arc(cx, cy, r, 0, Math.PI * 2)
+        g.fill()
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        g.stroke()
+        g.fillStyle = '#e8b86a'
+        g.beginPath()
+        g.arc(cx - r * 0.15, cy - r * 0.18, r * 0.72, 0, Math.PI * 2)
+        g.fill()
+      }
+      g.font = `800 ${Math.round(r * 0.62)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(box.label, cx, cy + 1)
+      if (game.mode === 'subtract') {
+        const badgeY = cy + r * 0.28
+        g.fillStyle = '#fff6e0'
+        g.beginPath()
+        g.roundRect(cx - r * 0.42, badgeY - r * 0.28, r * 0.84, r * 0.56, 8)
+        g.fill()
+        g.fillStyle = '#3a220e'
+        g.fillText(box.label, cx, badgeY + 1)
+      } else {
+        g.lineJoin = 'round'
+        g.lineWidth = Math.max(4, r * 0.12)
+        g.strokeStyle = '#fff4d8'
+        g.strokeText(box.label, cx, cy + 1)
+        g.fillStyle = '#3a220e'
+        g.fillText(box.label, cx, cy + 1)
+      }
       if (game.wait > 0 && box.label === round?.answer) {
         const pop = 1 + Math.sin(Math.min(1, game.wait) * Math.PI) * 0.12
         g.strokeStyle = '#e0a020'

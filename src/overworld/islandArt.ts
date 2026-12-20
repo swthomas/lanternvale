@@ -263,6 +263,14 @@ export async function loadHeroSheet(base: string): Promise<void> {
     'market-interior.webp',
     'cottage-interior.webp',
     'treehouse-interior.webp',
+    'fish-orange.webp',
+    'fish-gold.webp',
+    'fish-red.webp',
+    'fish-teal.webp',
+    'fish-purple.webp',
+    'bakery-cookie.webp',
+    'bakery-muffin.webp',
+    'archery-target.webp',
   ]
   const painted = await Promise.all(extras.map((file) => loadImage(`${root}art/island/${file}`)))
   extras.forEach((file, index) => {
