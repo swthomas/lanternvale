@@ -26,6 +26,7 @@ import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, 
 import { lettersToDraw, themeById } from './letterThemes'
 import { Sfx } from './sfx'
 import { createReward, type RewardId, type RewardRound } from '../reward/registry'
+import { chooseShopItem, cleanWardrobe, SHOP_ITEMS, shopBoxes, type CompanionId, type HatId } from '../shop'
 
 export type AlphabetEvent = {
   kind: 'correct' | 'wrong' | 'hint' | 'done'
@@ -161,6 +162,10 @@ export class Overworld {
   stickers: string[] = []
   rewardsClaimed = 0
   purse = 0
+  unlockedHats: HatId[] = ['safari']
+  equippedHat: HatId | '' = 'safari'
+  unlockedCompanions: CompanionId[] = []
+  equippedCompanion: CompanionId | '' = ''
   matchCorrect = 0
   shotsLeft = 0
   lastScore = 0
@@ -193,6 +198,11 @@ export class Overworld {
   buildingStamps: string[] = []
   passportOpen = false
   stampBox: { x: number; y: number; w: number; h: number } | null = null
+  purseBox: { x: number; y: number; w: number; h: number } | null = null
+  shopOpen = false
+  shopCards: { id: string; x: number; y: number; w: number; h: number }[] = []
+  private mate = { x: 0, y: 0, ready: false }
+  private shopFromDoor = false
   passportClose: { x: number; y: number; w: number; h: number } | null = null
   digraphSpots: { n: string; x: number; y: number }[] = []
   mathSpots: { n: string; x: number; y: number }[] = []
@@ -328,6 +338,8 @@ export class Overworld {
     this.worldLayer = null
     this.worldStamp = ''
     this.map = level === 2 ? buildGrove() : level >= 3 ? buildPhonicsWorld() : buildMap()
+    this.mate.ready = false
+    this.shopOpen = false
     const spawn = level === 4 ? PHONICS_FOREST_SPAWN : level >= 5 ? PHONICS_MEADOW_SPAWN : this.map.spawn
     this.body = newBody(spawn.x, spawn.y)
     this.path = []
@@ -510,7 +522,13 @@ export class Overworld {
     this.progress.coins = world.coins.length
     this.alpha = newAlpha(world.alphabet)
     this.rewardsClaimed = world.rewardsClaimed
-    this.purse = world.purse
+    const wardrobe = cleanWardrobe(world, world.purse)
+    this.purse = wardrobe.purse
+    this.unlockedHats = wardrobe.unlockedHats
+    this.equippedHat = wardrobe.equippedHat
+    this.unlockedCompanions = wardrobe.unlockedCompanions
+    this.equippedCompanion = wardrobe.equippedCompanion
+    this.mate.ready = false
     this.matchCorrect = world.matchCorrect
     this.shotsLeft = world.shotsLeft
     this.demos = world.demos.slice()
@@ -593,6 +611,11 @@ export class Overworld {
     this.alpha = newAlpha()
     this.rewardsClaimed = 0
     this.purse = 0
+    this.unlockedHats = ['safari']
+    this.equippedHat = 'safari'
+    this.unlockedCompanions = []
+    this.equippedCompanion = ''
+    this.mate.ready = false
     this.matchCorrect = 0
     this.shotsLeft = 0
     this.guide = []
@@ -625,6 +648,11 @@ export class Overworld {
       hint: this.alpha.hint,
       rewardsClaimed: this.rewardsClaimed,
       purse: this.purse,
+      hat: this.equippedHat,
+      companion: this.equippedCompanion,
+      mateX: this.mate.x,
+      mateY: this.mate.y,
+      shop: this.shopOpen,
       shotsLeft: this.shotsLeft,
       stars: this.progress.stars,
       lit: { ...this.progress.lit },
@@ -857,6 +885,22 @@ export class Overworld {
     this.body.vx = 0
     this.body.vy = 0
     this.path = []
+    this.mate.ready = false
+  }
+
+  grantCoins(n: number): void {
+    this.purse = Math.max(0, this.purse + n)
+    this.onPurse?.()
+  }
+
+  wardrobe() {
+    return {
+      purse: this.purse,
+      unlockedHats: this.unlockedHats.slice(),
+      equippedHat: this.equippedHat,
+      unlockedCompanions: this.unlockedCompanions.slice(),
+      equippedCompanion: this.equippedCompanion,
+    }
   }
 
   interactNow(): boolean {
@@ -880,6 +924,10 @@ export class Overworld {
       }
       if (this.reel) {
         if (e.code === 'Escape' && !e.repeat) this.leaveReel(this.reel.done)
+        return
+      }
+      if (this.shopOpen) {
+        if (e.code === 'Escape' && !e.repeat) this.leaveShop()
         return
       }
       if (this.builder || this.targets || this.barn || this.bakery) {
@@ -951,11 +999,12 @@ export class Overworld {
         window.addEventListener('pointerup', up)
         return
       }
-      if (this.twins || this.visit || this.reel || this.builder || this.targets || this.barn || this.bakery || this.passportOpen) {
+      if (this.shopOpen || this.twins || this.visit || this.reel || this.builder || this.targets || this.barn || this.bakery || this.passportOpen) {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
-        if (this.passportOpen) this.pickPassport(sx, sy)
+        if (this.shopOpen) this.pickShop(sx, sy)
+        else if (this.passportOpen) this.pickPassport(sx, sy)
         else if (this.twins) this.pickTwins(sx, sy)
         else if (this.reel) this.pickReel(sx, sy)
         else if (this.builder) this.pickBuilder(sx, sy)
@@ -996,6 +1045,10 @@ export class Overworld {
         this.passportOpen = true
         document.body.dataset.passport = 'open'
         this.onHud?.()
+        return
+      }
+      if (this.purseBox && sx >= this.purseBox.x && sx <= this.purseBox.x + this.purseBox.w && sy >= this.purseBox.y && sy <= this.purseBox.y + this.purseBox.h) {
+        this.openShop(false)
         return
       }
       const wx = this.cam.x + (sx - this.devW / 2) / this.tilePx
@@ -1044,6 +1097,7 @@ export class Overworld {
 
   /** Public so tests can step the simulation without waiting on animation frames. */
   update(dt: number): void {
+    if (this.shopOpen) return
     if (this.reel) {
       const stepped = tickReel(this.reel, dt)
       this.reel = stepped.game
@@ -1204,6 +1258,7 @@ export class Overworld {
         const door = doorUnderfoot(buildingDoors(this.map), this.body.x, this.body.y)
         if (door) this.enterDoor(door)
       }
+      this.stepCompanion(dt)
     }
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt)
     if (this.hop > 0) this.hop = Math.max(0, this.hop - dt)
@@ -2042,6 +2097,10 @@ export class Overworld {
       if (round) this.onBarn?.({ kind: 'ask', prompt: round.prompt, mode: this.barn.mode })
       return
     }
+    if (door.kind === 'outpost') {
+      this.openShop(true)
+      return
+    }
     if (door.kind === 'bakery') {
       this.bakery = startBakery(this.level)
       this.barn = null
@@ -2437,10 +2496,13 @@ export class Overworld {
     if (this.bakery && this.devW > 0) {
       return bakeryBoxes(this.bakery, this.devW, this.devH).map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
     }
-    if (this.stampBox && this.devW > 0) {
-      return [{ id: 'stamps', label: 'stamps', ...page(this.stampBox.x, this.stampBox.y, this.stampBox.w, this.stampBox.h) }]
+    if (this.shopOpen && this.devW > 0) {
+      return this.shopCards.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
     }
-    return []
+    const spots: { id: string; label: string; x: number; y: number; w: number; h: number }[] = []
+    if (this.stampBox && this.devW > 0) spots.push({ id: 'stamps', label: 'stamps', ...page(this.stampBox.x, this.stampBox.y, this.stampBox.w, this.stampBox.h) })
+    if (this.purseBox && this.devW > 0) spots.push({ id: 'purse', label: 'purse', ...page(this.purseBox.x, this.purseBox.y, this.purseBox.w, this.purseBox.h) })
+    return spots
   }
 
   builderNeed(): { word: string; next: string; step: number; done: boolean } | null {
@@ -2543,6 +2605,10 @@ export class Overworld {
   }
 
   private draw(): void {
+    if (this.shopOpen) {
+      this.drawShop()
+      return
+    }
     if (this.trace) {
       this.drawTrace()
       return
@@ -2692,6 +2758,7 @@ export class Overworld {
           if (prop.kind === 'targets') this.drawRangeProp(footX, footY, tp)
           else if (prop.kind === 'barn') this.drawBarnProp(footX, footY, tp)
           else if (prop.kind === 'bakery') this.drawBakeryProp(footX, footY, tp)
+          else if (prop.kind === 'outpost') this.drawOutpostProp(footX, footY, tp)
           else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
           if (prop.kind === 'falls') {
             g.fillStyle = 'rgba(120, 206, 222, 0.9)'
@@ -2848,11 +2915,14 @@ export class Overworld {
       }
     }
     items.push({ y: this.lumi.y, draw: () => this.drawLumi() })
+    if (this.equippedCompanion && this.mate.ready) items.push({ y: this.mate.y, draw: () => this.drawCompanion() })
     items.push({ y: this.body.y, draw: () => this.drawHero() })
     items.sort((a, b) => a.y - b.y)
     this.heroVeil = false
     for (const it of items) it.draw()
     if (this.heroVeil) this.drawHero()
+    this.drawAmbience()
+    this.drawLanterns()
 
     // Particles above everything.
     for (const p of this.particles) {
@@ -2913,6 +2983,23 @@ export class Overworld {
       g.fill()
     }
     g.restore()
+    if (this.reduced) return
+    g.save()
+    for (const pond of this.map.ponds) {
+      if (pond.cx < x0 - 2 || pond.cx > x1 + 2 || pond.cy < y0 - 2 || pond.cy > y1 + 2) continue
+      for (let i = 0; i < 3; i++) {
+        const phase = this.t * 1.3 + i * 1.7 + pond.salt
+        const x = this.screenX(pond.cx + Math.cos(phase) * pond.rx * 0.35)
+        const y = this.screenY(pond.cy + Math.sin(phase * 0.8) * pond.ry * 0.28)
+        g.globalAlpha = 0.18 + 0.12 * Math.sin(phase)
+        g.strokeStyle = 'rgba(255,255,255,0.9)'
+        g.lineWidth = Math.max(1, tp * 0.03)
+        g.beginPath()
+        g.ellipse(x, y, tp * (0.22 + i * 0.06), tp * 0.06, 0, 0, Math.PI * 2)
+        g.stroke()
+      }
+    }
+    g.restore()
   }
 
   overviewURL(): string {
@@ -2965,6 +3052,10 @@ export class Overworld {
       }
       if (prop.kind === 'bakery') {
         this.drawBakeryProp(sx(prop.x), sy(prop.y), mini * 1.6, g)
+        continue
+      }
+      if (prop.kind === 'outpost') {
+        this.drawOutpostProp(sx(prop.x), sy(prop.y), mini * 1.6, g)
         continue
       }
       const name: IslandSpriteName =
@@ -3047,7 +3138,10 @@ export class Overworld {
     const fy = this.screenY(this.body.y)
     const bob = this.reduced || this.body.walkClock <= 0 ? 0 : Math.abs(Math.sin((this.body.walkClock * Math.PI) / 2)) * -this.tilePx * 0.06
     const hop = this.hop > 0 ? -Math.sin((1 - this.hop / 0.55) * Math.PI) * this.tilePx * 0.45 : 0
-    if (drawPaintedHero(g, this.hero, this.body.facing, frame, fx, fy + bob + hop, this.tilePx)) return
+    if (drawPaintedHero(g, this.hero, this.body.facing, frame, fx, fy + bob + hop, this.tilePx)) {
+      this.drawHat(fx, fy + bob + hop)
+      return
+    }
     const src = heroSource(this.body.facing, this.body.walkClock > 0 ? Math.floor(this.body.walkClock) % 4 : 0)
     const who: StoryWho = this.hero
     const picture = art.hero[who][src.sx / 16][src.sy / 16]
@@ -3061,6 +3155,7 @@ export class Overworld {
     g.imageSmoothingEnabled = true
     g.drawImage(picture, fx - w / 2, fy - h + this.tilePx * 0.15 + bob + hop, w, h)
     g.restore()
+    this.drawHat(fx, fy + bob + hop)
   }
 
   private drawLetter(letter: string, x: number, y: number, found: boolean, tp: number, themeId = 'coconut'): void {
@@ -4577,10 +4672,11 @@ export class Overworld {
     const gap = purseLeft - grownRight - 24
     const story = prompt.level === 16 || prompt.level === 24
     const math = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'missing' || prompt.kind === 'skip' || prompt.kind === 'array'
-    const want = story ? 520 : math ? 460 : 280
+    const bigMath = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'array'
+    const want = story ? 520 : math ? (bigMath ? 520 : 460) : 280
     const fits = gap >= 240
     const w = Math.min(fits ? gap : this.devW - 32, want)
-    const h = story ? 96 : math ? 112 : 72
+    const h = story ? 96 : bigMath ? 156 : math ? 112 : 72
     let x = this.devW / 2 - w / 2
     if (fits) {
       if (x < grownRight + 10) x = grownRight + 10
@@ -4645,34 +4741,36 @@ export class Overworld {
     h: number,
   ): void {
     const mid = x + w / 2
+    const big = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'array'
+    const frameCell = big ? 20 : 11
     if (prompt.kind === 'add' || prompt.kind === 'take') {
-      const frameW = 11 * 5
+      const frameW = frameCell * 5
       if (prompt.kind === 'add') {
-        const total = frameW * 2 + 16
+        const total = frameW * 2 + 18
         const left = mid - total / 2
-        this.paintMiniFrame(g, prompt.a, left, y + 12, 0, '#e0a020')
-        this.paintMiniFrame(g, prompt.b, left + frameW + 16, y + 12, 0, '#d4543c')
+        this.paintMiniFrame(g, prompt.a, left, y + 10, 0, '#e0a020', frameCell)
+        this.paintMiniFrame(g, prompt.b, left + frameW + 18, y + 10, 0, '#d4543c', frameCell)
       } else {
         const extra = Math.max(0, prompt.a - 10)
-        const total = frameW + (extra ? 16 + extra * 12 : 0)
+        const total = frameW + (extra ? 18 + extra * 14 : 0)
         const left = mid - total / 2
-        this.paintMiniFrame(g, Math.min(10, prompt.a), left, y + 12, Math.max(0, prompt.b - extra), '#e0a020')
+        this.paintMiniFrame(g, Math.min(10, prompt.a), left, y + 10, Math.max(0, prompt.b - extra), '#e0a020', frameCell)
         for (let i = 0; i < extra; i++) {
           const crossed = i >= extra - Math.min(prompt.b, extra)
           g.fillStyle = crossed ? '#b7a48c' : '#d4543c'
           g.beginPath()
-          g.arc(left + frameW + 16 + i * 12, y + 22, 4, 0, Math.PI * 2)
+          g.arc(left + frameW + 18 + i * 14, y + 24, 5, 0, Math.PI * 2)
           g.fill()
         }
       }
     } else if (prompt.kind === 'array') {
-      const cell = 12
+      const cell = 20
       const left = mid - (prompt.b * cell) / 2
       for (let row = 0; row < prompt.a; row++) {
         for (let col = 0; col < prompt.b; col++) {
           g.fillStyle = '#e0a020'
           g.beginPath()
-          g.arc(left + col * cell + 4, y + 18 + row * cell, 4, 0, Math.PI * 2)
+          g.arc(left + col * cell + 8, y + 14 + row * cell, 7, 0, Math.PI * 2)
           g.fill()
         }
       }
@@ -4694,8 +4792,7 @@ export class Overworld {
     }
   }
 
-  private paintMiniFrame(g: CanvasRenderingContext2D, count: number, x: number, y: number, crossed: number, color: string): void {
-    const cell = 11
+  private paintMiniFrame(g: CanvasRenderingContext2D, count: number, x: number, y: number, crossed: number, color: string, cell = 11): void {
     for (let i = 0; i < 10; i++) {
       const cx = x + (i % 5) * cell
       const cy = y + Math.floor(i / 5) * cell
@@ -4705,7 +4802,7 @@ export class Overworld {
       if (i < count) {
         g.fillStyle = i >= count - crossed ? '#b7a48c' : color
         g.beginPath()
-        g.arc(cx + cell / 2, cy + cell / 2, 3.2, 0, Math.PI * 2)
+        g.arc(cx + cell / 2, cy + cell / 2, cell * 0.3, 0, Math.PI * 2)
         g.fill()
       }
     }
@@ -5540,6 +5637,7 @@ export class Overworld {
     const h = tp * 0.8
     const x = this.devW - w - pad
     const y = pad
+    this.purseBox = { x, y, w, h }
     g.fillStyle = 'rgba(255,250,240,0.92)'
     g.fillRect(x, y, w, h)
     g.fillStyle = '#e0a800'
@@ -5568,5 +5666,312 @@ export class Overworld {
       g.textAlign = 'center'
       g.fillText(this.toastText, this.devW / 2, ty + th / 2 + 1)
     }
+  }
+
+  private openShop(fromDoor = false): void {
+    this.shopOpen = true
+    this.shopFromDoor = fromDoor
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    this.sfx.door()
+    document.body.dataset.hut = 'play'
+    document.body.dataset.shop = 'open'
+    this.onHud?.()
+  }
+
+  private leaveShop(): void {
+    if (!this.shopOpen) return
+    this.shopOpen = false
+    this.exitBox = null
+    this.shopCards = []
+    const door = buildingDoors(this.map).find((item) => item.kind === 'outpost')
+    if (this.shopFromDoor && door) this.standOutside(door)
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    delete document.body.dataset.shop
+    this.onHud?.()
+  }
+
+  private pickShop(sx: number, sy: number): void {
+    const hit = (box: { x: number; y: number; w: number; h: number } | null) =>
+      !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
+    if (hit(this.exitBox)) {
+      this.leaveShop()
+      return
+    }
+    const card = this.shopCards.find((box) => hit(box))
+    if (!card) return
+    const chosen = chooseShopItem(
+      {
+        purse: this.purse,
+        unlockedHats: this.unlockedHats,
+        equippedHat: this.equippedHat,
+        unlockedCompanions: this.unlockedCompanions,
+        equippedCompanion: this.equippedCompanion,
+      },
+      card.id,
+    )
+    if (chosen.event === 'short') {
+      this.toast('Need more coins')
+      this.sfx.bump()
+      return
+    }
+    if (chosen.event === 'unknown') return
+    this.purse = chosen.wardrobe.purse
+    this.unlockedHats = chosen.wardrobe.unlockedHats
+    this.equippedHat = chosen.wardrobe.equippedHat
+    this.unlockedCompanions = chosen.wardrobe.unlockedCompanions
+    this.equippedCompanion = chosen.wardrobe.equippedCompanion
+    this.mate.ready = false
+    this.sfx.chime()
+    this.onPurse?.()
+    document.body.dataset.hat = this.equippedHat
+    document.body.dataset.companion = this.equippedCompanion
+  }
+
+  private drawShop(): void {
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    document.body.dataset.hut = 'play'
+    document.body.dataset.shop = 'open'
+    document.body.dataset.hat = this.equippedHat
+    document.body.dataset.companion = this.equippedCompanion
+    g.fillStyle = '#6b4226'
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#8a5a32'
+    for (let y = 0; y < h; y += 28) g.fillRect(0, y, w, 12)
+    g.fillStyle = '#fff6e0'
+    g.font = '700 28px "Trebuchet MS", sans-serif'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText("Explorer's Outpost", w / 2, 36)
+    g.font = '700 18px "Trebuchet MS", sans-serif'
+    g.fillText(`${this.purse} coins`, w / 2, 66)
+    const layout = shopBoxes(w, h)
+    this.shopCards = layout.cards
+    this.exitBox = layout.exit
+    for (const box of layout.cards) {
+      const item = SHOP_ITEMS.find((entry) => entry.id === box.id)
+      if (!item) continue
+      const owned = item.kind === 'hat' ? this.unlockedHats.includes(item.id as HatId) : this.unlockedCompanions.includes(item.id as CompanionId)
+      const equipped = item.kind === 'hat' ? this.equippedHat === item.id : this.equippedCompanion === item.id
+      g.fillStyle = equipped ? '#ffe08a' : '#fff6e0'
+      g.strokeStyle = '#4a2810'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 16)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#4a2810'
+      g.font = '700 16px "Trebuchet MS", sans-serif'
+      g.fillText(item.name, box.x + box.w / 2, box.y + box.h * 0.38)
+      g.font = '700 14px "Trebuchet MS", sans-serif'
+      g.fillText(equipped ? 'Wearing' : owned ? 'Tap to wear' : `${item.price} coins`, box.x + box.w / 2, box.y + box.h * 0.68)
+    }
+    g.fillStyle = '#fff6e0'
+    g.beginPath()
+    g.roundRect(layout.exit.x, layout.exit.y, layout.exit.w, layout.exit.h, 14)
+    g.fill()
+    g.fillStyle = '#4a2810'
+    g.font = '700 20px "Trebuchet MS", sans-serif'
+    g.fillText('Leave', layout.exit.x + layout.exit.w / 2, layout.exit.y + layout.exit.h / 2)
+  }
+
+  private stepCompanion(dt: number): void {
+    if (!this.equippedCompanion) {
+      this.mate.ready = false
+      return
+    }
+    const back = this.body.facing === 'left' ? 0.72 : this.body.facing === 'right' ? -0.72 : 0
+    const behind = this.body.facing === 'up' ? 0.62 : this.body.facing === 'down' ? -0.58 : 0.18
+    const tx = this.body.x + back
+    const ty = this.body.y + behind
+    if (!this.mate.ready) {
+      this.mate = { x: tx, y: ty, ready: true }
+      return
+    }
+    const k = 1 - Math.exp(-dt * 5.5)
+    this.mate.x += (tx - this.mate.x) * k
+    this.mate.y += (ty - this.mate.y) * k
+  }
+
+  private drawHat(fx: number, fy: number): void {
+    if (!this.equippedHat) return
+    const g = this.g
+    const s = this.tilePx
+    const y = fy - s * 1.42
+    g.save()
+    if (this.equippedHat === 'safari') {
+      g.fillStyle = '#c4a46a'
+      g.beginPath()
+      g.ellipse(fx, y + s * 0.08, s * 0.34, s * 0.08, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#d7bc86'
+      g.beginPath()
+      g.ellipse(fx, y, s * 0.2, s * 0.12, 0, Math.PI, 0)
+      g.fill()
+    } else if (this.equippedHat === 'straw') {
+      g.fillStyle = '#e6c15a'
+      g.beginPath()
+      g.ellipse(fx, y + s * 0.06, s * 0.4, s * 0.09, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#f0d27a'
+      g.beginPath()
+      g.ellipse(fx, y - s * 0.02, s * 0.18, s * 0.12, 0, Math.PI, 0)
+      g.fill()
+    } else if (this.equippedHat === 'cap') {
+      g.fillStyle = '#d4543c'
+      g.beginPath()
+      g.ellipse(fx, y, s * 0.22, s * 0.12, 0, Math.PI, 0)
+      g.fill()
+      g.fillRect(fx - s * 0.02, y, s * 0.28, s * 0.06)
+    } else if (this.equippedHat === 'captain') {
+      g.fillStyle = '#1e3a5f'
+      g.fillRect(fx - s * 0.22, y - s * 0.02, s * 0.44, s * 0.12)
+      g.fillStyle = '#f4f0e4'
+      g.fillRect(fx - s * 0.22, y + s * 0.08, s * 0.44, s * 0.05)
+      g.fillStyle = '#e0a800'
+      g.beginPath()
+      g.arc(fx, y + s * 0.04, s * 0.05, 0, Math.PI * 2)
+      g.fill()
+    } else {
+      g.fillStyle = '#f0c43a'
+      g.beginPath()
+      g.moveTo(fx - s * 0.22, y + s * 0.1)
+      g.lineTo(fx - s * 0.16, y - s * 0.08)
+      g.lineTo(fx - s * 0.06, y + s * 0.04)
+      g.lineTo(fx, y - s * 0.14)
+      g.lineTo(fx + s * 0.06, y + s * 0.04)
+      g.lineTo(fx + s * 0.16, y - s * 0.08)
+      g.lineTo(fx + s * 0.22, y + s * 0.1)
+      g.closePath()
+      g.fill()
+    }
+    g.restore()
+  }
+
+  private drawCompanion(): void {
+    const g = this.g
+    const tp = this.tilePx
+    const bob = this.reduced ? 0 : Math.sin(this.t * 8) * tp * 0.06
+    const x = this.screenX(this.mate.x)
+    const y = this.screenY(this.mate.y) + bob
+    const id = this.equippedCompanion
+    g.save()
+    g.fillStyle = 'rgba(36, 49, 32, 0.22)'
+    g.beginPath()
+    g.ellipse(x, this.screenY(this.mate.y), tp * 0.22, tp * 0.07, 0, 0, Math.PI * 2)
+    g.fill()
+    if (id === 'puppy') {
+      g.fillStyle = '#c4844a'
+      g.beginPath()
+      g.ellipse(x, y - tp * 0.2, tp * 0.28, tp * 0.2, 0, 0, Math.PI * 2)
+      g.fill()
+      g.beginPath()
+      g.arc(x + tp * 0.2, y - tp * 0.34, tp * 0.15, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#3a2418'
+      g.beginPath()
+      g.arc(x + tp * 0.26, y - tp * 0.36, tp * 0.03, 0, Math.PI * 2)
+      g.fill()
+    } else if (id === 'kitten') {
+      g.fillStyle = '#d08a3a'
+      g.beginPath()
+      g.ellipse(x, y - tp * 0.16, tp * 0.2, tp * 0.14, 0, 0, Math.PI * 2)
+      g.fill()
+      g.beginPath()
+      g.moveTo(x + tp * 0.08, y - tp * 0.28)
+      g.lineTo(x + tp * 0.12, y - tp * 0.42)
+      g.lineTo(x + tp * 0.18, y - tp * 0.28)
+      g.fill()
+      g.fillStyle = '#3a2418'
+      g.fillRect(x - tp * 0.08, y - tp * 0.2, tp * 0.16, tp * 0.03)
+    } else if (id === 'turtle') {
+      g.fillStyle = '#3f8f4a'
+      g.beginPath()
+      g.ellipse(x, y - tp * 0.14, tp * 0.22, tp * 0.14, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#7dbe6a'
+      g.beginPath()
+      g.arc(x + tp * 0.2, y - tp * 0.16, tp * 0.08, 0, Math.PI * 2)
+      g.fill()
+    } else {
+      const flap = this.reduced ? 0 : Math.sin(this.t * 14) * tp * 0.03
+      g.fillStyle = '#4f8fd6'
+      g.beginPath()
+      g.ellipse(x - tp * 0.12, y - tp * 0.28, tp * 0.14, Math.max(tp * 0.03, tp * 0.06 + flap), -0.4, 0, Math.PI * 2)
+      g.ellipse(x + tp * 0.12, y - tp * 0.28, tp * 0.14, Math.max(tp * 0.03, tp * 0.06 + flap), 0.4, 0, Math.PI * 2)
+      g.fill()
+      g.beginPath()
+      g.ellipse(x, y - tp * 0.26, tp * 0.1, tp * 0.08, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+  }
+
+  private drawOutpostProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
+    g.fillStyle = 'rgba(48, 28, 12, 0.24)'
+    g.beginPath()
+    g.ellipse(footX, footY + tp * 0.06, tp * 1.35, tp * 0.26, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#c4a46a'
+    g.beginPath()
+    g.moveTo(footX - tp * 1.15, footY)
+    g.lineTo(footX, footY - tp * 1.7)
+    g.lineTo(footX + tp * 1.15, footY)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#8a5a32'
+    g.fillRect(footX - tp * 0.28, footY - tp * 0.7, tp * 0.56, tp * 0.7)
+    g.fillStyle = '#f6d98a'
+    g.fillRect(footX - tp * 0.16, footY - tp * 0.52, tp * 0.32, tp * 0.22)
+    g.fillStyle = '#4a2810'
+    g.font = `700 ${Math.max(9, Math.round(tp * 0.22))}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.fillText('Shop', footX, footY - tp * 1.15)
+  }
+
+  private drawAmbience(): void {
+    if (this.reduced) return
+    const g = this.g
+    const tp = this.tilePx
+    const flowers = this.map.decor.filter((bit) => bit.tile === 2 && bit.y > 28)
+    const homes = flowers.length ? flowers : this.map.decor.filter((bit) => bit.tile === 2)
+    g.save()
+    for (let i = 0; i < 4; i++) {
+      const home = homes[i % Math.max(1, homes.length)]
+      if (!home) continue
+      const x = this.screenX(home.x + 0.5 + Math.sin(this.t * 0.7 + i) * 0.55)
+      const y = this.screenY(home.y + 0.2 + Math.cos(this.t * 0.9 + i * 1.3) * 0.28)
+      if (x < -20 || y < -20 || x > this.devW + 20 || y > this.devH + 20) continue
+      const flap = Math.sin(this.t * 12 + i) * tp * 0.02
+      g.fillStyle = i % 2 ? '#f0a0c0' : '#f2d36b'
+      g.beginPath()
+      g.ellipse(x - tp * 0.08, y, tp * 0.08, Math.max(tp * 0.02, tp * 0.04 + flap), -0.5, 0, Math.PI * 2)
+      g.ellipse(x + tp * 0.08, y, tp * 0.08, Math.max(tp * 0.02, tp * 0.04 + flap), 0.5, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+  }
+
+  private drawLanterns(): void {
+    const g = this.g
+    const tp = this.tilePx
+    g.save()
+    for (const door of buildingDoors(this.map)) {
+      const x = this.screenX(door.x)
+      const y = this.screenY(door.y - 0.35)
+      if (x < -40 || y < -40 || x > this.devW + 40 || y > this.devH + 40) continue
+      const pulse = this.reduced ? 0.22 : 0.18 + 0.08 * Math.sin(this.t * 2 + door.x)
+      const glow = g.createRadialGradient(x, y, 2, x, y, tp * 0.7)
+      glow.addColorStop(0, `rgba(255, 214, 120, ${pulse})`)
+      glow.addColorStop(1, 'rgba(255, 214, 120, 0)')
+      g.fillStyle = glow
+      g.beginPath()
+      g.arc(x, y, tp * 0.7, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
   }
 }

@@ -102,15 +102,41 @@ button[hidden] {
 }
 
 .level-scroll {
-  max-height: 280px;
-  overflow: auto;
+  max-height: none;
+  overflow: visible;
   margin-bottom: 12px;
-  padding-right: 4px;
+  padding: 4px 6px 16px 2px;
+}
+
+.level-stage {
+  margin: 0 0 10px;
+  padding: 8px 12px 12px;
+  background: #fffaf0;
+  border-radius: 16px;
+}
+
+.level-stage summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 6px 2px;
+}
+
+.level-stage summary::-webkit-details-marker {
+  display: none;
 }
 
 .level-stage h2 {
-  margin: 8px 0 2px;
+  display: inline;
+  margin: 0;
   font-size: 18px;
+}
+
+.level-stage .choices {
+  padding: 4px 2px 2px;
+}
+
+.level-stage .choices button {
+  min-height: 56px;
 }
 
 .card {

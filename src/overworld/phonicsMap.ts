@@ -451,6 +451,42 @@ export function buildPhonicsWorld(): OverMap {
   if (dryLand(bakery.x, bakery.y, 0.9) && !tooClose(bakery.x, bakery.y, 1.3)) props.push(bakery)
   const stall = { x: 44.1, y: 21.8, kind: 'market' as const, scale: 1 }
   if (dryLand(stall.x, stall.y, 0.9) && !tooClose(stall.x, stall.y, 1.3)) props.push(stall)
+  // Reward landmark. Added after letters so the learning path stays put.
+  const outpost = { x: 46.6, y: 37.8, kind: 'outpost' as const, scale: 1 }
+  if (dryLand(outpost.x, outpost.y, 0.9) && !tooClose(outpost.x, outpost.y, 1.3)) {
+    props.push(outpost)
+    const trail = bend({ id: 'barn', x: 36.2, y: 32.7 }, { id: 'outpost', x: outpost.x, y: outpost.y + 0.7 }, 9, 0.35)
+    roads.push({ points: trail, half: 0.5, kind: 'path', salt: 1.15, bridge: false })
+    for (let i = 0; i < trail.length - 1; i++) {
+      const a = trail[i]!
+      const b = trail[i + 1]!
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      for (let t = 0; t <= 1; t += 0.4 / len) {
+        const x = a.x + (b.x - a.x) * t
+        const y = a.y + (b.y - a.y) * t
+        for (let cy = Math.floor(y - 1); cy <= Math.ceil(y + 1); cy++) {
+          for (let cx = Math.floor(x - 1); cx <= Math.ceil(x + 1); cx++) {
+            if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue
+            if (Math.hypot(cx + 0.5 - x, cy + 0.5 - y) > 0.9) continue
+            if (fluid[at(cx, cy)]) continue
+            solid[at(cx, cy)] = false
+          }
+        }
+      }
+    }
+    for (let i = trees.length - 1; i >= 0; i--) {
+      if (Math.hypot(trees[i]!.x + 0.5 - outpost.x, trees[i]!.y + 0.5 - outpost.y) < 2.4) {
+        solid[at(trees[i]!.x, trees[i]!.y)] = false
+        trees.splice(i, 1)
+      }
+    }
+    for (let i = bushes.length - 1; i >= 0; i--) {
+      if (Math.hypot(bushes[i]!.x + 0.5 - outpost.x, bushes[i]!.y + 0.5 - outpost.y) < 2.2) {
+        solid[at(bushes[i]!.x, bushes[i]!.y)] = false
+        bushes.splice(i, 1)
+      }
+    }
+  }
 
   const spawn = { x: 15.4, y: 20.3 }
   const keepOpen = [spawn, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN, ...MEADOW_PICTURES]

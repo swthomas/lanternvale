@@ -835,6 +835,10 @@ function syncWorld(): void {
     level22Done: overworld.level22Done,
     level23Done: overworld.level23Done,
     micReadAloud: save.world.micReadAloud,
+    unlockedHats: overworld.unlockedHats.slice(),
+    equippedHat: overworld.equippedHat,
+    unlockedCompanions: overworld.unlockedCompanions.slice(),
+    equippedCompanion: overworld.equippedCompanion,
     buildingStamps: overworld.buildingStamps.slice(),
     mathIndex: overworld.mathIndex,
     missedLetters: overworld.missedLetters.slice(),
@@ -957,9 +961,20 @@ function backToExplore(award: boolean): void {
   if (award && from) overworld?.award(from)
 }
 
+function syncLevelAccordions(): void {
+  const level = overworld?.level ?? save.world.level
+  for (const stage of Array.from(document.querySelectorAll<HTMLDetailsElement>('details.level-stage'))) {
+    const min = Number(stage.dataset.min)
+    const max = Number(stage.dataset.max)
+    stage.open = level >= min && level <= max
+    if (stage.open) stage.scrollIntoView({ block: 'nearest' })
+  }
+}
+
 function openParent(): void {
   if (pauseBegan == null && phase !== 'boot' && phase !== 'stopped') pauseBegan = Date.now()
   parentScreen.hidden = false
+  syncLevelAccordions()
   paintParent()
 }
 
@@ -1739,6 +1754,8 @@ async function main(): Promise<void> {
           digraphPrompt: () => overworld?.digraphPrompt() ?? null,
           barnNeed: () => overworld?.barnNeed() ?? null,
           bakeryNeed: () => overworld?.bakeryNeed() ?? null,
+          grantCoins: (n: number) => overworld?.grantCoins(n),
+          wardrobe: () => overworld?.wardrobe() ?? null,
           stamps: () => overworld?.buildingStamps.slice() ?? [],
           overview: () => overworld?.overviewURL() ?? '',
           interact: () => overworld?.interactNow() ?? false,
@@ -1785,6 +1802,8 @@ declare global {
         digraphPrompt: () => string | null
         barnNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
         bakeryNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
+        grantCoins: (n: number) => void
+        wardrobe: () => { purse: number; unlockedHats: string[]; equippedHat: string; unlockedCompanions: string[]; equippedCompanion: string } | null
         stamps: () => string[]
         overview: () => string
         interact: () => boolean

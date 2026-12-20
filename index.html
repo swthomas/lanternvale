@@ -103,8 +103,8 @@
         <p id="mastery-strip" class="mastery-strip">Stars 0 · Coins 0 · Stamps 0/8 · Level 1 · Practicing none yet</p>
         <p class="lead">Which level?</p>
         <div class="level-scroll">
-          <section class="level-stage">
-            <h2>Foundations (L1–L8)</h2>
+          <details class="level-stage" data-min="1" data-max="8" open>
+            <summary><h2>Foundations (L1–L8)</h2></summary>
             <p class="fine">Letters, Sounds &amp; First Words</p>
             <div class="choices">
               <button id="level-1" type="button">Level 1</button>
@@ -116,9 +116,9 @@
               <button id="level-7" type="button">Level 7</button>
               <button id="level-8" type="button">Level 8</button>
             </div>
-          </section>
-          <section class="level-stage">
-            <h2>Math &amp; Digraphs (L9–L12)</h2>
+          </details>
+          <details class="level-stage" data-min="9" data-max="12">
+            <summary><h2>Math &amp; Digraphs (L9–L12)</h2></summary>
             <p class="fine">Counting, ±10 &amp; Digraphs</p>
             <div class="choices">
               <button id="level-9" type="button">Level 9</button>
@@ -126,9 +126,9 @@
               <button id="level-11" type="button">Level 11</button>
               <button id="level-12" type="button">Level 12</button>
             </div>
-          </section>
-          <section class="level-stage">
-            <h2>Blends &amp; Sentences (L13–L16)</h2>
+          </details>
+          <details class="level-stage" data-min="13" data-max="16">
+            <summary><h2>Blends &amp; Sentences (L13–L16)</h2></summary>
             <p class="fine">All 26 Sounds, Blends, Teens &amp; First Sentences</p>
             <div class="choices">
               <button id="level-13" type="button">Level 13</button>
@@ -136,9 +136,9 @@
               <button id="level-15" type="button">Level 15</button>
               <button id="level-16" type="button">Level 16</button>
             </div>
-          </section>
-          <section class="level-stage">
-            <h2>Fluent Reader &amp; Math (L17–L24)</h2>
+          </details>
+          <details class="level-stage" data-min="17" data-max="24">
+            <summary><h2>Fluent Reader &amp; Math (L17–L24)</h2></summary>
             <p class="fine">Long Vowels, Math to 20, Arrays &amp; Stories</p>
             <div class="choices">
               <button id="level-17" type="button">Level 17</button>
@@ -150,7 +150,7 @@
               <button id="level-23" type="button">Level 23</button>
               <button id="level-24" type="button">Level 24</button>
             </div>
-          </section>
+          </details>
         </div>
         <label class="fine"><input id="mic-toggle" type="checkbox" /> Microphone read-aloud</label>
         <p class="fine">Uses browser speech recognition on-device; audio is not saved.</p>

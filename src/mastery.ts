@@ -1,3 +1,5 @@
+import { cleanWardrobe } from './shop.ts'
+
 export const STREAK_TO_MASTER = 5
 export const SESSION_CHOICES = [5, 10, 15] as const
 export type SessionMinutes = (typeof SESSION_CHOICES)[number]
@@ -57,6 +59,10 @@ export type WorldSave = {
   level23Done: boolean
   /** Parent switch. Off until a grown-up turns microphone read-aloud on. */
   micReadAloud: boolean
+  unlockedHats: string[]
+  equippedHat: string
+  unlockedCompanions: string[]
+  equippedCompanion: string
   mathIndex: number
   buildingStamps: string[]
   missedLetters: string[]
@@ -119,6 +125,10 @@ export function emptyWorld(): WorldSave {
     level22Done: false,
     level23Done: false,
     micReadAloud: false,
+    unlockedHats: ['safari'],
+    equippedHat: 'safari',
+    unlockedCompanions: [],
+    equippedCompanion: '',
     mathIndex: 0,
     buildingStamps: [],
     missedLetters: [],
@@ -278,6 +288,23 @@ function readWorld(value: unknown): WorldSave {
     level22Done: row.level22Done === true,
     level23Done: row.level23Done === true,
     micReadAloud: row.micReadAloud === true,
+    ...(() => {
+      const wardrobe = cleanWardrobe(
+        {
+          unlockedHats: Array.isArray(row.unlockedHats) ? (row.unlockedHats.filter((item): item is string => typeof item === 'string') as never) : ['safari'],
+          equippedHat: typeof row.equippedHat === 'string' ? (row.equippedHat as never) : 'safari',
+          unlockedCompanions: Array.isArray(row.unlockedCompanions) ? (row.unlockedCompanions.filter((item): item is string => typeof item === 'string') as never) : [],
+          equippedCompanion: typeof row.equippedCompanion === 'string' ? (row.equippedCompanion as never) : '',
+        },
+        num(row.purse),
+      )
+      return {
+        unlockedHats: wardrobe.unlockedHats,
+        equippedHat: wardrobe.equippedHat,
+        unlockedCompanions: wardrobe.unlockedCompanions,
+        equippedCompanion: wardrobe.equippedCompanion,
+      }
+    })(),
     mathIndex: clampCount(row.mathIndex, 20),
     buildingStamps: Array.isArray(row.buildingStamps)
       ? row.buildingStamps.filter((item): item is string => typeof item === 'string').slice(0, 8)
