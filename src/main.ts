@@ -791,7 +791,23 @@ function switchProfile(id: string): void {
   applySavedWorld()
   persist()
   paintParent()
+  paintTitleProfiles()
   paintAlphabet()
+}
+
+function paintTitleProfiles(): void {
+  const row = document.getElementById('title-profiles')
+  if (!row) return
+  row.replaceChildren()
+  for (const item of book.profiles) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.dataset.profile = item.id
+    button.setAttribute('aria-pressed', item.id === book.activeId ? 'true' : 'false')
+    button.textContent = `${item.name} · Level ${item.save.world.level} · ★ ${item.save.world.stars}`
+    button.addEventListener('click', () => switchProfile(item.id))
+    row.append(button)
+  }
 }
 
 function syncWorld(): void {
@@ -1088,6 +1104,17 @@ function bindChrome(): void {
 
   hereButton.addEventListener('click', () => {
     if (phase === 'stopped') return
+    beginSession()
+  })
+  document.getElementById('play')?.addEventListener('click', () => {
+    if (phase === 'stopped') return
+    if (!save.world.hero) {
+      overworld?.setHero('boy')
+      save.world.hero = 'boy'
+      persist()
+    }
+    overworld?.sfx.unlock()
+    overworld?.sfx.startMusic()
     beginSession()
   })
   stopButton.addEventListener('click', () => world?.halt())
@@ -1430,6 +1457,12 @@ async function main(): Promise<void> {
   if (world2 && overworld) {
     hereButton.hidden = true
     heroes.hidden = false
+    const play = document.getElementById('play')
+    const profiles = document.getElementById('title-profiles')
+    if (play) play.hidden = false
+    if (profiles) profiles.hidden = false
+    startScreen.style.backgroundImage = `url("${import.meta.env.BASE_URL}art/island/title-backdrop.webp")`
+    paintTitleProfiles()
     const lead = startScreen.querySelector('.lead')
     if (lead) lead.textContent = 'Find the letters in order. A, then B, then C. Pick your hero, then walk.'
     const pick = (h: Hero) => {

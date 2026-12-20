@@ -3427,46 +3427,48 @@ export class Overworld {
       }
       g.restore()
     }
-    const plankH = deckH / 5
-    const woods = ['#d7a15a', '#c4843c', '#e2b56e', '#b57234', '#c99248']
-    for (let i = 0; i < 5; i++) {
-      g.fillStyle = woods[i % woods.length] ?? '#c99248'
-      g.fillRect(0, i * plankH, w, plankH - 2)
-      g.strokeStyle = 'rgba(255, 236, 200, 0.28)'
-      g.lineWidth = 1.5
+    if (!outpostArt('treehouse-interior.webp')) {
+      const plankH = deckH / 5
+      const woods = ['#d7a15a', '#c4843c', '#e2b56e', '#b57234', '#c99248']
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = woods[i % woods.length] ?? '#c99248'
+        g.fillRect(0, i * plankH, w, plankH - 2)
+        g.strokeStyle = 'rgba(255, 236, 200, 0.28)'
+        g.lineWidth = 1.5
+        g.beginPath()
+        g.moveTo(0, i * plankH + 5)
+        g.quadraticCurveTo(w * 0.4, i * plankH + 2, w, i * plankH + 6)
+        g.stroke()
+        g.strokeStyle = 'rgba(90, 48, 18, 0.18)'
+        g.beginPath()
+        g.moveTo(0, i * plankH + plankH * 0.65)
+        g.quadraticCurveTo(w * 0.55, i * plankH + plankH * 0.45, w, i * plankH + plankH * 0.7)
+        g.stroke()
+      }
+      g.fillStyle = 'rgba(48, 24, 8, 0.35)'
+      g.fillRect(0, deckH - 8, w, 22)
+      g.fillStyle = '#6b3d22'
+      g.fillRect(0, deckH - 18, w, 16)
+      g.fillStyle = '#a56b3c'
+      g.fillRect(0, deckH - 18, w, 4)
+      const posts = 8
+      for (let i = 0; i < posts; i++) {
+        const x = 22 + i * ((w - 44) / (posts - 1))
+        g.fillStyle = '#7a4a28'
+        g.fillRect(x, deckH - 52, 16, 54)
+        g.fillStyle = '#c48b4a'
+        g.fillRect(x - 2, deckH - 58, 20, 8)
+      }
+      g.strokeStyle = '#e7c48a'
+      g.lineWidth = 3
       g.beginPath()
-      g.moveTo(0, i * plankH + 5)
-      g.quadraticCurveTo(w * 0.4, i * plankH + 2, w, i * plankH + 6)
-      g.stroke()
-      g.strokeStyle = 'rgba(90, 48, 18, 0.18)'
-      g.beginPath()
-      g.moveTo(0, i * plankH + plankH * 0.65)
-      g.quadraticCurveTo(w * 0.55, i * plankH + plankH * 0.45, w, i * plankH + plankH * 0.7)
+      g.moveTo(20, deckH - 36)
+      for (let i = 0; i < posts; i++) {
+        const x = 30 + i * ((w - 44) / (posts - 1))
+        g.quadraticCurveTo(x - 30, deckH - 28, x, deckH - 36)
+      }
       g.stroke()
     }
-    g.fillStyle = 'rgba(48, 24, 8, 0.35)'
-    g.fillRect(0, deckH - 8, w, 22)
-    g.fillStyle = '#6b3d22'
-    g.fillRect(0, deckH - 18, w, 16)
-    g.fillStyle = '#a56b3c'
-    g.fillRect(0, deckH - 18, w, 4)
-    const posts = 8
-    for (let i = 0; i < posts; i++) {
-      const x = 22 + i * ((w - 44) / (posts - 1))
-      g.fillStyle = '#7a4a28'
-      g.fillRect(x, deckH - 52, 16, 54)
-      g.fillStyle = '#c48b4a'
-      g.fillRect(x - 2, deckH - 58, 20, 8)
-    }
-    g.strokeStyle = '#e7c48a'
-    g.lineWidth = 3
-    g.beginPath()
-    g.moveTo(20, deckH - 36)
-    for (let i = 0; i < posts; i++) {
-      const x = 30 + i * ((w - 44) / (posts - 1))
-      g.quadraticCurveTo(x - 30, deckH - 28, x, deckH - 36)
-    }
-    g.stroke()
     const cssW = this.canvas.clientWidth || w
     const cssH = this.canvas.clientHeight || h
     const banner = reelBanner(w, h, cssW, cssH)
@@ -4898,8 +4900,8 @@ export class Overworld {
     const h = this.devH
     g.fillStyle = 'rgba(42, 24, 12, 0.45)'
     g.fillRect(0, 0, w, h)
-    const cardW = Math.min(w * 0.9, 680)
-    const cardH = Math.min(h * 0.88, 600)
+    const cardW = Math.min(w * 0.92, 720)
+    const cardH = Math.min(h * 0.94, 680)
     const x = (w - cardW) / 2
     const y = (h - cardH) / 2
     g.fillStyle = '#fff6e0'
@@ -4913,7 +4915,7 @@ export class Overworld {
     g.font = `700 ${Math.round(cardH * 0.07)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText('Island Passport', w / 2, y + cardH * 0.1)
+    g.fillText('Island Passport', w / 2, y + cardH * 0.07)
     const names = [
       ['hut', 'Hut'],
       ['treehouse', 'Treehouse'],
@@ -4925,13 +4927,14 @@ export class Overworld {
       ['bakery', 'Bakery'],
     ] as const
     this.passportVisits = []
+    this.paintPassportMap(g, x, y, cardW, cardH)
     names.forEach((item, index) => {
       const col = index % 4
       const row = Math.floor(index / 4)
       const cx = x + cardW * (0.16 + col * 0.23)
-      const cy = y + cardH * (0.3 + row * 0.28)
+      const cy = y + cardH * (0.44 + row * 0.2)
       const stamped = this.buildingStamps.includes(item[0])
-      const radius = Math.min(cardW, cardH) * 0.075
+      const radius = Math.min(cardW, cardH) * 0.052
       g.fillStyle = stamped ? '#f0c14a' : '#f3e2c4'
       g.beginPath()
       g.arc(cx, cy, radius, 0, Math.PI * 2)
@@ -4955,8 +4958,8 @@ export class Overworld {
       g.fillStyle = '#4a2810'
       g.globalAlpha = 1
       g.font = `700 ${Math.round(cardH * 0.04)}px "Trebuchet MS", sans-serif`
-      g.fillText(item[1], cx, cy + radius + 16)
-      const visit = { id: item[0], x: cx - 34, y: cy + radius + 24, w: 68, h: 26 }
+      g.fillText(item[1], cx, cy + radius + 12)
+      const visit = { id: item[0], x: cx - 34, y: cy + radius + 20, w: 68, h: 24 }
       this.passportVisits.push(visit)
       g.fillStyle = '#3e6b4f'
       g.beginPath()
@@ -4984,6 +4987,90 @@ export class Overworld {
     g.fillStyle = '#fff6e0'
     g.font = '700 20px "Trebuchet MS", sans-serif'
     g.fillText('Close', w / 2, close.y + 22)
+  }
+
+  private paintPassportMap(g: CanvasRenderingContext2D, x: number, y: number, cardW: number, cardH: number): void {
+    const mapW = cardW * 0.86
+    const mapH = cardH * 0.24
+    const mx = x + (cardW - mapW) / 2
+    const my = y + cardH * 0.1
+    g.fillStyle = '#7ec8e8'
+    g.beginPath()
+    g.roundRect(mx, my, mapW, mapH, 16)
+    g.fill()
+    const island = this.map.island
+    if (island.length > 2) {
+      let minX = island[0]!.x
+      let maxX = minX
+      let minY = island[0]!.y
+      let maxY = minY
+      for (const point of island) {
+        minX = Math.min(minX, point.x)
+        maxX = Math.max(maxX, point.x)
+        minY = Math.min(minY, point.y)
+        maxY = Math.max(maxY, point.y)
+      }
+      const sx = (mapW - 16) / Math.max(1, maxX - minX)
+      const sy = (mapH - 16) / Math.max(1, maxY - minY)
+      const scale = Math.min(sx, sy)
+      const ox = mx + (mapW - (maxX - minX) * scale) / 2
+      const oy = my + (mapH - (maxY - minY) * scale) / 2
+      const px = (wx: number) => ox + (wx - minX) * scale
+      const py = (wy: number) => oy + (wy - minY) * scale
+      g.fillStyle = '#f0d48a'
+      g.beginPath()
+      island.forEach((point, index) => {
+        if (index === 0) g.moveTo(px(point.x), py(point.y))
+        else g.lineTo(px(point.x), py(point.y))
+      })
+      g.closePath()
+      g.fill()
+      g.fillStyle = '#8fbf62'
+      g.beginPath()
+      island.forEach((point, index) => {
+        const ix = minX + (point.x - minX) * 0.92 + (maxX - minX) * 0.04
+        const iy = minY + (point.y - minY) * 0.92 + (maxY - minY) * 0.04
+        if (index === 0) g.moveTo(px(ix), py(iy))
+        else g.lineTo(px(ix), py(iy))
+      })
+      g.closePath()
+      g.fill()
+      g.fillStyle = '#e2b15a'
+      g.beginPath()
+      g.ellipse(px(minX + (maxX - minX) * 0.78), py(minY + (maxY - minY) * 0.62), (maxX - minX) * scale * 0.12, (maxY - minY) * scale * 0.1, 0, 0, Math.PI * 2)
+      g.fill()
+      for (const pond of this.map.ponds) {
+        g.fillStyle = '#4aa3c7'
+        g.beginPath()
+        g.ellipse(px(pond.cx), py(pond.cy), Math.max(4, pond.rx * scale), Math.max(3, pond.ry * scale), 0, 0, Math.PI * 2)
+        g.fill()
+      }
+      const pins: { id: string; x: number; y: number; stamp: string }[] = []
+      const hut = this.map.houses[0]
+      if (hut) pins.push({ id: 'hut', x: hut.x + 1.5, y: hut.y + 1.5, stamp: 'hut' })
+      for (const prop of this.map.props) {
+        if (prop.kind === 'treehouse' || prop.kind === 'market' || prop.kind === 'cottage' || prop.kind === 'lighthouse' || prop.kind === 'targets' || prop.kind === 'barn' || prop.kind === 'bakery' || prop.kind === 'outpost') {
+          pins.push({ id: prop.kind, x: prop.x, y: prop.y, stamp: prop.kind === 'outpost' ? '' : prop.kind })
+        }
+      }
+      for (const pin of pins) {
+        const stamped = pin.stamp !== '' && this.buildingStamps.includes(pin.stamp)
+        const gold = pin.id === 'outpost' || stamped
+        g.fillStyle = gold ? '#f0c14a' : '#fff6e0'
+        g.strokeStyle = gold ? '#a87412' : '#6b3d22'
+        g.lineWidth = 2
+        g.beginPath()
+        g.arc(px(pin.x), py(pin.y), 8, 0, Math.PI * 2)
+        g.fill()
+        g.stroke()
+        if (stamped) {
+          g.fillStyle = '#fff6d0'
+          g.font = '700 11px "Trebuchet MS", sans-serif'
+          g.fillText('★', px(pin.x), py(pin.y) + 1)
+        }
+        this.passportVisits.push({ id: pin.id, x: px(pin.x) - 12, y: py(pin.y) - 12, w: 24, h: 24 })
+      }
+    }
   }
 
   private paintCover(g: CanvasRenderingContext2D, file: string, w: number, h: number): boolean {

@@ -46,6 +46,24 @@ test('a reload restores the saved hero, level, stars, and coins', async ({ page 
   await expect(page.locator('#parent-status')).toContainText('Coins 6')
 })
 
+test('the title screen can switch child profiles', async ({ page }) => {
+  await stubAudio(page)
+  let book = emptyBook()
+  book = addProfile(book, 'Sam')
+  book.profiles[1]!.save.world.level = 5
+  book.profiles[1]!.save.world.stars = 4
+  book.activeId = book.profiles[0]!.id
+  await page.goto('/?world=2')
+  await page.evaluate((raw) => localStorage.setItem('lanternvale.v1', raw), JSON.stringify(book))
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
+  await page.getByRole('button', { name: /Sam/ }).click()
+  await expect(page.getByRole('button', { name: /Sam/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Play' }).click()
+  await page.waitForFunction(() => document.body.dataset.mode === 'explore')
+  await expect(page.locator('body')).toHaveAttribute('data-level', '5')
+})
+
 test('switching profiles keeps each child on their own save', async ({ page }) => {
   await stubAudio(page)
   let book = emptyBook()
