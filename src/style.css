@@ -86,6 +86,33 @@ button[hidden] {
   display: none;
 }
 
+.parent-card {
+  max-height: min(92vh, 860px);
+  overflow: auto;
+}
+
+.mastery-strip {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #efe4cf;
+  color: #4a2810;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.level-scroll {
+  max-height: 280px;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding-right: 4px;
+}
+
+.level-stage h2 {
+  margin: 8px 0 2px;
+  font-size: 18px;
+}
+
 .card {
   width: min(560px, 100%);
   background: #f7f1e6;

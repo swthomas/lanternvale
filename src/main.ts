@@ -37,6 +37,8 @@ import {
   type SessionMinutes,
 } from './mastery'
 import { matchSpokenReading, speechSupported } from './readAloud'
+import { speakWholeText } from './speakText'
+import type { GameLevel } from './overworld/phonics'
 import {
   activeProfile,
   addProfile,
@@ -468,12 +470,16 @@ function speakTarget(): void {
   }
   const math = overworld?.mathPrompt()
   if (math) {
-    spoken(math.level === 9 ? 'How many?' : math.level === 12 ? `${math.a} take away ${math.b}. How many are left?` : `${math.a} plus ${math.b}. How many altogether?`)
+    const line = math.level === 9 ? 'How many?' : math.level === 12 ? `${math.a} take away ${math.b}. How many are left?` : `${math.a} plus ${math.b}. How many altogether?`
+    spoken(line)
+    speakWholeText(line)
     return
   }
   const later = overworld?.laterPrompt()
   if (later) {
-    spoken(later.level === 16 ? later.text : later.level === 14 ? `Find ${later.answer}.` : later.text)
+    const line = later.level === 16 || later.level === 24 ? later.text : later.level === 14 ? `Find ${later.answer}.` : later.text
+    spoken(line)
+    speakWholeText(later.level === 14 ? later.text : line)
     return
   }
   const reel = overworld?.reelSpoken()
@@ -502,6 +508,12 @@ function speakTarget(): void {
   }
   if (overworld?.level === 4 || overworld?.level === 6 || overworld?.level === 13 || overworld?.level === 8) {
     const letter = overworld.currentWordLetter() ?? (overworld.level === 8 ? overworld.shownReview() : null)
+    const word = overworld.readingTarget()
+    if (word && word.length > 1) {
+      spoken(word)
+      speakWholeText(word)
+      return
+    }
     if (!letter) return
     spoken('Listen.')
     const files = letter.length === 1 ? [soundFile(letter)] : letter.split('').map((part) => soundFile(part))
@@ -545,7 +557,7 @@ function micLevelReady(): boolean {
   if (!overworld) return false
   if (overworld.builderNeed() && !overworld.builderNeed()?.done) return true
   const level = overworld.level
-  if (level === 6 || level === 11 || level === 14 || level === 16) return true
+  if (level === 6 || level === 11 || level === 14 || level === 16 || level === 17 || level === 19 || level === 21 || level === 22 || level === 24) return true
   if (level === 13 && !overworld.currentSound()) return true
   return false
 }
@@ -649,9 +661,9 @@ function paintAlphabet(): void {
 
 let matchItem: MatchItem | null = null
 
-let completedLevel: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 = 1
+let completedLevel: GameLevel = 1
 
-function showComplete(level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16): void {
+function showComplete(level: GameLevel): void {
   completedLevel = level
   const screen = document.getElementById('complete')
   const stats = document.getElementById('complete-stats')
@@ -745,6 +757,14 @@ function applySavedWorld(): void {
   overworld.level13Done = save.world.level13Done
   overworld.level14Done = save.world.level14Done
   overworld.level15Done = save.world.level15Done
+  overworld.level16Done = save.world.level16Done
+  overworld.level17Done = save.world.level17Done
+  overworld.level18Done = save.world.level18Done
+  overworld.level19Done = save.world.level19Done
+  overworld.level20Done = save.world.level20Done
+  overworld.level21Done = save.world.level21Done
+  overworld.level22Done = save.world.level22Done
+  overworld.level23Done = save.world.level23Done
   overworld.buildingStamps = save.world.buildingStamps.slice()
   overworld.mathIndex = save.world.mathIndex
   overworld.missedLetters = save.world.missedLetters.slice()
@@ -755,7 +775,7 @@ function applySavedWorld(): void {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
   const level = save.world.level
-  if (level >= 3 && level <= 16) overworld.enterLevel(level)
+  if (level >= 3 && level <= 24) overworld.enterLevel(level)
   else if (level === 2) overworld.enterLevel(2, false)
   else overworld.enterLevel(1)
   overworld.applySave(save.world)
@@ -806,6 +826,14 @@ function syncWorld(): void {
     level13Done: overworld.level13Done,
     level14Done: overworld.level14Done,
     level15Done: overworld.level15Done,
+    level16Done: overworld.level16Done,
+    level17Done: overworld.level17Done,
+    level18Done: overworld.level18Done,
+    level19Done: overworld.level19Done,
+    level20Done: overworld.level20Done,
+    level21Done: overworld.level21Done,
+    level22Done: overworld.level22Done,
+    level23Done: overworld.level23Done,
     micReadAloud: save.world.micReadAloud,
     buildingStamps: overworld.buildingStamps.slice(),
     mathIndex: overworld.mathIndex,
@@ -950,8 +978,13 @@ function paintParent(): void {
   }
   const next = save.world.alphabet >= 26 ? 'all 26' : String.fromCharCode(65 + save.world.alphabet)
   const profile = activeProfile(book)
-  const done = [save.world.level1Done, save.world.level2Done, save.world.level3Done, save.world.level4Done, save.world.level5Done, save.world.level6Done, save.world.level7Done, save.world.level8Done, save.world.level9Done, save.world.level10Done, save.world.level11Done, save.world.level12Done, save.world.level13Done, save.world.level14Done, save.world.level15Done]
-  const unlocked = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].filter((level) => level === 1 || done[level - 2])
+  const done = [save.world.level1Done, save.world.level2Done, save.world.level3Done, save.world.level4Done, save.world.level5Done, save.world.level6Done, save.world.level7Done, save.world.level8Done, save.world.level9Done, save.world.level10Done, save.world.level11Done, save.world.level12Done, save.world.level13Done, save.world.level14Done, save.world.level15Done, save.world.level16Done, save.world.level17Done, save.world.level18Done, save.world.level19Done, save.world.level20Done, save.world.level21Done, save.world.level22Done, save.world.level23Done]
+  const unlocked = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].filter((level) => level === 1 || done[level - 2])
+  const mastery = document.getElementById('mastery-strip')
+  if (mastery) {
+    const practicing = save.world.missedWords[0] ?? save.world.missedLetters[0] ?? 'none yet'
+    mastery.textContent = `Stars ${save.world.stars} · Coins ${save.world.purse} · Stamps ${save.world.buildingStamps.length}/8 · Level ${save.world.level} · Practicing ${practicing}`
+  }
   const mic = document.getElementById('mic-toggle') as HTMLInputElement | null
   if (mic) mic.checked = save.world.micReadAloud
   const mastered = save.letters.mastered ? 'letters mastered' : `${save.letters.correct} letters right`
@@ -1191,7 +1224,7 @@ function bindChrome(): void {
     const parent = document.getElementById('parent')
     if (parent) parent.hidden = true
   })
-  const pickLevel = (level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) => {
+  const pickLevel = (level: GameLevel) => {
     if (level === 2) overworld?.enterLevel(2, save.world.listenOrder.length < 2)
     else overworld?.enterLevel(level, level >= 3)
     syncWorld()
@@ -1215,6 +1248,9 @@ function bindChrome(): void {
   document.getElementById('level-14')?.addEventListener('click', () => pickLevel(14))
   document.getElementById('level-15')?.addEventListener('click', () => pickLevel(15))
   document.getElementById('level-16')?.addEventListener('click', () => pickLevel(16))
+  for (let level = 17; level <= 24; level++) {
+    document.getElementById(`level-${level}`)?.addEventListener('click', () => pickLevel(level as GameLevel))
+  }
   document.getElementById('mic-toggle')?.addEventListener('change', (event) => {
     const box = event.target as HTMLInputElement
     save.world.micReadAloud = box.checked
@@ -1270,6 +1306,30 @@ function bindChrome(): void {
     } else if (completedLevel === 15) {
       overworld.level15Done = true
       overworld.enterLevel(16, true)
+    } else if (completedLevel === 16) {
+      overworld.level16Done = true
+      overworld.enterLevel(17, true)
+    } else if (completedLevel === 17) {
+      overworld.level17Done = true
+      overworld.enterLevel(18, true)
+    } else if (completedLevel === 18) {
+      overworld.level18Done = true
+      overworld.enterLevel(19, true)
+    } else if (completedLevel === 19) {
+      overworld.level19Done = true
+      overworld.enterLevel(20, true)
+    } else if (completedLevel === 20) {
+      overworld.level20Done = true
+      overworld.enterLevel(21, true)
+    } else if (completedLevel === 21) {
+      overworld.level21Done = true
+      overworld.enterLevel(22, true)
+    } else if (completedLevel === 22) {
+      overworld.level22Done = true
+      overworld.enterLevel(23, true)
+    } else if (completedLevel === 23) {
+      overworld.level23Done = true
+      overworld.enterLevel(24, true)
     } else overworld.enterLevel(1)
     syncWorld()
     paintAlphabet()
@@ -1383,6 +1443,14 @@ async function main(): Promise<void> {
   overworld.level13Done = save.world.level13Done
   overworld.level14Done = save.world.level14Done
   overworld.level15Done = save.world.level15Done
+  overworld.level16Done = save.world.level16Done
+  overworld.level17Done = save.world.level17Done
+  overworld.level18Done = save.world.level18Done
+  overworld.level19Done = save.world.level19Done
+  overworld.level20Done = save.world.level20Done
+  overworld.level21Done = save.world.level21Done
+  overworld.level22Done = save.world.level22Done
+  overworld.level23Done = save.world.level23Done
   overworld.buildingStamps = save.world.buildingStamps.slice()
   overworld.mathIndex = save.world.mathIndex
   overworld.missedLetters = save.world.missedLetters.slice()
@@ -1393,7 +1461,7 @@ async function main(): Promise<void> {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
   const asked = Number(levelQuery || (!levelQuery ? save.world.level : 1))
-    if (asked >= 3 && asked <= 16) overworld.enterLevel(asked as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16)
+    if (asked >= 3 && asked <= 24) overworld.enterLevel(asked as GameLevel)
     else if ((levelQuery === '2' || (save.world.level === 2 && levelQuery !== '1')) && levelQuery !== '1') overworld.enterLevel(2, save.world.listenOrder.length < 2)
     else overworld.syncGate()
     overworld.onOpen = (id) => openSpot(id)
@@ -1713,7 +1781,7 @@ declare global {
         builderNeed: () => { word: string; next: string; step: number; done: boolean } | null
         targetNeed: () => { label: string; mode: string; prompt: string; caught: number; done: boolean; busy: boolean } | null
           mathPrompt: () => { level: 9 | 10 | 12 | 15; answer: string; count: number; a: number; b: number; kind: string } | null
-        laterPrompt: () => { level: 14 | 15 | 16; text: string; answer: string; ones: number } | null
+        laterPrompt: () => { level: number; text: string; answer: string; ones: number; kind: string; a: number; b: number; story: string } | null
         digraphPrompt: () => string | null
         barnNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
         bakeryNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null

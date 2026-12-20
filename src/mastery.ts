@@ -30,8 +30,8 @@ export type WorldSave = {
   shotsLeft: number
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
-  /** 1 alphabet through 16 first sentences. */
-  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
+  /** 1 alphabet through 24 story quests. */
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24
   level1Done: boolean
   level2Done: boolean
   level3Done: boolean
@@ -47,6 +47,14 @@ export type WorldSave = {
   level13Done: boolean
   level14Done: boolean
   level15Done: boolean
+  level16Done: boolean
+  level17Done: boolean
+  level18Done: boolean
+  level19Done: boolean
+  level20Done: boolean
+  level21Done: boolean
+  level22Done: boolean
+  level23Done: boolean
   /** Parent switch. Off until a grown-up turns microphone read-aloud on. */
   micReadAloud: boolean
   mathIndex: number
@@ -102,6 +110,14 @@ export function emptyWorld(): WorldSave {
     level13Done: false,
     level14Done: false,
     level15Done: false,
+    level16Done: false,
+    level17Done: false,
+    level18Done: false,
+    level19Done: false,
+    level20Done: false,
+    level21Done: false,
+    level22Done: false,
+    level23Done: false,
     micReadAloud: false,
     mathIndex: 0,
     buildingStamps: [],
@@ -227,7 +243,15 @@ function readWorld(value: unknown): WorldSave {
       row.level === 13 ||
       row.level === 14 ||
       row.level === 15 ||
-      row.level === 16
+      row.level === 16 ||
+      row.level === 17 ||
+      row.level === 18 ||
+      row.level === 19 ||
+      row.level === 20 ||
+      row.level === 21 ||
+      row.level === 22 ||
+      row.level === 23 ||
+      row.level === 24
         ? row.level
         : 1,
     level1Done: row.level1Done === true,
@@ -245,6 +269,14 @@ function readWorld(value: unknown): WorldSave {
     level13Done: row.level13Done === true,
     level14Done: row.level14Done === true,
     level15Done: row.level15Done === true,
+    level16Done: row.level16Done === true,
+    level17Done: row.level17Done === true,
+    level18Done: row.level18Done === true,
+    level19Done: row.level19Done === true,
+    level20Done: row.level20Done === true,
+    level21Done: row.level21Done === true,
+    level22Done: row.level22Done === true,
+    level23Done: row.level23Done === true,
     micReadAloud: row.micReadAloud === true,
     mathIndex: clampCount(row.mathIndex, 20),
     buildingStamps: Array.isArray(row.buildingStamps)
