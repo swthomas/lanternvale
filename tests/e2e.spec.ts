@@ -68,7 +68,9 @@ test('shows the hero picker when the village canvas can start', async ({ page, b
 
 test('hard stop ends the session', async ({ page, browserName }, testInfo) => {
   test.skip(browserName === 'webkit', 'WebKit on this machine crashes while painting the overworld canvas')
-  await startIsland(page, '&stopIn=1200')
+  await stubAudio(page)
+  await page.goto('/?world=2&test=1&stopIn=1200')
+  await page.locator('#hero-boy').click()
   await expect(page.getByRole('heading', { name: 'All done for today.' })).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole('button', { name: 'Walk' })).toBeHidden()
   await page.screenshot({ path: `docs/screenshots/${testInfo.project.name}-stopped.png` })

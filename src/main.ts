@@ -441,8 +441,26 @@ function readingLevel(): boolean {
 
 let blendTimer = 0
 
+function overlayOpen(): boolean {
+  const parent = document.getElementById('parent')
+  const complete = document.getElementById('complete')
+  const report = document.getElementById('report')
+  return insideBuilding() || parent?.hidden === false || complete?.hidden === false || report?.hidden === false
+}
+
+function clearBlendBar(): void {
+  window.clearTimeout(blendTimer)
+  const bar = document.getElementById('blend-bar')
+  if (bar) {
+    bar.hidden = true
+    bar.classList.remove('sweep')
+    bar.replaceChildren()
+  }
+  document.body.dataset.blend = ''
+}
+
 function soundOutWord(): boolean {
-  if (!overworld || !readingLevel() || insideBuilding()) return false
+  if (!overworld || !readingLevel() || overlayOpen()) return false
   const word = overworld.readingTarget()
   if (!word || word.length < 2) return false
   const parts = splitGraphemes(word)
@@ -464,6 +482,12 @@ function soundOutWord(): boolean {
   document.body.dataset.busy = '1'
   let index = 0
   const step = () => {
+    if (overlayOpen()) {
+      clearBlendBar()
+      busy = false
+      document.body.dataset.busy = '0'
+      return
+    }
     const tiles = [...bar.querySelectorAll('span')]
     tiles.forEach((tile) => tile.classList.remove('hot'))
     if (index >= parts.length) {
@@ -691,6 +715,7 @@ function startReading(): void {
 function paintAlphabet(): void {
   syncPad()
   syncSayButton()
+  if (overlayOpen()) clearBlendBar()
   const box = document.getElementById('alphabet')
   const badge = document.getElementById('letter-badge')
   const strip = document.getElementById('letter-strip')
@@ -1070,6 +1095,7 @@ function syncLevelAccordions(): void {
 function openParent(): void {
   if (pauseBegan == null && phase !== 'boot' && phase !== 'stopped') pauseBegan = Date.now()
   parentScreen.hidden = false
+  clearBlendBar()
   syncLevelAccordions()
   paintParent()
 }

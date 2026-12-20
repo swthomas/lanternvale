@@ -3739,13 +3739,19 @@ export class Overworld {
     for (let i = 0; i < 3; i++) {
       const x = slots.x + i * (slots.size + slots.gap)
       const active = !game.done && i === game.step
-      g.fillStyle = i < game.step ? '#ffe7a8' : '#fffaf0'
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 3
-      g.beginPath()
-      g.roundRect(x, slots.y, slots.size, slots.size, 12)
-      g.fill()
-      g.stroke()
+      const slotTile = outpostArt('wood-tile.webp')
+      if (slotTile) {
+        g.imageSmoothingEnabled = true
+        g.drawImage(slotTile, x, slots.y, slots.size, slots.size)
+      } else {
+        g.fillStyle = i < game.step ? '#ffe7a8' : '#fffaf0'
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        g.beginPath()
+        g.roundRect(x, slots.y, slots.size, slots.size, 12)
+        g.fill()
+        g.stroke()
+      }
       if (active) {
         const pulse = this.reduced ? 4 : 4 + Math.sin(this.t * 5) * 2
         g.strokeStyle = '#e0a020'
@@ -3755,7 +3761,7 @@ export class Overworld {
         g.stroke()
       }
       if (word && i < game.step) {
-        g.fillStyle = '#4a2810'
+        g.fillStyle = '#3a220e'
         g.font = `700 ${Math.round(slots.size * 0.55)}px "Trebuchet MS", sans-serif`
         g.textAlign = 'center'
         g.textBaseline = 'middle'
@@ -3764,18 +3770,24 @@ export class Overworld {
     }
     for (const box of builderTileBoxes(game, w, h)) {
       const shake = game.shake > 0 && game.shakeTile === box.id ? Math.sin(this.t * 40) * 6 : 0
-      g.fillStyle = '#f6e2b4'
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 4
-      g.beginPath()
-      g.roundRect(box.x + shake, box.y, box.w, box.h, 14)
-      g.fill()
-      g.stroke()
-      g.fillStyle = 'rgba(255, 248, 230, 0.55)'
-      g.beginPath()
-      g.roundRect(box.x + shake + 8, box.y + 7, box.w - 16, box.h * 0.22, 8)
-      g.fill()
-      g.fillStyle = '#4a2810'
+      const tile = outpostArt('wood-tile.webp')
+      if (tile) {
+        g.imageSmoothingEnabled = true
+        g.drawImage(tile, box.x + shake, box.y, box.w, box.h)
+      } else {
+        g.fillStyle = '#f6e2b4'
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 4
+        g.beginPath()
+        g.roundRect(box.x + shake, box.y, box.w, box.h, 14)
+        g.fill()
+        g.stroke()
+        g.fillStyle = 'rgba(255, 248, 230, 0.55)'
+        g.beginPath()
+        g.roundRect(box.x + shake + 8, box.y + 7, box.w - 16, box.h * 0.22, 8)
+        g.fill()
+      }
+      g.fillStyle = '#3a220e'
       g.font = `700 ${Math.round(box.h * 0.48)}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
@@ -4214,23 +4226,29 @@ export class Overworld {
     }
     for (const box of barnBoxes(game, w, h)) {
       const shake = game.shake > 0 ? Math.sin(this.t * 36) * 5 : 0
-      g.fillStyle = '#6b3d22'
-      g.fillRect(box.x + 10, box.y - 18, 12, 22)
-      g.fillRect(box.x + box.w - 22, box.y - 18, 12, 22)
-      g.fillStyle = '#c49258'
-      g.strokeStyle = '#5a3218'
-      g.lineWidth = 4
-      g.beginPath()
-      g.roundRect(box.x + shake, box.y, box.w, box.h, 10)
-      g.fill()
-      g.stroke()
-      g.strokeStyle = 'rgba(90, 50, 24, 0.35)'
-      g.lineWidth = 2
-      for (let i = 1; i < 4; i++) {
+      const crate = outpostArt('barn-crate.webp')
+      if (crate) {
+        g.imageSmoothingEnabled = true
+        g.drawImage(crate, box.x + shake, box.y, box.w, box.h)
+      } else {
+        g.fillStyle = '#6b3d22'
+        g.fillRect(box.x + 10, box.y - 18, 12, 22)
+        g.fillRect(box.x + box.w - 22, box.y - 18, 12, 22)
+        g.fillStyle = '#c49258'
+        g.strokeStyle = '#5a3218'
+        g.lineWidth = 4
         g.beginPath()
-        g.moveTo(box.x + shake + 8, box.y + (box.h * i) / 4)
-        g.lineTo(box.x + shake + box.w - 8, box.y + (box.h * i) / 4)
+        g.roundRect(box.x + shake, box.y, box.w, box.h, 10)
+        g.fill()
         g.stroke()
+        g.strokeStyle = 'rgba(90, 50, 24, 0.35)'
+        g.lineWidth = 2
+        for (let i = 1; i < 4; i++) {
+          g.beginPath()
+          g.moveTo(box.x + shake + 8, box.y + (box.h * i) / 4)
+          g.lineTo(box.x + shake + box.w - 8, box.y + (box.h * i) / 4)
+          g.stroke()
+        }
       }
       g.fillStyle = '#fff6e0'
       g.strokeStyle = '#6b3d22'
