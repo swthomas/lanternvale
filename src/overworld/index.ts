@@ -204,6 +204,7 @@ export class Overworld {
   private mate = { x: 0, y: 0, ready: false, face: 1 }
   private shopFromDoor = false
   passportClose: { x: number; y: number; w: number; h: number } | null = null
+  passportVisits: { id: string; x: number; y: number; w: number; h: number }[] = []
   digraphSpots: { n: string; x: number; y: number }[] = []
   mathSpots: { n: string; x: number; y: number }[] = []
   laterSpots: { n: string; x: number; y: number }[] = []
@@ -2399,8 +2400,33 @@ export class Overworld {
       this.onHud?.()
       return
     }
+    const visit = this.passportVisits.find((item) => sx >= item.x && sx <= item.x + item.w && sy >= item.y && sy <= item.y + item.h)
+    if (visit) {
+      this.visitFromPassport(visit.id)
+      return
+    }
     this.passportOpen = false
     delete document.body.dataset.passport
+    this.onHud?.()
+  }
+
+  private visitFromPassport(kind: string): void {
+    this.passportOpen = false
+    this.passportVisits = []
+    delete document.body.dataset.passport
+    const door = buildingDoors(this.map).find((item) => item.kind === kind)
+    if (!door) {
+      this.toast('That place is on the big island.')
+      this.onHud?.()
+      return
+    }
+    this.standOutside(door)
+    this.doorCool = 1.6
+    this.path = []
+    this.mate.ready = false
+    this.sfx.chime()
+    this.burst(this.body.x, this.body.y - 0.4, this.reduced ? 8 : 22, ['#ffe08a', '#fff6c2', '#8fe3ff'])
+    this.toast('Here you are!')
     this.onHud?.()
   }
 
@@ -2498,6 +2524,9 @@ export class Overworld {
     }
     if (this.shopOpen && this.devW > 0) {
       return this.shopCards.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
+    }
+    if (this.passportOpen && this.devW > 0) {
+      return this.passportVisits.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
     }
     const spots: { id: string; label: string; x: number; y: number; w: number; h: number }[] = []
     if (this.stampBox && this.devW > 0) spots.push({ id: 'stamps', label: 'stamps', ...page(this.stampBox.x, this.stampBox.y, this.stampBox.w, this.stampBox.h) })
@@ -3694,6 +3723,7 @@ export class Overworld {
   }
 
   private paintLighthouseScene(g: CanvasRenderingContext2D, w: number, h: number, shoreY: number, glow: number): void {
+    if (this.paintCover(g, 'lighthouse-interior.webp', w, h)) return
     const sky = g.createLinearGradient(0, 0, 0, h * 0.62)
     sky.addColorStop(0, '#6f8fb8')
     sky.addColorStop(0.38, '#f0b27a')
@@ -3946,6 +3976,7 @@ export class Overworld {
   }
 
   private paintTargetRange(g: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.paintCover(g, 'range-interior.webp', w, h)) return
     const sky = g.createLinearGradient(0, 0, 0, h * 0.55)
     sky.addColorStop(0, '#8ec8ef')
     sky.addColorStop(0.55, '#f3d7a4')
@@ -4859,8 +4890,8 @@ export class Overworld {
     const h = this.devH
     g.fillStyle = 'rgba(42, 24, 12, 0.45)'
     g.fillRect(0, 0, w, h)
-    const cardW = Math.min(w * 0.86, 640)
-    const cardH = Math.min(h * 0.78, 520)
+    const cardW = Math.min(w * 0.9, 680)
+    const cardH = Math.min(h * 0.88, 600)
     const x = (w - cardW) / 2
     const y = (h - cardH) / 2
     g.fillStyle = '#fff6e0'
@@ -4885,13 +4916,14 @@ export class Overworld {
       ['barn', 'Barn'],
       ['bakery', 'Bakery'],
     ] as const
+    this.passportVisits = []
     names.forEach((item, index) => {
       const col = index % 4
       const row = Math.floor(index / 4)
       const cx = x + cardW * (0.16 + col * 0.23)
-      const cy = y + cardH * (0.38 + row * 0.32)
+      const cy = y + cardH * (0.3 + row * 0.28)
       const stamped = this.buildingStamps.includes(item[0])
-      const radius = Math.min(cardW, cardH) * 0.09
+      const radius = Math.min(cardW, cardH) * 0.075
       g.fillStyle = stamped ? '#f0c14a' : '#f3e2c4'
       g.beginPath()
       g.arc(cx, cy, radius, 0, Math.PI * 2)
@@ -4915,8 +4947,26 @@ export class Overworld {
       g.fillStyle = '#4a2810'
       g.globalAlpha = 1
       g.font = `700 ${Math.round(cardH * 0.04)}px "Trebuchet MS", sans-serif`
-      g.fillText(item[1], cx, cy + cardH * 0.15)
+      g.fillText(item[1], cx, cy + radius + 16)
+      const visit = { id: item[0], x: cx - 34, y: cy + radius + 24, w: 68, h: 26 }
+      this.passportVisits.push(visit)
+      g.fillStyle = '#3e6b4f'
+      g.beginPath()
+      g.roundRect(visit.x, visit.y, visit.w, visit.h, 12)
+      g.fill()
+      g.fillStyle = '#f7f1e6'
+      g.font = '700 14px "Trebuchet MS", sans-serif'
+      g.fillText('Visit', cx, visit.y + 14)
     })
+    const outpost = { id: 'outpost', x: w / 2 - 110, y: y + cardH - 104, w: 220, h: 36 }
+    this.passportVisits.push(outpost)
+    g.fillStyle = '#8a5a32'
+    g.beginPath()
+    g.roundRect(outpost.x, outpost.y, outpost.w, outpost.h, 14)
+    g.fill()
+    g.fillStyle = '#fff6e0'
+    g.font = '700 16px "Trebuchet MS", sans-serif'
+    g.fillText("Explorer's Outpost", w / 2, outpost.y + 19)
     const close = { x: w / 2 - 70, y: y + cardH - 58, w: 140, h: 42 }
     this.passportClose = close
     g.fillStyle = '#8a5a32'
@@ -4928,7 +4978,19 @@ export class Overworld {
     g.fillText('Close', w / 2, close.y + 22)
   }
 
+  private paintCover(g: CanvasRenderingContext2D, file: string, w: number, h: number): boolean {
+    const picture = outpostArt(file)
+    if (!picture) return false
+    const scale = Math.max(w / picture.width, h / picture.height)
+    const dw = picture.width * scale
+    const dh = picture.height * scale
+    g.imageSmoothingEnabled = true
+    g.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh)
+    return true
+  }
+
   private paintBarnInterior(g: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.paintCover(g, 'barn-interior.webp', w, h)) return
     g.fillStyle = '#a86a3c'
     g.fillRect(0, 0, w, h)
     for (let i = 0; i < 14; i++) {
@@ -4979,6 +5041,7 @@ export class Overworld {
   }
 
   private paintBakeryInterior(g: CanvasRenderingContext2D, w: number, h: number): void {
+    if (this.paintCover(g, 'bakery-interior.webp', w, h)) return
     g.fillStyle = '#f3d7b0'
     g.fillRect(0, 0, w, h)
     g.fillStyle = '#e7c49a'
@@ -5851,15 +5914,15 @@ export class Overworld {
     if (!picture) return
     const g = this.g
     const s = this.tilePx
-    const wide = this.equippedHat === 'straw' ? 1.28 : this.equippedHat === 'crown' ? 1.22 : 1.16
+    const wide = (this.equippedHat === 'straw' ? 1.28 : this.equippedHat === 'crown' ? 1.22 : 1.16) * 0.7
     const dw = s * wide
     const dh = dw * (picture.height / picture.width)
-    const y = fy - s * 1.28
+    const y = fy - s * 1.5
     g.save()
     g.imageSmoothingEnabled = true
     g.translate(fx, y)
     if (facing === 'left') g.scale(-1, 1)
-    g.drawImage(picture, -dw / 2, -dh * 0.62, dw, dh)
+    g.drawImage(picture, -dw / 2, -dh * 0.92, dw, dh)
     g.restore()
   }
 
