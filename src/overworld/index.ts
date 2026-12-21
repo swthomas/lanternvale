@@ -4175,20 +4175,30 @@ export class Overworld {
     }
   }
 
-  private paintCountGroup(g: CanvasRenderingContext2D, count: number, cx: number, cy: number, r: number): void {
+  private paintToken(g: CanvasRenderingContext2D, kind: 'apple' | 'star', x: number, y: number, size: number, dim = false): void {
+    const art = outpostArt(kind === 'star' ? 'math-star-gem.webp' : 'math-apple.webp')
+    g.save()
+    if (dim) g.globalAlpha = 0.38
+    if (art) {
+      g.imageSmoothingEnabled = true
+      g.drawImage(art, x - size / 2, y - size / 2, size, size)
+    } else {
+      g.fillStyle = kind === 'star' ? '#e0a020' : '#e25b4a'
+      g.beginPath()
+      g.arc(x, y, size * 0.42, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.restore()
+  }
+
+  private paintCountGroup(g: CanvasRenderingContext2D, count: number, cx: number, cy: number, r: number, kind: 'apple' | 'star' = 'apple', crossed = 0): void {
     const cols = Math.min(5, Math.max(1, count))
     for (let i = 0; i < count; i++) {
       const col = i % cols
       const row = Math.floor(i / cols)
       const x = cx + (col - (cols - 1) / 2) * r * 2.3
       const y = cy + row * r * 2.3
-      g.fillStyle = '#e25b4a'
-      g.beginPath()
-      g.arc(x, y, r, 0, Math.PI * 2)
-      g.fill()
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 2
-      g.stroke()
+      this.paintToken(g, kind, x, y, r * 2.4, i >= count - crossed)
     }
   }
 
@@ -4770,7 +4780,7 @@ export class Overworld {
       this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), Math.max(8, Math.min(12, h * 0.16)))
     } else if (prompt.level === 12) {
       const r = Math.max(6, Math.min(10, h * 0.12))
-      this.paintCountGroup(g, prompt.a, mid, y + h * 0.38, r)
+      this.paintCountGroup(g, prompt.a, mid, y + h * 0.38, r, 'apple', prompt.b)
       g.strokeStyle = '#8a3b2c'
       g.lineWidth = 3
       const cols = Math.min(5, prompt.a)
@@ -4797,7 +4807,7 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText('+', mid, y + h * 0.36)
-      this.paintCountGroup(g, prompt.b, mid + w * 0.28, y + h * 0.38, r)
+      this.paintCountGroup(g, prompt.b, mid + w * 0.28, y + h * 0.38, r, 'star')
       g.fillStyle = '#4a2810'
       g.fillText(`${prompt.a} + ${prompt.b}`, mid, y + h * 0.74)
     }
@@ -4817,10 +4827,7 @@ export class Overworld {
       const cx = left + (i % 5) * cell
       const cy = y + Math.floor(i / 5) * cell
       g.strokeRect(cx, cy, cell, cell)
-      g.fillStyle = '#e0a020'
-      g.beginPath()
-      g.arc(cx + cell / 2, cy + cell / 2, cell * 0.28, 0, Math.PI * 2)
-      g.fill()
+      this.paintToken(g, 'apple', cx + cell / 2, cy + cell / 2, cell * 0.78)
     }
     const extraX = left + frameW + cell * gapCells
     for (let i = 0; i < ones; i++) {
@@ -4828,10 +4835,7 @@ export class Overworld {
       const cy = y + Math.floor(i / 5) * cell
       g.strokeStyle = '#6b3d22'
       g.strokeRect(cx, cy, cell, cell)
-      g.fillStyle = '#d4543c'
-      g.beginPath()
-      g.arc(cx + cell / 2, cy + cell / 2, cell * 0.28, 0, Math.PI * 2)
-      g.fill()
+      this.paintToken(g, 'star', cx + cell / 2, cy + cell / 2, cell * 0.78)
     }
     void frameH
   }
@@ -4933,10 +4937,7 @@ export class Overworld {
         this.paintMiniFrame(g, Math.min(10, prompt.a), left, y + 10, Math.max(0, prompt.b - extra), '#e0a020', frameCell)
         for (let i = 0; i < extra; i++) {
           const crossed = i >= extra - Math.min(prompt.b, extra)
-          g.fillStyle = crossed ? '#b7a48c' : '#d4543c'
-          g.beginPath()
-          g.arc(left + frameW + 18 + i * 14, y + 24, 5, 0, Math.PI * 2)
-          g.fill()
+          this.paintToken(g, 'apple', left + frameW + 18 + i * 14, y + 24, 14, crossed)
         }
       }
     } else if (prompt.kind === 'array') {
@@ -4944,10 +4945,7 @@ export class Overworld {
       const left = mid - (prompt.b * cell) / 2
       for (let row = 0; row < prompt.a; row++) {
         for (let col = 0; col < prompt.b; col++) {
-          g.fillStyle = '#e0a020'
-          g.beginPath()
-          g.arc(left + col * cell + 8, y + 14 + row * cell, 7, 0, Math.PI * 2)
-          g.fill()
+          this.paintToken(g, row % 2 === 0 ? 'apple' : 'star', left + col * cell + 8, y + 14 + row * cell, 18)
         }
       }
     } else if (prompt.kind === 'skip') {
@@ -4976,10 +4974,8 @@ export class Overworld {
       g.lineWidth = 1.5
       g.strokeRect(cx, cy, cell, cell)
       if (i < count) {
-        g.fillStyle = i >= count - crossed ? '#b7a48c' : color
-        g.beginPath()
-        g.arc(cx + cell / 2, cy + cell / 2, cell * 0.3, 0, Math.PI * 2)
-        g.fill()
+        const star = color === '#d4543c'
+        this.paintToken(g, star ? 'star' : 'apple', cx + cell / 2, cy + cell / 2, cell * 0.82, i >= count - crossed)
       }
     }
   }
@@ -5639,16 +5635,17 @@ export class Overworld {
         g.fillText('Great job!', w / 2, bannerY + bannerH * 0.38)
       } else {
         const targetCard = outpostArt('cottage-card.webp')
-        const card = Math.min(bannerH * 0.72, 92)
+        const card = Math.min(bannerH * 0.5, 64)
+        const cardY = bannerY + 10
         if (targetCard) {
           g.imageSmoothingEnabled = true
-          g.drawImage(targetCard, w / 2 - card / 2, bannerY + bannerH * 0.42 - card / 2, card, card)
+          g.drawImage(targetCard, w / 2 - card / 2, cardY, card, card)
         }
         g.fillStyle = '#3a220e'
-        g.font = `800 ${Math.round(card * 0.48)}px Palatino, "Times New Roman", serif`
-        g.fillText(round?.target ?? '', w / 2, bannerY + bannerH * 0.42)
+        g.font = `800 ${Math.round(card * 0.46)}px Palatino, "Times New Roman", serif`
+        g.fillText(round?.target ?? '', w / 2, cardY + card / 2)
       }
-    this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
+    this.paintStars(g, w / 2, bannerY + bannerH - 16, visit.done ? 5 : visit.index)
     if (visit.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
     const exitH = Math.max(64, h * 0.08)
     this.exitBox = { x: 18, y: h - exitH - 28, w: Math.max(120, w * 0.18), h: exitH }
