@@ -6,4 +6,13 @@ export default defineConfig({
   // GitHub Pages project site: https://swthomas.github.io/lanternvale/
   base: '/lanternvale/',
   server: { host: '127.0.0.1' },
+  build: {
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/app-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
 })
