@@ -5,8 +5,8 @@ import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
-import { buildPinecrest, PINE_BRIDGE, PINE_CHEST, PINE_RETURN, PINE_SPAWN } from './pinecrestMap'
-import { currentEncounter, encounterBoxes, startEncounter, tapEncounter, tickEncounter, type EncounterGame } from './encounters'
+import { buildPinecrest, PINE_BRIDGE, PINE_CAMP_STAND, PINE_CHEST, PINE_LODGE_PORCH, PINE_RETURN, PINE_SPAWN } from './pinecrestMap'
+import { CAMP_COINS, campCount, currentEncounter, encounterBoxes, LODGE_COINS, ridgeStage, startEncounter, tapEncounter, tickEncounter, type EncounterGame, type EncounterKind } from './encounters'
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { ADD_ROUNDS, COUNT_ROUNDS, DIGRAPH_ROUNDS, TAKE_ROUNDS, digraphAnswer, mathAnswer, mathRoundCount } from './mathLevels'
 import { L13_SOUNDS, L13_WORDS, L14_BLENDS, L15_ROUNDS, L16_ROUNDS, isQuestLevel, l13Sound, l13Word, l14Round, l15Round, l16Round, questFindLabels, questRound, questRounds } from './laterLevels'
@@ -212,7 +212,7 @@ export class Overworld {
   encounter: EncounterGame | null = null
   sailWait = 0
   sailTo: 'lanternvale' | 'pinecrest' | null = null
-  onEncounter: ((event: { kind: 'ask' | 'hear' | 'right' | 'wrong' | 'done'; prompt: string; encounter: 'bridge' | 'chest' }) => void) | null = null
+  onEncounter: ((event: { kind: 'ask' | 'hear' | 'right' | 'wrong' | 'done'; prompt: string; encounter: EncounterKind }) => void) | null = null
   encounterBoxes: { id: string; x: number; y: number; w: number; h: number }[] = []
   level1Done = false
   level2Done = false
@@ -959,10 +959,10 @@ export class Overworld {
   }
 
   landmarks(): { kind: string; x: number; y: number }[] {
-    return this.map.props.filter((prop) => prop.kind === 'sail' || prop.kind === 'chest').map((prop) => ({ kind: prop.kind, x: prop.x, y: prop.y }))
+    return this.map.props.filter((prop) => prop.kind === 'sail' || prop.kind === 'chest' || prop.kind === 'lodge' || prop.kind === 'campfire').map((prop) => ({ kind: prop.kind, x: prop.x, y: prop.y }))
   }
 
-  encounterNeed(): { kind: 'bridge' | 'chest'; answer: string; done: boolean; caught: number } | null {
+  encounterNeed(): { kind: EncounterKind; answer: string; done: boolean; caught: number } | null {
     if (!this.encounter) return null
     const round = currentEncounter(this.encounter)
     return { kind: this.encounter.kind, answer: round?.answer ?? '', done: this.encounter.done, caught: this.encounter.caught }
@@ -1007,7 +1007,7 @@ export class Overworld {
     this.onHud?.()
   }
 
-  private openEncounter(kind: 'bridge' | 'chest'): void {
+  private openEncounter(kind: EncounterKind): void {
     this.encounter = startEncounter(kind, this.level)
     this.path = []
     this.keys = { left: false, right: false, up: false, down: false }
@@ -1045,8 +1045,24 @@ export class Overworld {
       this.sfx.coin()
       this.onPurse?.()
       this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.3)
+    } else if (done && kind === 'lodge') {
+      this.noteDaily('lodge')
+      this.purse += LODGE_COINS
+      this.sfx.cheer()
+      this.onPurse?.()
+      this.body = newBody(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y + 1.15)
+    } else if (done && kind === 'campfire') {
+      this.noteDaily('campfire')
+      this.purse += CAMP_COINS
+      this.sfx.coin()
+      this.onPurse?.()
+      this.body = newBody(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y + 0.9)
     } else if (kind === 'bridge') {
       this.body = newBody(27.6, PINE_BRIDGE.y1)
+    } else if (kind === 'lodge') {
+      this.body = newBody(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y + 1.15)
+    } else if (kind === 'campfire') {
+      this.body = newBody(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y + 0.9)
     } else {
       this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.3)
     }
@@ -1105,7 +1121,15 @@ export class Overworld {
       this.openEncounter('bridge')
       return
     }
-    if (this.bridgeFixed && Math.hypot(this.body.x - PINE_CHEST.x, this.body.y - PINE_CHEST.y) < 0.95) this.openEncounter('chest')
+    if (this.bridgeFixed && Math.hypot(this.body.x - PINE_CHEST.x, this.body.y - PINE_CHEST.y) < 0.95) {
+      this.openEncounter('chest')
+      return
+    }
+    if (Math.hypot(this.body.x - PINE_LODGE_PORCH.x, this.body.y - PINE_LODGE_PORCH.y) < 0.85) {
+      this.openEncounter('lodge')
+      return
+    }
+    if (Math.hypot(this.body.x - PINE_CAMP_STAND.x, this.body.y - PINE_CAMP_STAND.y) < 0.85) this.openEncounter('campfire')
   }
 
   /** Open a five-round beach hut that asks only for these letters. */
@@ -1166,9 +1190,16 @@ export class Overworld {
       this.startPractice(trickyFocus(this.missedLetters, this.level))
       return
     }
-    if (step.go === 'bridge' || step.go === 'chest') {
+    if (step.go === 'bridge' || step.go === 'chest' || step.go === 'lodge' || step.go === 'campfire') {
       if (this.place !== 'pinecrest') this.beginSail()
-      const spot = step.go === 'bridge' ? { x: 28.3, y: 20.2 } : { x: PINE_CHEST.x, y: PINE_CHEST.y + 0.7 }
+      const spot =
+        step.go === 'bridge'
+          ? { x: 28.3, y: 20.2 }
+          : step.go === 'chest'
+            ? { x: PINE_CHEST.x, y: PINE_CHEST.y + 0.7 }
+            : step.go === 'lodge'
+              ? { x: PINE_LODGE_PORCH.x, y: PINE_LODGE_PORCH.y }
+              : { x: PINE_CAMP_STAND.x, y: PINE_CAMP_STAND.y }
       if (this.place === 'pinecrest') this.teleport(spot.x, spot.y)
       return
     }
@@ -3141,6 +3172,8 @@ export class Overworld {
           else if (prop.kind === 'outpost') this.drawOutpostProp(footX, footY, tp)
           else if (prop.kind === 'sail') this.drawSailDock(footX, footY, tp)
           else if (prop.kind === 'chest') this.drawChestProp(footX, footY, tp)
+          else if (prop.kind === 'lodge') this.drawLodgeProp(footX, footY, tp)
+          else if (prop.kind === 'campfire') this.drawCampProp(footX, footY, tp)
           else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
           if (prop.kind === 'falls') {
             g.fillStyle = 'rgba(120, 206, 222, 0.9)'
@@ -5562,8 +5595,8 @@ export class Overworld {
     }
   }
 
-  private paintTierPill(g: CanvasRenderingContext2D, _w: number): void {
-    const tier = this.level <= 12 ? 1 : this.level <= 25 ? 2 : this.level <= 38 ? 3 : 4
+  private paintTierPill(g: CanvasRenderingContext2D, _w: number, ridge = false): void {
+    const tier = ridge ? ridgeStage(this.level) : this.level <= 12 ? 1 : this.level <= 25 ? 2 : this.level <= 38 ? 3 : 4
     document.body.dataset.tier = String(tier)
     const label = `Stage ${tier}`
     g.save()
@@ -5596,6 +5629,47 @@ export class Overworld {
     }
     g.fillStyle = '#8a5a32'
     g.fillRect(footX - tp * 0.7, footY - tp * 0.2, tp * 1.4, tp * 0.28)
+  }
+
+  private drawLodgeProp(footX: number, footY: number, tp: number): void {
+    const g = this.g
+    const picture = outpostArt('ranger-lodge.webp')
+    g.fillStyle = 'rgba(28, 36, 22, 0.28)'
+    g.beginPath()
+    g.ellipse(footX, footY + tp * 0.04, tp * 1.15, tp * 0.28, 0, 0, Math.PI * 2)
+    g.fill()
+    if (picture) {
+      const h = tp * 2.7
+      const w = h * (picture.width / picture.height)
+      g.drawImage(picture, footX - w / 2, footY - h + tp * 0.15, w, h)
+      return
+    }
+    g.fillStyle = '#6b3d22'
+    g.fillRect(footX - tp * 0.8, footY - tp * 1.2, tp * 1.6, tp * 1.1)
+  }
+
+  private drawCampProp(footX: number, footY: number, tp: number): void {
+    const g = this.g
+    const picture = outpostArt('campfire-landmark.webp')
+    const glow = this.reduced ? 0.28 : 0.22 + Math.sin(this.t * 3.1) * 0.1
+    g.fillStyle = `rgba(255, 146, 48, ${glow})`
+    g.beginPath()
+    g.ellipse(footX, footY - tp * 0.2, tp * 0.9, tp * 0.42, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = 'rgba(28, 36, 22, 0.26)'
+    g.beginPath()
+    g.ellipse(footX, footY + tp * 0.02, tp * 0.85, tp * 0.2, 0, 0, Math.PI * 2)
+    g.fill()
+    if (picture) {
+      const h = tp * 1.7
+      const w = h * (picture.width / picture.height)
+      g.drawImage(picture, footX - w / 2, footY - h + tp * 0.1, w, h)
+      return
+    }
+    g.fillStyle = '#c45a22'
+    g.beginPath()
+    g.arc(footX, footY - tp * 0.3, tp * 0.28, 0, Math.PI * 2)
+    g.fill()
   }
 
   private drawChestProp(footX: number, footY: number, tp: number): void {
@@ -5698,7 +5772,7 @@ export class Overworld {
     const h = this.devH
     document.body.dataset.hut = game.done ? 'reward' : 'play'
     document.body.dataset.encounter = game.kind
-    const picture = outpostArt(game.kind === 'bridge' ? 'fp-bridge.webp' : 'fp-chest.webp')
+    const picture = outpostArt(game.kind === 'bridge' ? 'fp-bridge.webp' : game.kind === 'chest' ? 'fp-chest.webp' : game.kind === 'lodge' ? 'fp-lodge.webp' : 'fp-campfire.webp')
     if (picture) {
       const scale = Math.max(w / picture.width, h / picture.height)
       const dw = picture.width * scale
@@ -5707,6 +5781,10 @@ export class Overworld {
     } else {
       g.fillStyle = '#7eb7c8'
       g.fillRect(0, 0, w, h)
+    }
+    if (game.kind === 'campfire' && !game.done) {
+      const count = campCount(this.level, game.index)
+      for (let i = 0; i < count; i++) this.paintToken(g, i % 2 === 0 ? 'apple' : 'star', w * 0.28 + (i % 5) * 36, h * 0.62 + Math.floor(i / 5) * 34, 28)
     }
     if (game.kind === 'bridge') {
       for (let i = 0; i < game.caught; i++) {
@@ -5731,9 +5809,13 @@ export class Overworld {
       }
     }
     const round = currentEncounter(game)
-    const prompt = game.done ? (game.kind === 'bridge' ? 'The bridge is ready!' : 'The chest is open!') : game.message === 'try' ? 'Try again' : round?.prompt ?? ''
-    this.paintSideButtons(prompt, game.caught, game.done, game.kind === 'bridge' ? 'Bridge repaired! +3 Coins' : 'Treasure! +5 Coins')
-    this.paintTierPill(g, w)
+    const doneLine =
+      game.kind === 'bridge' ? 'The bridge is ready!' : game.kind === 'chest' ? 'The chest is open!' : game.kind === 'lodge' ? 'The trail lanterns are lit!' : 'The campfire stories are done!'
+    const rewardLine =
+      game.kind === 'bridge' ? 'Bridge repaired! +3 Coins' : game.kind === 'chest' ? 'Treasure! +5 Coins' : game.kind === 'lodge' ? 'Lanterns lit! +3 Coins' : 'Campfire! +4 Coins'
+    const prompt = game.done ? doneLine : game.message === 'try' ? 'Try again' : round?.prompt ?? ''
+    this.paintSideButtons(prompt, game.caught, game.done, rewardLine)
+    this.paintTierPill(g, w, game.kind === 'lodge' || game.kind === 'campfire')
     this.encounterBoxes = encounterBoxes(game, w, h)
     for (const box of this.encounterBoxes) {
       g.fillStyle = '#f3e0b8'

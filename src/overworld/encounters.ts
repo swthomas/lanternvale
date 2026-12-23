@@ -3,6 +3,20 @@ import { pick, shuffle, tierFor, TIER_WORDS } from './tiers.ts'
 
 export const BRIDGE_ROUNDS = 3
 export const CHEST_ROUNDS = 3
+export const LODGE_ROUNDS = 3
+export const CAMP_ROUNDS = 3
+export const LODGE_COINS = 3
+export const CAMP_COINS = 4
+
+export type EncounterKind = 'bridge' | 'chest' | 'lodge' | 'campfire'
+
+/** Stage 1–4 for the lodge and campfire, covering levels 1 through 50. */
+export function ridgeStage(level: number): 1 | 2 | 3 | 4 {
+  if (level <= 10) return 1
+  if (level <= 20) return 2
+  if (level <= 30) return 3
+  return 4
+}
 
 export type ChoiceRound = {
   prompt: string
@@ -11,7 +25,7 @@ export type ChoiceRound = {
 }
 
 export type EncounterGame = {
-  kind: 'bridge' | 'chest'
+  kind: EncounterKind
   rounds: ChoiceRound[]
   index: number
   caught: number
@@ -73,10 +87,88 @@ export function chestRounds(level: number, rng: () => number = Math.random): Cho
   })
 }
 
-export function startEncounter(kind: 'bridge' | 'chest', level: number, rng: () => number = Math.random): EncounterGame {
+const LODGE_POOL: Record<1 | 2 | 3 | 4, { prompt: string; answer: string; choices: string[] }[]> = {
+  1: [
+    { prompt: 'Which letter says sss?', answer: 'S', choices: ['S', 'A', 'T'] },
+    { prompt: 'Sun starts with', answer: 'S', choices: ['S', 'M', 'P'] },
+    { prompt: 'Which letter says aaa?', answer: 'A', choices: ['A', 'I', 'O'] },
+  ],
+  2: [
+    { prompt: 'Which word is map?', answer: 'map', choices: ['map', 'sun', 'pot'] },
+    { prompt: 'Which word is hen?', answer: 'hen', choices: ['hen', 'hat', 'pig'] },
+    { prompt: 'Which word is dog?', answer: 'dog', choices: ['dog', 'dig', 'dad'] },
+  ],
+  3: [
+    { prompt: 'Which word is ship?', answer: 'ship', choices: ['ship', 'shop', 'chip'] },
+    { prompt: 'Which word is frog?', answer: 'frog', choices: ['frog', 'flag', 'from'] },
+    { prompt: 'Which word is drum?', answer: 'drum', choices: ['drum', 'drop', 'trip'] },
+  ],
+  4: [
+    { prompt: 'Which word is cake?', answer: 'cake', choices: ['cake', 'cane', 'lake'] },
+    { prompt: 'Which word is star?', answer: 'star', choices: ['star', 'stop', 'stir'] },
+    { prompt: 'Which word is rain?', answer: 'rain', choices: ['rain', 'rail', 'ran'] },
+  ],
+}
+
+export function lodgeRounds(level: number, rng: () => number = Math.random): ChoiceRound[] {
+  const pool = LODGE_POOL[ridgeStage(level)]
+  return pool.map((item) => ({ prompt: item.prompt, answer: item.answer, choices: shuffle(item.choices, rng) }))
+}
+
+function campPrompt(level: number, index: number): { prompt: string; answer: number; count?: number } {
+  const stage = ridgeStage(level)
+  if (stage === 1) {
+    const answer = 3 + index * 2
+    return { prompt: `Count ${answer}`, answer, count: answer }
+  }
+  if (stage === 2) {
+    const stories = [
+      { prompt: '4 shells and 3 more', answer: 7 },
+      { prompt: '9 berries, eat 2', answer: 7 },
+      { prompt: '5 sticks and 4 more', answer: 9 },
+    ]
+    return stories[index]!
+  }
+  if (stage === 3) {
+    const stories = [
+      { prompt: '12 pinecones and 5 more', answer: 17 },
+      { prompt: '18 stones, take 6 away', answer: 12 },
+      { prompt: '9 logs and 8 more', answer: 17 },
+    ]
+    return stories[index]!
+  }
+  const stories = [
+    { prompt: '? + 4 = 11', answer: 7 },
+    { prompt: '2, 4, 6, ?', answer: 8 },
+    { prompt: '5, 10, 15, ?', answer: 20 },
+  ]
+  return stories[index]!
+}
+
+export function campRounds(level: number, rng: () => number = Math.random): ChoiceRound[] {
+  return Array.from({ length: CAMP_ROUNDS }, (_, index) => {
+    const item = campPrompt(level, index)
+    const answer = String(item.answer)
+    const choices = new Set<string>([answer])
+    let n = 1
+    while (choices.size < 3) {
+      choices.add(String(Math.max(0, item.answer + (n % 2 === 0 ? n : -n))))
+      n += 1
+    }
+    return { prompt: item.prompt, answer, choices: shuffle([...choices], rng) }
+  })
+}
+
+export function campCount(level: number, index: number): number {
+  return campPrompt(level, Math.max(0, Math.min(2, index))).count ?? 0
+}
+
+export function startEncounter(kind: EncounterKind, level: number, rng: () => number = Math.random): EncounterGame {
+  const rounds =
+    kind === 'bridge' ? bridgeRounds(level, rng) : kind === 'chest' ? chestRounds(level, rng) : kind === 'lodge' ? lodgeRounds(level, rng) : campRounds(level, rng)
   return {
     kind,
-    rounds: kind === 'bridge' ? bridgeRounds(level, rng) : chestRounds(level, rng),
+    rounds,
     index: 0,
     caught: 0,
     wait: 0,

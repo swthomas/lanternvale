@@ -26,12 +26,14 @@ const PHONICS = [
   { go: 'market', label: 'Trade words at the Market' },
   { go: 'barn', label: 'Sort words at the Barn' },
   { go: 'bridge', label: 'Repair the Pinecrest bridge' },
+  { go: 'lodge', label: 'Light the Ranger Lodge lanterns' },
 ] as const
 
 const MATH = [
   { go: 'targets', label: 'Pop math targets at the Range' },
   { go: 'bakery', label: 'Fill a bakery order' },
   { go: 'chest', label: 'Open the Pinecrest treasure chest' },
+  { go: 'campfire', label: 'Count by the mountain campfire' },
 ] as const
 
 const STAGE_FOCUS: Record<number, string[]> = {

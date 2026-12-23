@@ -1838,7 +1838,15 @@ async function main(): Promise<void> {
         return
       }
       if (event.kind === 'done') {
-        spoken(event.encounter === 'bridge' ? 'The bridge is ready!' : 'The chest is open!')
+        spoken(
+          event.encounter === 'bridge'
+            ? 'The bridge is ready!'
+            : event.encounter === 'chest'
+              ? 'The chest is open!'
+              : event.encounter === 'lodge'
+                ? 'The trail lanterns are lit!'
+                : 'The campfire stories are done!',
+        )
         return
       }
       spoken('Yes!')
