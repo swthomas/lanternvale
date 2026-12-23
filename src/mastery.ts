@@ -75,6 +75,9 @@ export type WorldSave = {
   bridgeFixed: boolean
   /** Levels 1 through 49 marked complete. Old saves fill this from levelNDone. */
   levelsDone: number[]
+  dailyDate: string
+  dailyDone: string[]
+  dailyClaimed: boolean
 }
 
 export type SaveData = {
@@ -143,6 +146,9 @@ export function emptyWorld(): WorldSave {
     wordIndex: 0,
     bridgeFixed: false,
     levelsDone: [],
+    dailyDate: '',
+    dailyDone: [],
+    dailyClaimed: false,
   }
 }
 
@@ -309,6 +315,9 @@ function readWorld(value: unknown): WorldSave {
       }
       return [...done].sort((a, b) => a - b)
     })(),
+    dailyDate: typeof row.dailyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.dailyDate) ? row.dailyDate : '',
+    dailyDone: Array.isArray(row.dailyDone) ? row.dailyDone.filter((item): item is string => typeof item === 'string').slice(0, 3) : [],
+    dailyClaimed: row.dailyClaimed === true,
   }
 }
 

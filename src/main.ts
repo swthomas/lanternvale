@@ -871,6 +871,10 @@ function applySavedWorld(): void {
   overworld.level22Done = save.world.level22Done
   overworld.level23Done = save.world.level23Done
   overworld.levelsDone = save.world.levelsDone.slice()
+  overworld.profileId = book.activeId
+  overworld.dailyDate = save.world.dailyDate
+  overworld.dailyDone = save.world.dailyDone.slice()
+  overworld.dailyClaimed = save.world.dailyClaimed
   overworld.buildingStamps = save.world.buildingStamps.slice()
   overworld.mathIndex = save.world.mathIndex
   overworld.missedLetters = save.world.missedLetters.slice()
@@ -964,6 +968,9 @@ function syncWorld(): void {
     equippedCompanion: overworld.equippedCompanion,
     buildingStamps: overworld.buildingStamps.slice(),
     bridgeFixed: overworld.bridgeFixed,
+    dailyDate: overworld.dailyDate,
+    dailyDone: overworld.dailyDone.slice(),
+    dailyClaimed: overworld.dailyClaimed,
     mathIndex: overworld.mathIndex,
     missedLetters: overworld.missedLetters.slice(),
     missedWords: overworld.missedWords.slice(),
@@ -1705,6 +1712,10 @@ async function main(): Promise<void> {
   overworld.level22Done = save.world.level22Done
   overworld.level23Done = save.world.level23Done
   overworld.levelsDone = save.world.levelsDone.slice()
+  overworld.profileId = book.activeId
+  overworld.dailyDate = save.world.dailyDate
+  overworld.dailyDone = save.world.dailyDone.slice()
+  overworld.dailyClaimed = save.world.dailyClaimed
   overworld.buildingStamps = save.world.buildingStamps.slice()
   overworld.mathIndex = save.world.mathIndex
   overworld.missedLetters = save.world.missedLetters.slice()
@@ -2036,6 +2047,13 @@ async function main(): Promise<void> {
           sail: () => overworld?.beginSail() ?? false,
           landmarks: () => overworld?.landmarks() ?? [],
           encounterNeed: () => overworld?.encounterNeed() ?? null,
+          daily: () => {
+            const quest = overworld?.todayQuest()
+            return quest
+              ? { date: quest.date, done: overworld?.dailyDone.slice() ?? [], claimed: overworld?.dailyClaimed ?? false, purse: overworld?.purse ?? 0, steps: quest.steps }
+              : null
+          },
+          noteDaily: (activity: string) => overworld?.noteDaily(activity),
         }
       : undefined,
   }
@@ -2089,6 +2107,8 @@ declare global {
         sail: () => boolean
         landmarks: () => { kind: string; x: number; y: number }[]
         encounterNeed: () => { kind: string; answer: string; done: boolean; caught: number } | null
+        daily: () => { date: string; done: string[]; claimed: boolean; purse: number; steps: { id: string; label: string; go: string }[] } | null
+        noteDaily: (activity: string) => void
       }
     }
   }

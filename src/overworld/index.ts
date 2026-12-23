@@ -26,6 +26,7 @@ import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './sto
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
 import { lettersToDraw, themeById } from './letterThemes'
+import { buildDailyQuest, claimDailyBonus, dailyComplete, freshDaily, localDate, markDailyStep, stepMatches, trickyFocus, type DailyQuest } from './dailyQuest'
 import { Sfx } from './sfx'
 import { createReward, type RewardId, type RewardRound } from '../reward/registry'
 import { chooseShopItem, cleanWardrobe, SHOP_ITEMS, shopBoxes, type CompanionId, type HatId } from '../shop'
@@ -237,6 +238,11 @@ export class Overworld {
   level22Done = false
   level23Done = false
   levelsDone: number[] = []
+  profileId = 'explorer'
+  dailyDate = ''
+  dailyDone: string[] = []
+  dailyClaimed = false
+  dailyNote = ''
   mathIndex = 0
   buildingStamps: string[] = []
   passportOpen = false
@@ -1023,6 +1029,7 @@ export class Overworld {
     delete document.body.dataset.hut
     this.doorCool = 1.5
     if (done && kind === 'bridge') {
+      this.noteDaily('bridge')
       this.bridgeFixed = true
       this.map = buildPinecrest(true)
       this.worldLayer = null
@@ -1032,6 +1039,7 @@ export class Overworld {
       this.sfx.cheer()
       this.onPurse?.()
     } else if (done && kind === 'chest') {
+      this.noteDaily('chest')
       this.chestOpened = true
       this.purse += 5
       this.sfx.coin()
@@ -1119,6 +1127,52 @@ export class Overworld {
     const round = currentRound(this.visit)
     if (round) this.onHut?.({ kind: 'ask', letter: round.target })
     return true
+  }
+
+  todayQuest(): DailyQuest {
+    const date = localDate()
+    const fresh = freshDaily(date, { dailyDate: this.dailyDate, dailyDone: this.dailyDone, dailyClaimed: this.dailyClaimed })
+    this.dailyDate = fresh.dailyDate
+    this.dailyDone = fresh.dailyDone
+    this.dailyClaimed = fresh.dailyClaimed
+    return buildDailyQuest(date, this.profileId, this.missedLetters, this.level)
+  }
+
+  noteDaily(activity: string): void {
+    const quest = this.todayQuest()
+    const step = quest.steps.find((item) => stepMatches(item, activity))
+    if (!step || this.dailyDone.includes(step.id)) return
+    const marked = markDailyStep({ dailyDate: this.dailyDate, dailyDone: this.dailyDone, dailyClaimed: this.dailyClaimed }, step.id)
+    this.dailyDone = marked.dailyDone
+    this.sfx.chime()
+    const claimed = claimDailyBonus(quest, marked)
+    this.dailyClaimed = claimed.saved.dailyClaimed
+    if (claimed.bonus > 0) {
+      this.purse += claimed.bonus
+      this.dailyNote = "Today's Adventure Complete!"
+      this.sfx.cheer()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  goDaily(stepId: string): void {
+    const quest = this.todayQuest()
+    const step = quest.steps.find((item) => item.id === stepId)
+    if (!step || this.dailyDone.includes(step.id)) return
+    this.passportOpen = false
+    delete document.body.dataset.passport
+    if (step.go === 'practice') {
+      this.startPractice(trickyFocus(this.missedLetters, this.level))
+      return
+    }
+    if (step.go === 'bridge' || step.go === 'chest') {
+      if (this.place !== 'pinecrest') this.beginSail()
+      const spot = step.go === 'bridge' ? { x: 28.3, y: 20.2 } : { x: PINE_CHEST.x, y: PINE_CHEST.y + 0.7 }
+      if (this.place === 'pinecrest') this.teleport(spot.x, spot.y)
+      return
+    }
+    this.visitFromPassport(step.go)
   }
 
   grantCoins(n: number): void {
@@ -2002,6 +2056,7 @@ export class Overworld {
   }
 
   private stampBuilding(id: string): void {
+    this.noteDaily(id)
     if (this.buildingStamps.includes(id)) return
     this.buildingStamps.push(id)
     if (this.buildingStamps.length >= 8) this.onPassportFull?.()
@@ -2666,6 +2721,10 @@ export class Overworld {
       return
     }
     const visit = this.passportVisits.find((item) => sx >= item.x && sx <= item.x + item.w && sy >= item.y && sy <= item.y + item.h)
+    if (visit?.id.startsWith('daily:')) {
+      this.goDaily(visit.id.slice(6))
+      return
+    }
     if (visit) {
       this.visitFromPassport(visit.id)
       return
@@ -5264,7 +5323,15 @@ export class Overworld {
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.fillText(`${this.buildingStamps.length}/8`, x + w / 2, y + h / 2 + 1)
+    const quest = this.todayQuest()
+    if (!dailyComplete(quest, { dailyDate: this.dailyDate, dailyDone: this.dailyDone, dailyClaimed: this.dailyClaimed })) {
+      g.fillStyle = '#f0c14a'
+      g.beginPath()
+      g.arc(x + w - 6, y + 6, 5, 0, Math.PI * 2)
+      g.fill()
+    }
     document.body.dataset.stamps = `${this.buildingStamps.length}/8`
+    document.body.dataset.daily = `${this.dailyDone.length}/3`
   }
 
   private drawPassport(): void {
@@ -5288,7 +5355,7 @@ export class Overworld {
     g.font = `700 ${Math.round(cardH * 0.07)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText('Island Passport', w / 2, y + cardH * 0.07)
+    g.fillText('Island Passport', w / 2, y + cardH * 0.055)
     const names = [
       ['hut', 'Hut'],
       ['treehouse', 'Treehouse'],
@@ -5300,14 +5367,15 @@ export class Overworld {
       ['bakery', 'Bakery'],
     ] as const
     this.passportVisits = []
+    this.paintDailyCard(g, x, y, cardW, cardH)
     this.paintPassportMap(g, x, y, cardW, cardH)
     names.forEach((item, index) => {
       const col = index % 4
       const row = Math.floor(index / 4)
       const cx = x + cardW * (0.16 + col * 0.23)
-      const cy = y + cardH * (0.44 + row * 0.2)
+      const cy = y + cardH * (0.49 + row * 0.175)
       const stamped = this.buildingStamps.includes(item[0])
-      const radius = Math.min(cardW, cardH) * 0.052
+      const radius = Math.min(cardW, cardH) * 0.04
       g.fillStyle = stamped ? '#f0c14a' : '#f3e2c4'
       g.beginPath()
       g.arc(cx, cy, radius, 0, Math.PI * 2)
@@ -5332,7 +5400,7 @@ export class Overworld {
       g.globalAlpha = 1
       g.font = `700 ${Math.round(cardH * 0.04)}px "Trebuchet MS", sans-serif`
       g.fillText(item[1], cx, cy + radius + 12)
-      const visit = { id: item[0], x: cx - 34, y: cy + radius + 32, w: 68, h: 24 }
+      const visit = { id: item[0], x: cx - 34, y: cy + radius + 22, w: 68, h: 22 }
       this.passportVisits.push(visit)
       g.fillStyle = '#3e6b4f'
       g.beginPath()
@@ -5371,11 +5439,50 @@ export class Overworld {
     g.fillText('Close', w / 2, close.y + 22)
   }
 
+  private paintDailyCard(g: CanvasRenderingContext2D, x: number, y: number, cardW: number, cardH: number): void {
+    const quest = this.todayQuest()
+    const top = y + cardH * 0.09
+    g.fillStyle = '#fffaf0'
+    g.strokeStyle = '#c4a46a'
+    g.lineWidth = 2
+    g.beginPath()
+    g.roundRect(x + 16, top, cardW - 32, cardH * 0.18, 12)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = '700 15px "Trebuchet MS", sans-serif'
+    g.textAlign = 'left'
+    g.fillText(`Daily Adventure  ${this.dailyDone.length}/3`, x + 28, top + 16)
+    if (this.dailyClaimed) {
+      g.fillStyle = '#a87412'
+      g.font = '700 13px "Trebuchet MS", sans-serif'
+      g.fillText("Today's Adventure Complete!", x + cardW - 250, top + 16)
+    }
+    quest.steps.forEach((step, index) => {
+      const rowY = top + 28 + index * 22
+      const done = this.dailyDone.includes(step.id)
+      g.fillStyle = '#4a2810'
+      g.font = '600 13px "Trebuchet MS", sans-serif'
+      g.textAlign = 'left'
+      g.fillText(`${done ? '✓' : '○'}  ${step.label}`, x + 28, rowY + 12)
+      const go = { id: `daily:${step.id}`, x: x + cardW - 92, y: rowY, w: 56, h: 20 }
+      if (!done) this.passportVisits.push(go)
+      g.fillStyle = done ? '#f0c14a' : '#3e6b4f'
+      g.beginPath()
+      g.roundRect(go.x, go.y, go.w, go.h, 10)
+      g.fill()
+      g.fillStyle = done ? '#4a2810' : '#f7f1e6'
+      g.font = '700 12px "Trebuchet MS", sans-serif'
+      g.textAlign = 'center'
+      g.fillText(done ? 'Done' : 'Go', go.x + go.w / 2, go.y + 11)
+    })
+  }
+
   private paintPassportMap(g: CanvasRenderingContext2D, x: number, y: number, cardW: number, cardH: number): void {
     const mapW = cardW * 0.86
-    const mapH = cardH * 0.24
+    const mapH = cardH * 0.16
     const mx = x + (cardW - mapW) / 2
-    const my = y + cardH * 0.1
+    const my = y + cardH * 0.28
     g.fillStyle = '#7ec8e8'
     g.beginPath()
     g.roundRect(mx, my, mapW, mapH, 16)
