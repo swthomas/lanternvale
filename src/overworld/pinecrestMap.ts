@@ -9,7 +9,7 @@ const CY = 20
 export const PINE_SPAWN = { x: 14.6, y: 20.4 }
 export const PINE_DOCK = { x: 11.4, y: 20.2 }
 export const PINE_BRIDGE = { x1: 29.4, y1: 20.2, x2: 35.6, y2: 20.2, half: 0.55 }
-export const PINE_CHEST = { x: 48.2, y: 18.4 }
+export const PINE_CHEST = { x: 42.4, y: 17.8 }
 export const PINE_RETURN = { x: 15.2, y: 20.4 }
 
 function coast(angle: number): { x: number; y: number } {
@@ -60,8 +60,8 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
   fitPondReach(creek)
   const ponds = [creek]
   const roads: Road[] = [
-    { points: [{ x: 12.2, y: 20.3 }, { x: 16.4, y: 20.6 }, { x: 22.2, y: 19.6 }, { x: 28.6, y: 20.2 }], half: 0.55, kind: 'path', salt: 0.4, bridge: false },
-    { points: [{ x: 36.4, y: 20.2 }, { x: 41.2, y: 19.4 }, { x: 46.4, y: 18.6 }, { x: 48.4, y: 18.8 }], half: 0.55, kind: 'path', salt: 0.9, bridge: false },
+    { points: [{ x: 12.2, y: 20.3 }, { x: 16.4, y: 20.6 }, { x: 22.2, y: 19.6 }, { x: 29.5, y: 20.2 }], half: 0.55, kind: 'path', salt: 0.4, bridge: false },
+    { points: [{ x: 35.3, y: 20.2 }, { x: 38.6, y: 19.2 }, { x: 41.2, y: 18.4 }, { x: 42.6, y: 18.2 }], half: 0.55, kind: 'path', salt: 0.9, bridge: false },
   ]
   if (bridgeOpen) {
     roads.push({ points: [{ x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }, { x: PINE_BRIDGE.x2, y: PINE_BRIDGE.y2 }], half: 0.5, kind: 'path', salt: 0.2, bridge: true })
@@ -123,12 +123,20 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
       if (wet(px, py, 1.4) || nearRoad(px, py, 1.5)) continue
       if (Math.hypot(px - PINE_CHEST.x, py - PINE_CHEST.y) < 2.2) continue
       if (Math.hypot(px - PINE_DOCK.x, py - PINE_DOCK.y) < 2.4) continue
-      trees.push({ x, y, kind: 'pine', scale: 0.9 + hash(x, y, 7) * 0.25 })
+      trees.push({ x, y, kind: 'pine', scale: 0.85 + hash(x, y, 7) * 0.3 })
       solid[at(x, y)] = true
     }
   }
   for (const spot of [PINE_SPAWN, PINE_RETURN, { x: 28.2, y: 20.2 }, { x: 37.2, y: 20.2 }, PINE_CHEST]) {
     solid[at(Math.floor(spot.x), Math.floor(spot.y))] = false
+  }
+  const decor: OverMap['decor'] = []
+  const banks = pondOutline(creek)
+  for (let i = 0; i < banks.length; i += 2) {
+    const p = banks[i]!
+    if (Math.abs(p.y - PINE_BRIDGE.y1) < 1.3) continue
+    if (!pointInPolygon(island, p.x, p.y)) continue
+    decor.push({ x: p.x - 0.4, y: p.y - 0.2, tile: i % 4 === 0 ? 30 : 31 })
   }
   const props: Prop[] = [
     { x: PINE_DOCK.x, y: PINE_DOCK.y, kind: 'sail', scale: 1 },
@@ -155,7 +163,7 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
     coins: [],
     letters: [],
     spawn: { ...PINE_SPAWN },
-    decor: [],
+    decor,
     water,
     signs: [],
     roads,

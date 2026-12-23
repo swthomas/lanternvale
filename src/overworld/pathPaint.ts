@@ -849,12 +849,31 @@ export function repaintPonds(
     const shore = pondShore(pondOutline(pond), pond.salt)
     const bank = shift(shore, (i, n) => 0.2 + (smoothNoise(i, Math.max(8, n / 4), pond.salt * 5 + 2) - 0.5) * 0.08)
     const bridged = map.bridges.some((bridge) => insidePond(pond, (bridge.x1 + bridge.x2) / 2, (bridge.y1 + bridge.y2) / 2))
+    let minY = shore[0]?.y ?? 0
+    let maxY = minY
+    for (const p of shore) {
+      if (p.y < minY) minY = p.y
+      if (p.y > maxY) maxY = p.y
+    }
+    const creek = maxY - minY > 12
     if (!bridged) {
-      fillPoly(g, bank, X, Y, sand)
       g.save()
-      g.globalAlpha = 0.45
-      ringBetween(g, shore, bank, X, Y, 'rgba(150, 116, 72, 1)')
+      if (creek) g.globalAlpha = 0.28
+      fillPoly(g, bank, X, Y, sand)
       g.restore()
+      g.save()
+      g.globalAlpha = creek ? 0.22 : 0.45
+      ringBetween(g, shore, bank, X, Y, creek ? 'rgba(86, 118, 62, 1)' : 'rgba(150, 116, 72, 1)')
+      g.restore()
+      if (creek) {
+        for (let i = 0; i < shore.length; i += 2) {
+          const p = shore[i]!
+          g.fillStyle = i % 4 === 0 ? 'rgba(120, 112, 96, 0.55)' : 'rgba(78, 112, 64, 0.4)'
+          g.beginPath()
+          g.ellipse(X(p.x), Y(p.y), tp * 0.16, tp * 0.09, 0.4, 0, Math.PI * 2)
+          g.fill()
+        }
+      }
     } else {
       const layer = document.createElement('canvas')
       layer.width = g.canvas.width

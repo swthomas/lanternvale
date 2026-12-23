@@ -207,6 +207,7 @@ export class Overworld {
   level: GameLevel = 1
   place: 'lanternvale' | 'pinecrest' = 'lanternvale'
   bridgeFixed = false
+  chestOpened = false
   encounter: EncounterGame | null = null
   sailWait = 0
   sailTo: 'lanternvale' | 'pinecrest' | null = null
@@ -1022,6 +1023,7 @@ export class Overworld {
       this.sfx.cheer()
       this.onPurse?.()
     } else if (done && kind === 'chest') {
+      this.chestOpened = true
       this.purse += 5
       this.sfx.coin()
       this.onPurse?.()
@@ -2959,6 +2961,7 @@ export class Overworld {
     g.imageSmoothingEnabled = true
     g.drawImage(layer, (left + this.worldPad) * ground, (top + this.worldPad) * ground, this.devW * fit, this.devH * fit, 0, 0, this.devW, this.devH)
     drawAnimatedFoam(g, this.map, (x) => this.screenX(x), (y) => this.screenY(y), tp, this.t, { w: this.devW, h: this.devH })
+    if (this.place === 'pinecrest') this.drawPinecrestWater(g, tp)
     this.drawClouds()
     g.imageSmoothingEnabled = false
     const x0 = Math.max(0, Math.floor(this.cam.x - this.devW / tp / 2) - 1)
@@ -3012,9 +3015,16 @@ export class Overworld {
             this.heroVeil = true
           }
           if (tree.kind === 'pine') {
-            const w = tp * 1.5 * s
-            const h = tp * 2.3 * s
-            g.drawImage(picture, cx - w / 2, base - h, w, h)
+            const pine = outpostArt('pine-tree.webp')
+            const scale = 0.85 + Math.min(0.3, Math.max(0, tree.scale - 0.85))
+            const h = tp * 2.7 * scale
+            const w = pine ? h * (pine.width / pine.height) : tp * 1.5 * scale
+            g.fillStyle = 'rgba(28, 42, 24, 0.28)'
+            g.beginPath()
+            g.ellipse(cx, base - tp * 0.04, w * 0.34, tp * 0.16 * scale, 0, 0, Math.PI * 2)
+            g.fill()
+            if (pine) g.drawImage(pine, cx - w / 2, base - h, w, h)
+            else g.drawImage(picture, cx - w / 2, base - h, w, h)
           } else if (!blitIsland(g, painted, cx, base, tp, s, sway)) {
             const w = tp * 1.4 * s
             const h = tp * (tree.kind === 'palm' ? 2.4 : 2) * s
@@ -5468,12 +5478,81 @@ export class Overworld {
 
   private drawChestProp(footX: number, footY: number, tp: number): void {
     const g = this.g
+    const picture = outpostArt('chest-landmark.webp')
+    g.fillStyle = 'rgba(28, 36, 22, 0.28)'
+    g.beginPath()
+    g.ellipse(footX, footY + tp * 0.02, tp * 0.62, tp * 0.16, 0, 0, Math.PI * 2)
+    g.fill()
+    if (!this.chestOpened) {
+      const pulse = this.reduced ? 0.28 : 0.22 + Math.sin(this.t * 2.4) * 0.1
+      g.fillStyle = `rgba(255, 214, 96, ${pulse})`
+      g.beginPath()
+      g.ellipse(footX, footY - tp * 0.35, tp * 0.85, tp * 0.55, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    if (picture) {
+      const h = tp * 1.35
+      const w = h * (picture.width / picture.height)
+      g.drawImage(picture, footX - w / 2, footY - h + tp * 0.08, w, h)
+      return
+    }
     g.fillStyle = '#6b3d22'
     g.fillRect(footX - tp * 0.42, footY - tp * 0.55, tp * 0.84, tp * 0.5)
-    g.fillStyle = '#e0b040'
-    g.fillRect(footX - tp * 0.42, footY - tp * 0.62, tp * 0.84, tp * 0.16)
-    g.fillStyle = '#f0d27a'
-    g.fillRect(footX - tp * 0.08, footY - tp * 0.42, tp * 0.16, tp * 0.16)
+  }
+
+  private drawPinecrestWater(g: CanvasRenderingContext2D, tp: number): void {
+    const pond = this.map.ponds[0]
+    if (!pond?.outline) return
+    g.save()
+    g.strokeStyle = 'rgba(255,255,255,0.38)'
+    g.lineWidth = Math.max(1.2, tp * 0.035)
+    for (let i = 0; i < pond.outline.length; i += 3) {
+      const p = pond.outline[i]!
+      const wobble = this.reduced ? 0 : Math.sin(this.t * 2.2 + i) * 0.12
+      const x = this.screenX(pond.cx + wobble)
+      const y = this.screenY(p.y)
+      if (y < -20 || y > this.devH + 20) continue
+      g.beginPath()
+      g.ellipse(x, y, tp * 0.28, tp * 0.07, 0, 0, Math.PI * 2)
+      g.stroke()
+    }
+    g.restore()
+    this.drawPinecrestBridge(g, tp)
+  }
+
+  private drawPinecrestBridge(g: CanvasRenderingContext2D, tp: number): void {
+    const y = this.screenY(PINE_BRIDGE.y1)
+    const left = this.screenX(PINE_BRIDGE.x1)
+    const right = this.screenX(PINE_BRIDGE.x2)
+    if (this.bridgeFixed) return
+    const post = (x: number) => {
+      g.fillStyle = '#5a381f'
+      g.fillRect(x - tp * 0.08, y - tp * 0.42, tp * 0.16, tp * 0.7)
+      g.fillStyle = '#8a5a32'
+      g.fillRect(x - tp * 0.05, y - tp * 0.42, tp * 0.06, tp * 0.7)
+    }
+    const gap = (right - left) * 0.28
+    const mid = (left + right) / 2
+    g.fillStyle = 'rgba(20, 32, 24, 0.25)'
+    g.fillRect(left, y + tp * 0.16, right - left, tp * 0.12)
+    g.fillStyle = '#6b4428'
+    g.fillRect(left, y - tp * 0.18, mid - gap - left, tp * 0.38)
+    g.fillRect(mid + gap, y - tp * 0.18, right - (mid + gap), tp * 0.38)
+    g.strokeStyle = '#c49258'
+    g.lineWidth = Math.max(2, tp * 0.045)
+    for (const start of [left, mid + gap]) {
+      const end = start === left ? mid - gap : right
+      for (let x = start + tp * 0.16; x < end; x += tp * 0.26) {
+        g.beginPath()
+        g.moveTo(x, y - tp * 0.16)
+        g.lineTo(x, y + tp * 0.18)
+        g.stroke()
+      }
+    }
+    post(left)
+    post(mid - gap)
+    post(mid + gap)
+    post(right)
   }
 
   private drawSail(): void {
