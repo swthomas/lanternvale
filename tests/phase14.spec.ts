@@ -17,7 +17,7 @@ async function start(page: Page, extra = ''): Promise<void> {
 }
 
 test('the blending bar stays hidden inside bakery orders', async ({ page }) => {
-  await start(page, '&level=11')
+  await start(page, '&level=26')
   await expect(page.locator('#blend-bar')).toBeVisible()
   const door = await page.evaluate(() => window.__lanternvale!.over!.doors().find((item) => item.kind === 'bakery'))
   if (!door) throw new Error('no bakery door')

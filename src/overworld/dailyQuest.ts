@@ -42,6 +42,7 @@ const STAGE_FOCUS: Record<number, string[]> = {
   3: ['S', 'H', 'C', 'T', 'K'],
   4: ['B', 'L', 'R', 'F', 'E'],
   5: ['A', 'E', 'O', 'R', 'I'],
+  6: ['A', 'E', 'O', 'R', 'I'],
 }
 
 export function localDate(now = new Date()): string {

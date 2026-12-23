@@ -250,7 +250,7 @@ function readWorld(value: unknown): WorldSave {
     matchCorrect: clampCount(row.matchCorrect, 999),
     shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
-    level: typeof row.level === 'number' && row.level >= 1 && row.level <= 50 ? Math.floor(row.level) : 1,
+    level: typeof row.level === 'number' && row.level >= 1 ? Math.min(65, Math.floor(row.level)) : 1,
     level1Done: row.level1Done === true,
     level2Done: row.level2Done === true,
     level3Done: row.level3Done === true,
@@ -308,7 +308,7 @@ function readWorld(value: unknown): WorldSave {
     levelsDone: (() => {
       const done = new Set<number>()
       if (Array.isArray(row.levelsDone)) {
-        for (const item of row.levelsDone) if (typeof item === 'number' && item >= 1 && item <= 49) done.add(Math.floor(item))
+        for (const item of row.levelsDone) if (typeof item === 'number' && item >= 1 && item <= 64) done.add(Math.floor(item))
       }
       for (let level = 1; level <= 23; level++) {
         if ((row as Record<string, unknown>)[`level${level}Done`] === true) done.add(level)

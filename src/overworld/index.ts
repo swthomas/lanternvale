@@ -3,7 +3,7 @@ import { LEVEL1_HINT_AFTER_MISSES, listenTarget, newListen, pickListenRound, tic
 import { bounceVector, coinsToShow, guideCoins, KNOCK_SPEED, KNOCK_TIME, loseCoins } from '../guide.ts'
 import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
-import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
+import { buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
 import { buildPinecrest, PINE_BRIDGE, PINE_CAMP_STAND, PINE_CHEST, PINE_LODGE_PORCH, PINE_RETURN, PINE_SPAWN } from './pinecrestMap'
 import { CAMP_COINS, campCount, currentEncounter, encounterBoxes, LODGE_COINS, ridgeStage, startEncounter, tapEncounter, tickEncounter, type EncounterGame, type EncounterKind } from './encounters'
@@ -388,7 +388,7 @@ export class Overworld {
   /** Swap the village, the grove, or the phonics island. */
   enterLevel(level: GameLevel, fresh = false): void {
     this.level = level
-    this.theme = level === 2 || level === 4 ? 'grove' : 'village'
+    this.theme = 'village'
     this.art = null
     this.worldLayer = null
     this.worldStamp = ''
@@ -396,7 +396,7 @@ export class Overworld {
     this.encounter = null
     this.sailWait = 0
     this.sailTo = null
-    this.map = level === 2 ? buildGrove() : level >= 3 ? buildPhonicsWorld() : buildMap()
+    this.map = level >= 2 ? buildPhonicsWorld() : buildMap()
     this.mate.ready = false
     this.shopOpen = false
     const spawn = level === 4 ? PHONICS_FOREST_SPAWN : level >= 5 ? PHONICS_MEADOW_SPAWN : this.map.spawn
@@ -422,7 +422,7 @@ export class Overworld {
       this.reviewIndex = 0
       this.wordStep = 0
     }
-    if (level >= 9 && level <= 50) {
+    if (level >= 2 && level <= 65) {
       if (fresh) this.mathIndex = 0
       const meadow = this.map.letters.filter((cell) => cell.area === 'meadow')
       const labels = questFindLabels(level)
@@ -1577,13 +1577,11 @@ export class Overworld {
       this.stepPlace(dt)
       if (this.sailWait > 0 || this.encounter || this.place === 'pinecrest') {
         this.stepCompanion(dt)
-      } else if (this.level === 2) this.stepListen(dt)
+      } else if (this.level >= 2 && this.level <= 65) this.stepLater()
+      else if (this.level === 2) this.stepListen(dt)
       else if (this.level === 3 || this.level === 5) this.stepSound(dt)
-      else if (this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')) this.stepWords(dt)
-      else if (this.level === 13) this.stepLevel13()
       else if (this.level === 7) this.stepPictures(dt)
       else if (this.level === 8) this.stepReview(dt)
-      else if (this.level >= 9 && this.level <= 50) this.stepLater()
       else if (this.level === 9 || this.level === 10 || this.level === 12) this.stepMath()
       else if (this.level === 11) this.stepDigraph()
       else if (this.level === 14 || this.level === 15 || this.level === 16 || isQuestLevel(this.level)) this.stepLater()
@@ -1920,12 +1918,12 @@ export class Overworld {
       return round ? String(round.answer) : null
     }
     if (this.level === 16) return l16Round(this.mathIndex)?.target ?? null
-    if (this.level >= 9 && this.level <= 50) return questRound(this.level, this.mathIndex)?.find ?? null
+    if (this.level >= 2 && this.level <= 65) return questRound(this.level, this.mathIndex)?.find ?? null
     return null
   }
 
   laterPrompt(): { level: number; text: string; answer: string; ones: number; kind: string; a: number; b: number; story: string } | null {
-    if (this.level >= 9 && this.level <= 50) {
+    if (this.level >= 2 && this.level <= 65) {
       const round = questRound(this.level, this.mathIndex)
       if (!round) return null
       return { level: this.level, text: round.kind === 'story' ? round.story || round.text : round.text, answer: round.answer, ones: 0, kind: round.kind, a: round.a, b: round.b, story: round.story }
@@ -1952,6 +1950,7 @@ export class Overworld {
 
   readingTarget(): string | null {
     if (this.builder && !this.builder.done) return currentBuilder(this.builder)?.word ?? null
+    if (this.level >= 26 && this.level <= 65) return questRound(this.level, this.mathIndex)?.speak ?? null
     if (this.level === 4 || this.level === 6) return this.wordList()[this.wordIndex]?.word ?? null
     if (this.level === 13 && this.soundIndex >= L13_SOUNDS.length) return l13Word(this.wordIndex)?.word ?? null
     if (this.level === 14) return l14Round(this.mathIndex)?.word ?? null
@@ -2023,7 +2022,7 @@ export class Overworld {
     this.hop = 0.55
     this.levelCoins += 1
     this.sfx.chime()
-    const total = this.level >= 9 && this.level <= 50 ? questRounds(this.level).length : 0
+    const total = this.level >= 2 && this.level <= 65 ? questRounds(this.level).length : 0
     const finished = this.mathIndex >= total
     if (finished && this.level === 14) this.level14Done = true
     if (finished && this.level === 15) this.level15Done = true
@@ -3298,8 +3297,8 @@ export class Overworld {
         draw: () => this.drawLetter(cell.letter, cell.x, cell.y, false, tp, cell.theme),
       })
     }
-    const mathNeed = this.level === 9 || this.level === 10 || this.level === 12 ? mathAnswer(this.level, this.mathIndex) : this.level === 11 ? digraphAnswer(this.mathIndex) : this.level >= 13 ? this.laterNeed() : null
-    const mathSpot = mathNeed ? (this.level === 11 ? this.digraphSpots : this.level >= 13 ? this.laterSpots : this.mathSpots).find((item) => item.n === mathNeed) : null
+    const mathNeed = this.level >= 2 && this.level <= 65 ? this.laterNeed() : null
+    const mathSpot = mathNeed ? this.laterSpots.find((item) => item.n === mathNeed) : null
     if (mathSpot && inView(mathSpot.x, mathSpot.y, 3)) {
       items.push({
         y: mathSpot.y + 0.6,
@@ -5176,7 +5175,7 @@ export class Overworld {
     g.fill()
     g.stroke()
     const mid = x + w / 2
-    if (prompt.level === 17) {
+    if (prompt.level === 50 || prompt.level === 51) {
       this.paintSilentE(g, prompt.text, mid, y + 30)
       g.fillStyle = '#4a2810'
       g.font = '700 15px "Trebuchet MS", sans-serif'
@@ -5567,7 +5566,7 @@ export class Overworld {
   }
 
   private paintTierPill(g: CanvasRenderingContext2D, _w: number, ridge = false): void {
-    const tier = ridge ? ridgeStage(this.level) : this.level <= 12 ? 1 : this.level <= 25 ? 2 : this.level <= 38 ? 3 : 4
+    const tier = ridge ? ridgeStage(this.level) : this.level <= 25 ? 1 : this.level <= 38 ? 2 : this.level <= 52 ? 3 : 4
     document.body.dataset.tier = String(tier)
     const label = `Stage ${tier}`
     g.save()
@@ -6573,7 +6572,7 @@ export class Overworld {
       /* Pinecrest keeps the overworld clear of lesson trays. */
     } else if (this.level === 9 || this.level === 10 || this.level === 12 || this.level === 15) this.drawMathTray()
     else if (this.level === 11) this.drawDigraphTray()
-    else if (this.level >= 9 && this.level <= 50) this.drawLaterTray()
+    else if (this.level >= 2 && this.level <= 65) this.drawLaterTray()
     else if (this.level >= 3) this.drawPhonicsTray()
     if (this.passportOpen) this.drawPassport()
     document.body.dataset.level = String(this.level)

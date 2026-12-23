@@ -156,11 +156,11 @@ const QUESTS: Record<QuestLevel, QuestRound[]> = {
 }
 
 export function isQuestLevel(level: number): boolean {
-  return level >= 9 && level <= 50
+  return level >= 2 && level <= 65
 }
 
 export function questRounds(level: number): QuestRound[] {
-  if (level >= 9 && level <= 50) return lessonFor(level).rounds
+  if (level >= 2 && level <= 65) return lessonFor(level).rounds
   return QUESTS[level as QuestLevel] ?? []
 }
 

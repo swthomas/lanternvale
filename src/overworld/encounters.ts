@@ -10,11 +10,11 @@ export const CAMP_COINS = 4
 
 export type EncounterKind = 'bridge' | 'chest' | 'lodge' | 'campfire'
 
-/** Stage 1–4 for the lodge and campfire, covering levels 1 through 50. */
+/** Stage 1–4 for the lodge and campfire, covering levels 1 through 65. */
 export function ridgeStage(level: number): 1 | 2 | 3 | 4 {
-  if (level <= 10) return 1
-  if (level <= 20) return 2
-  if (level <= 30) return 3
+  if (level <= 25) return 1
+  if (level <= 38) return 2
+  if (level <= 52) return 3
   return 4
 }
 

@@ -17,7 +17,7 @@ async function start(page: Page, extra = ''): Promise<void> {
 }
 
 test('a word level sounds out each grapheme and then blends', async ({ page }) => {
-  await start(page, '&level=4')
+  await start(page, '&level=26')
   await expect(page.locator('#blend-bar')).toBeVisible()
   await expect(page.locator('#blend-bar span').first()).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-blend', /sound|sweep/)

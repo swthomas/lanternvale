@@ -23,13 +23,13 @@ test('ranger lodge and campfire stay on Pinecrest with a walkable approach', () 
 
 test('lodge and campfire rounds stay K-1 across levels 1 to 50', () => {
   assert.equal(ridgeStage(1), 1)
-  assert.equal(ridgeStage(10), 1)
-  assert.equal(ridgeStage(11), 2)
-  assert.equal(ridgeStage(20), 2)
-  assert.equal(ridgeStage(21), 3)
-  assert.equal(ridgeStage(30), 3)
-  assert.equal(ridgeStage(31), 4)
-  assert.equal(ridgeStage(50), 4)
+  assert.equal(ridgeStage(25), 1)
+  assert.equal(ridgeStage(26), 2)
+  assert.equal(ridgeStage(38), 2)
+  assert.equal(ridgeStage(39), 3)
+  assert.equal(ridgeStage(52), 3)
+  assert.equal(ridgeStage(53), 4)
+  assert.equal(ridgeStage(65), 4)
   for (const level of [4, 14, 24, 36, 48]) {
     for (const round of [...lodgeRounds(level, () => 0.2), ...campRounds(level, () => 0.4)]) {
       assert.equal(round.choices.length, 3)
@@ -51,7 +51,7 @@ test('lodge and campfire rounds stay K-1 across levels 1 to 50', () => {
     assert.equal(game.done, true)
   }
   assert.equal(campCount(4, 0), 3)
-  assert.equal(campCount(14, 0), 0)
+  assert.equal(campCount(30, 0), 0)
   assert.equal(LODGE_COINS, 3)
   assert.equal(CAMP_COINS, 4)
 })

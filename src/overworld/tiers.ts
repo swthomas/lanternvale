@@ -3,9 +3,9 @@
 export type BuildingTier = 1 | 2 | 3 | 4
 
 export function tierFor(level: number): BuildingTier {
-  if (level <= 12) return 1
-  if (level <= 25) return 2
-  if (level <= 38) return 3
+  if (level <= 25) return 1
+  if (level <= 38) return 2
+  if (level <= 52) return 3
   return 4
 }
 

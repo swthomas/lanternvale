@@ -436,7 +436,7 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
 
 function readingLevel(): boolean {
   const level = overworld?.level
-  return level === 4 || level === 6 || level === 11 || level === 13 || level === 14 || level === 17 || level === 19 || level === 21 || level === 22
+  return level === 26 || level === 27 || level === 28 || level === 29 || level === 30 || level === 31 || level === 36 || level === 37 || level === 38 || level === 45
 }
 
 let blendTimer = 0
@@ -562,9 +562,15 @@ function speakTarget(): void {
   }
   const later = overworld?.laterPrompt()
   if (later) {
-    const line = later.level === 16 || later.level === 24 ? later.text : later.level === 14 ? `Find ${later.answer}.` : later.text
+    const soundLevel = later.level === 17 || later.level === 18 || later.level === 20 || later.level === 21 || (later.level === 25 && later.answer.length === 1 && later.text.length === 1)
+    if (soundLevel) {
+      spoken('Listen.')
+      say([soundFile(later.answer)], () => undefined)
+      return
+    }
+    const line = later.text
     spoken(line)
-    speakWholeText(later.level === 14 ? later.text : line)
+    speakWholeText(line)
     return
   }
   const reel = overworld?.reelSpoken()
@@ -643,7 +649,7 @@ function micLevelReady(): boolean {
   if (!overworld) return false
   if (overworld.builderNeed() && !overworld.builderNeed()?.done) return true
   const level = overworld.level
-  if (level === 6 || level === 11 || level === 14 || level === 16 || level === 17 || level === 19 || level === 21 || level === 22 || level === 24) return true
+  if (level >= 26 && level <= 65) return true
   if (level === 13 && !overworld.currentSound()) return true
   return false
 }
@@ -764,7 +770,7 @@ function showComplete(level: GameLevel, passport = false): void {
   const letters = level === 1 ? 26 : level === 3 ? 8 : level === 5 ? 11 : level === 4 ? 4 : level === 6 ? 10 : level === 7 ? 5 : level === 8 ? 6 : level === 11 ? 8 : level === 13 ? 17 : level === 14 || level === 15 ? 10 : level === 16 ? 6 : level === 9 || level === 10 || level === 12 ? 10 : overworld.listen.order.length
   const unit = level === 4 || level === 6 ? 'words' : level === 7 ? 'pictures' : level === 8 ? 'reviews' : level === 9 ? 'groups' : level === 10 ? 'sums' : level === 11 ? 'digraphs' : level === 12 ? 'take-aways' : level === 3 || level === 5 ? 'sounds' : 'letters'
   if (title) title.textContent = passport ? 'All 8 stamps!' : 'Level complete!'
-  if (next) next.textContent = passport || level === 50 ? 'Keep Exploring!' : 'Next Level!'
+  if (next) next.textContent = passport || level === 65 ? 'Keep Exploring!' : 'Next Level!'
   if (stats) stats.textContent = passport ? `Stars ${overworld.progress.stars} · Coins ${overworld.purse}` : `${letters} ${unit}. Stars ${overworld.progress.stars} · ${overworld.levelCoins} coins.`
   const canvas = document.getElementById('cheer') as HTMLCanvasElement | null
   const g = canvas?.getContext('2d')
@@ -885,8 +891,7 @@ function applySavedWorld(): void {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
   const level = save.world.level
-  if (level >= 3 && level <= 50) overworld.enterLevel(level)
-  else if (level === 2) overworld.enterLevel(2, false)
+  if (level >= 1 && level <= 65) overworld.enterLevel(level)
   else overworld.enterLevel(1)
   overworld.applySave(save.world)
   if (save.world.hero) overworld.setHero(save.world.hero)
@@ -1160,11 +1165,12 @@ function paintReport(): void {
   if (stages) {
     stages.replaceChildren()
     const bands = [
-      [1, 10, 'Stage 1 · Letter Sounds & Counting'],
-      [11, 20, 'Stage 2 · CVC Fluency & Math to 10'],
-      [21, 30, 'Stage 3 · Digraphs & Teen Numbers'],
-      [31, 40, 'Stage 4 · Blends, Silent-E & Math to 20'],
-      [41, 50, 'Stage 5 · Vowel Teams & Stories'],
+      [1, 15, 'Stage 1 · Letter Recognition & Counting 1–5'],
+      [16, 25, 'Stage 2 · Letter Sounds & Counting 1–10'],
+      [26, 35, 'Stage 3 · CVC Words & Math to 10'],
+      [36, 45, 'Stage 4 · Digraphs & Teen Numbers'],
+      [46, 55, 'Stage 5 · Blends, Silent-E & Math to 20'],
+      [56, 65, 'Stage 6 · Vowel Teams & Stories'],
     ] as const
     for (const [min, max, title] of bands) {
       const box = document.createElement('details')
@@ -1492,7 +1498,7 @@ function bindChrome(): void {
   document.getElementById('level-14')?.addEventListener('click', () => pickLevel(14))
   document.getElementById('level-15')?.addEventListener('click', () => pickLevel(15))
   document.getElementById('level-16')?.addEventListener('click', () => pickLevel(16))
-  for (let level = 3; level <= 50; level++) {
+  for (let level = 2; level <= 65; level++) {
     document.getElementById(`level-${level}`)?.addEventListener('click', () => pickLevel(level as GameLevel))
   }
   document.getElementById('mic-toggle')?.addEventListener('change', (event) => {
@@ -1505,7 +1511,7 @@ function bindChrome(): void {
     const screen = document.getElementById('complete')
     if (screen) screen.hidden = true
     if (!overworld) return
-    if (passportCheer || completedLevel === 50) {
+    if (passportCheer || completedLevel === 65) {
       passportCheer = false
       paintAlphabet()
       return
@@ -1579,7 +1585,7 @@ function bindChrome(): void {
     } else if (completedLevel === 23) {
       overworld.level23Done = true
       overworld.enterLevel(24, true)
-    } else if (completedLevel >= 1 && completedLevel < 50) {
+    } else if (completedLevel >= 1 && completedLevel < 65) {
       if (!overworld.levelsDone.includes(completedLevel)) overworld.levelsDone.push(completedLevel)
       overworld.enterLevel(completedLevel + 1, true)
     } else overworld.enterLevel(1)
@@ -1726,8 +1732,7 @@ async function main(): Promise<void> {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
   const asked = Number(levelQuery || (!levelQuery ? save.world.level : 1))
-    if (asked >= 3 && asked <= 50) overworld.enterLevel(asked as GameLevel)
-    else if ((levelQuery === '2' || (save.world.level === 2 && levelQuery !== '1')) && levelQuery !== '1') overworld.enterLevel(2, save.world.listenOrder.length < 2)
+    if (asked >= 1 && asked <= 65) overworld.enterLevel(asked as GameLevel)
     else overworld.syncGate()
     overworld.onOpen = (id) => openSpot(id)
     overworld.onHuntChoice = (index) => answerHunt(index)

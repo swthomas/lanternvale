@@ -125,7 +125,7 @@ export function levelOpen(
   if (level === 21) return done.level20 === true
   if (level === 22) return done.level21 === true
   if (level === 23) return done.level22 === true
-  if (level >= 2 && level <= 50) {
+  if (level >= 2 && level <= 65) {
     if (done.levelsDone?.includes(level - 1)) return true
     const flags = done as unknown as Record<string, boolean | undefined>
     return flags[`level${level - 1}`] === true

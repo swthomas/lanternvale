@@ -33,21 +33,21 @@ async function openGrownUps(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Session' })).toBeVisible()
 }
 
-test('the level picker shows five stages and fifty levels', async ({ page }) => {
-  const errors = await start(page, '&level=50')
+test('the level picker shows six stages and sixty-five levels', async ({ page }) => {
+  const errors = await start(page, '&level=65')
   await openGrownUps(page)
-  await expect(page.locator('details.level-stage')).toHaveCount(5)
-  await expect(page.locator('details.level-stage[data-min="41"]')).toHaveAttribute('open', '')
-  await page.locator('#level-50').scrollIntoViewIfNeeded()
-  await expect(page.getByRole('button', { name: 'Level 50', exact: true })).toBeVisible()
+  await expect(page.locator('details.level-stage')).toHaveCount(6)
+  await expect(page.locator('details.level-stage[data-min="56"]')).toHaveAttribute('open', '')
+  await page.locator('#level-65').scrollIntoViewIfNeeded()
+  await expect(page.getByRole('button', { name: 'Level 65', exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
 
-for (const level of [1, 15, 25, 35, 50]) {
+for (const level of [1, 15, 25, 35, 65]) {
   test(`level ${level} plays on the overworld`, async ({ page }) => {
     const errors = await start(page, `&level=${level}`)
     await expect(page.locator('body')).toHaveAttribute('data-level', String(level))
-    if (level >= 9) {
+    if (level >= 2) {
       const prompt = await page.evaluate(() => window.__lanternvale!.over!.laterPrompt())
       expect(prompt?.text?.length ?? 0).toBeGreaterThan(0)
     }
