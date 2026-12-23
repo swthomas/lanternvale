@@ -4594,18 +4594,7 @@ export class Overworld {
           g.stroke()
         }
       }
-      g.fillStyle = '#fff6e0'
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 2
-      g.beginPath()
-      g.roundRect(box.x + shake + box.w * 0.16, box.y - 24, box.w * 0.68, 40, 8)
-      g.fill()
-      g.stroke()
-      g.fillStyle = '#4a2810'
-      g.font = `700 ${Math.round(box.h * 0.22)}px "Trebuchet MS", sans-serif`
-      g.textAlign = 'center'
-      g.textBaseline = 'middle'
-      g.fillText(box.label, box.x + box.w / 2 + shake, box.y - 4)
+      this.paintHaloLabel(g, box.label, box.x + box.w / 2 + shake, box.y + box.h * 0.52, box.h * 0.28)
       if (game.message === 'yes' && box.label === round?.answer) {
         const slide = Math.min(1, (0.7 - game.wait) / 0.45)
         g.fillStyle = '#fff1c9'
@@ -4700,25 +4689,7 @@ export class Overworld {
         g.arc(cx - r * 0.15, cy - r * 0.18, r * 0.72, 0, Math.PI * 2)
         g.fill()
       }
-      g.font = `800 ${Math.round(r * 0.62)}px "Trebuchet MS", sans-serif`
-      g.textAlign = 'center'
-      g.textBaseline = 'middle'
-      if (game.mode === 'subtract') {
-        const badgeY = cy + r * 0.28
-        g.fillStyle = '#fff6e0'
-        g.beginPath()
-        g.roundRect(cx - r * 0.42, badgeY - r * 0.28, r * 0.84, r * 0.56, 8)
-        g.fill()
-        g.fillStyle = '#3a220e'
-        g.fillText(box.label, cx, badgeY + 1)
-      } else {
-        g.lineJoin = 'round'
-        g.lineWidth = Math.max(4, r * 0.12)
-        g.strokeStyle = '#fff4d8'
-        g.strokeText(box.label, cx, cy + 1)
-        g.fillStyle = '#3a220e'
-        g.fillText(box.label, cx, cy + 1)
-      }
+      this.paintHaloLabel(g, box.label, cx, game.mode === 'subtract' ? cy + r * 0.16 : cy + 1, r * 0.62)
       if (game.wait > 0 && box.label === round?.answer) {
         const pop = 1 + Math.sin(Math.min(1, game.wait) * Math.PI) * 0.12
         g.strokeStyle = '#e0a020'
@@ -5831,6 +5802,23 @@ export class Overworld {
       g.textBaseline = 'middle'
       g.fillText(box.id, box.x + box.w / 2, box.y + box.h / 2)
     }
+  }
+
+  private paintHaloLabel(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number): void {
+    g.save()
+    g.font = `800 ${Math.round(size)}px "Trebuchet MS", sans-serif`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.lineJoin = 'round'
+    g.shadowColor = 'rgba(255, 255, 255, 0.95)'
+    g.shadowBlur = Math.max(4, size * 0.2)
+    g.lineWidth = Math.max(5, size * 0.24)
+    g.strokeStyle = 'rgba(255, 255, 255, 0.96)'
+    g.strokeText(text, x, y)
+    g.shadowColor = 'transparent'
+    g.fillStyle = '#3a220e'
+    g.fillText(text, x, y)
+    g.restore()
   }
 
   private paintCover(g: CanvasRenderingContext2D, file: string, w: number, h: number): boolean {
