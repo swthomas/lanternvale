@@ -1,4 +1,5 @@
 import {
+  alignBridgeApproaches,
   channelOutline,
   distanceToPolygon,
   fitPondReach,
@@ -193,6 +194,7 @@ export function buildPhonicsWorld(): OverMap {
       bridge: edge.bridge,
     }
   })
+  alignBridgeApproaches(roads, bridges)
   const nearRoad = (x: number, y: number, gap: number) => {
     for (const road of roads) {
       const line = roadLine(road)

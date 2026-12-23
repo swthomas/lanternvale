@@ -336,6 +336,70 @@ export function roadLine(road: Road): { x: number; y: number }[] {
   return smooth
 }
 
+/**
+ * Trails that meet a bridge turn onto the deck axis and finish centered on the entrance.
+ * The last stretch stays straight so the painted width cannot slide under a railing.
+ */
+export function alignBridgeApproaches(roads: Road[], bridges: Bridge[]): void {
+  for (const road of roads) {
+    if (road.bridge || road.points.length < 2) continue
+    for (const bridge of bridges) road.points = alignRoadEnds(road.points, bridge)
+  }
+}
+
+function alignRoadEnds(points: { x: number; y: number }[], bridge: Bridge): { x: number; y: number }[] {
+  const dx = bridge.x2 - bridge.x1
+  const dy = bridge.y2 - bridge.y1
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  let next = points.map((point) => ({ x: point.x, y: point.y }))
+  const start = next[0]!
+  if (Math.hypot(start.x - bridge.x1, start.y - bridge.y1) < 0.08) {
+    next = spliceApproach(next, true, bridge.x1, bridge.y1, -ux, -uy)
+  } else if (Math.hypot(start.x - bridge.x2, start.y - bridge.y2) < 0.08) {
+    next = spliceApproach(next, true, bridge.x2, bridge.y2, ux, uy)
+  }
+  const tail = next[next.length - 1]!
+  if (Math.hypot(tail.x - bridge.x1, tail.y - bridge.y1) < 0.08) {
+    next = spliceApproach(next, false, bridge.x1, bridge.y1, -ux, -uy)
+  } else if (Math.hypot(tail.x - bridge.x2, tail.y - bridge.y2) < 0.08) {
+    next = spliceApproach(next, false, bridge.x2, bridge.y2, ux, uy)
+  }
+  return next
+}
+
+function spliceApproach(
+  points: { x: number; y: number }[],
+  atStart: boolean,
+  ex: number,
+  ey: number,
+  ox: number,
+  oy: number,
+): { x: number; y: number }[] {
+  const stem = { x: ex + ox * 1.2, y: ey + oy * 1.2 }
+  const rest = atStart
+    ? points.slice(1).filter((point) => Math.hypot(point.x - ex, point.y - ey) > 2.2)
+    : points.slice(0, -1).filter((point) => Math.hypot(point.x - ex, point.y - ey) > 2.2)
+  const anchor = atStart ? rest[0] : rest[rest.length - 1]
+  const fromBridgeSide = !!anchor && (anchor.x - ex) * ox + (anchor.y - ey) * oy < 0.15
+  let curve = anchor
+    ? { x: stem.x * 0.42 + anchor.x * 0.58, y: stem.y * 0.42 + anchor.y * 0.58 }
+    : { x: ex + ox * 2.6, y: ey + oy * 2.6 }
+  if (fromBridgeSide && anchor) {
+    // The trail comes from beside the span. Swing outside the bank, then turn onto the deck.
+    let sx = -oy
+    let sy = ox
+    if ((anchor.x - ex) * sx + (anchor.y - ey) * sy < 0) {
+      sx = -sx
+      sy = -sy
+    }
+    curve = { x: ex + ox * 1.85 + sx * 1.15, y: ey + oy * 1.85 + sy * 1.15 }
+  }
+  if (atStart) return [{ x: ex, y: ey }, stem, curve, ...rest]
+  return [...rest, curve, stem, { x: ex, y: ey }]
+}
+
 export function buildMap(): OverMap {
   return buildIsland('beach')
 }

@@ -515,47 +515,161 @@ function strokePath(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: XY): void
   g.stroke()
 }
 
+function bridgeCorners(bridge: { x1: number; y1: number; x2: number; y2: number; half: number }, inset: number, extra = 0.22): Pt[] {
+  const dx = bridge.x2 - bridge.x1
+  const dy = bridge.y2 - bridge.y1
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  const px = -uy
+  const py = ux
+  const half = bridge.half + extra
+  const x1 = bridge.x1 + ux * inset
+  const y1 = bridge.y1 + uy * inset
+  const x2 = bridge.x2 - ux * inset
+  const y2 = bridge.y2 - uy * inset
+  return [
+    { x: x1 + px * half, y: y1 + py * half },
+    { x: x2 + px * half, y: y2 + py * half },
+    { x: x2 - px * half, y: y2 - py * half },
+    { x: x1 - px * half, y: y1 - py * half },
+  ]
+}
+
+function trailLayer(g: CanvasRenderingContext2D): CanvasRenderingContext2D | null {
+  const layer = document.createElement('canvas')
+  layer.width = g.canvas.width
+  layer.height = g.canvas.height
+  return layer.getContext('2d')
+}
+
+/** Dirt stays on the island. Water and bridge decks are punched out afterwards. */
+function clipIsland(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY): void {
+  if (map.island.length < 3) return
+  g.beginPath()
+  map.island.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+  g.closePath()
+  g.clip()
+}
+
+function punchWaterAndDecks(layer: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY): void {
+  layer.save()
+  layer.globalCompositeOperation = 'destination-out'
+  layer.fillStyle = '#000'
+  for (const pond of map.ponds) {
+    const raw = pondOutline(pond)
+    fillPoly(layer, raw, X, Y, '#000')
+    fillPoly(layer, pondShore(raw, pond.salt), X, Y, '#000')
+  }
+  for (const bridge of map.bridges) {
+    fillPoly(layer, bridgeCorners(bridge, 0.02, 0.24), X, Y, '#000')
+  }
+  layer.restore()
+}
+
+function strokeNaturalTrail(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: XY, tp: number, salt: number, fill: string | CanvasPattern): void {
+  g.save()
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  g.strokeStyle = 'rgba(168, 132, 82, 0.16)'
+  g.lineWidth = PATH_HALF * 2.02 * tp
+  strokePath(g, line, X, Y)
+  g.strokeStyle = fill
+  for (let i = 1; i < line.length; i++) {
+    const wobble = 0.94 + Math.sin(i * 0.47 + salt) * 0.08
+    g.lineWidth = PATH_HALF * 1.7 * tp * wobble
+    g.beginPath()
+    g.moveTo(X(line[i - 1]!.x), Y(line[i - 1]!.y))
+    g.lineTo(X(line[i]!.x), Y(line[i]!.y))
+    g.stroke()
+  }
+  g.strokeStyle = 'rgba(176, 132, 78, 0.28)'
+  g.lineWidth = PATH_HALF * 0.62 * tp
+  strokePath(g, line, X, Y)
+  g.restore()
+}
+
+function paintBridgeAbutments(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
+  const image = dirtImage()
+  if (!image) return
+  const fill = pattern(g, image, 7, tp)
+  for (const bridge of map.bridges) {
+    const dx = bridge.x2 - bridge.x1
+    const dy = bridge.y2 - bridge.y1
+    const len = Math.hypot(dx, dy) || 1
+    const ux = dx / len
+    const uy = dy / len
+    const px = -uy
+    const py = ux
+    for (const end of [0, 1]) {
+      const ex = end === 0 ? bridge.x1 : bridge.x2
+      const ey = end === 0 ? bridge.y1 : bridge.y2
+      const dir = end === 0 ? -1 : 1
+      const mouth = bridge.half
+      const flare = bridge.half + 0.1
+      const reach = 0.78
+      const corners = [
+        { x: ex + px * mouth, y: ey + py * mouth },
+        { x: ex + ux * dir * reach + px * flare, y: ey + uy * dir * reach + py * flare },
+        { x: ex + ux * dir * reach - px * flare, y: ey + uy * dir * reach - py * flare },
+        { x: ex - px * mouth, y: ey - py * mouth },
+      ]
+      g.fillStyle = 'rgba(118, 86, 48, 0.3)'
+      g.beginPath()
+      corners.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+      g.closePath()
+      g.fill()
+      g.fillStyle = fill
+      g.beginPath()
+      corners.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+      g.closePath()
+      g.fill()
+    }
+  }
+}
+
 /** Redraw trails that meet a pond, on top of the sand bank, at the normal path width. */
 export function paintPathApproaches(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const image = dirtImage()
   if (!image) return
-  g.save()
-  tracePoly(g, map.island, X, Y)
-  g.clip()
-  g.lineCap = 'butt'
-  g.lineJoin = 'round'
-  g.strokeStyle = pattern(g, image, 7, tp)
-  g.lineWidth = PATH_HALF * 1.7 * tp
+  const layer = trailLayer(g)
+  if (!layer) return
+  layer.save()
+  clipIsland(layer, map, X, Y)
+  const fill = pattern(layer, image, 7, tp)
   for (const road of map.roads) {
     if (road.bridge) continue
     const raw = roadLine(road)
-    if (!raw.some((p) => inPond(map, p))) continue
+    const nearBridge = raw.some((p) => map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, p.x, p.y) < 2.6))
+    if (!nearBridge && !raw.some((p) => inPond(map, p))) continue
     const line = trimWater(map, raw)
     if (line.length < 2) continue
-    strokePath(g, line, X, Y)
+    strokeNaturalTrail(layer, line, X, Y, tp, road.salt, fill)
   }
-  g.restore()
+  paintBridgeAbutments(layer, map, X, Y, tp)
+  layer.restore()
+  punchWaterAndDecks(layer, map, X, Y)
+  g.drawImage(layer.canvas, 0, 0)
 }
 
 export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const image = dirtImage()
   if (!image) return
-  const fill = pattern(g, image, 7, tp)
+  const layer = trailLayer(g)
+  if (!layer) return
+  const fill = pattern(layer, image, 7, tp)
   const roads = map.roads
-  g.save()
-  tracePoly(g, map.island, X, Y)
-  g.clip()
-  g.lineCap = 'butt'
-  g.lineJoin = 'round'
-  g.strokeStyle = fill
-  g.fillStyle = fill
-  g.globalAlpha = 1
-  g.lineWidth = PATH_HALF * 1.7 * tp
+  layer.save()
+  clipIsland(layer, map, X, Y)
+  layer.lineCap = 'round'
+  layer.lineJoin = 'round'
+  layer.fillStyle = fill
+  layer.globalAlpha = 1
   for (const road of roads) {
     if (road.bridge) continue
     const line = trimWater(map, roadLine(road))
     if (line.length < 2) continue
-    strokePath(g, line, X, Y)
+    strokeNaturalTrail(layer, line, X, Y, tp, road.salt, fill)
     let walked = 0
     let since = 0.4
     for (let i = 1; i < line.length; i++) {
@@ -570,17 +684,16 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
       if (map.ponds.some((pond) => insidePond(pond, line[i].x, line[i].y))) continue
       if (map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, line[i].x, line[i].y) < 1.3)) continue
       const side = hash(i, 3, 8) > 0.5 ? 1 : -1
-      const reach = PATH_HALF * (0.55 + hash(i, 4, 9) * 0.7)
+      const reach = PATH_HALF * (0.42 + hash(i, 4, 9) * 0.28)
       const x = line[i].x + (-dy / len) * side * reach
       const y = line[i].y + (dx / len) * side * reach
-      g.globalAlpha = 0.75
-      g.beginPath()
-      g.ellipse(X(x), Y(y), tp * (0.1 + hash(i, 5, 1) * 0.16), tp * (0.07 + hash(i, 6, 2) * 0.08), i, 0, Math.PI * 2)
-      g.fill()
+      layer.globalAlpha = 0.7
+      layer.beginPath()
+      layer.ellipse(X(x), Y(y), tp * (0.08 + hash(i, 5, 1) * 0.1), tp * (0.05 + hash(i, 6, 2) * 0.06), i, 0, Math.PI * 2)
+      layer.fill()
     }
   }
-  g.globalAlpha = 1
-  g.globalAlpha = 1
+  layer.globalAlpha = 1
   const degree = new Map<string, number>()
   for (const edge of map.graph.edges) {
     degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1)
@@ -589,16 +702,21 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   for (const node of map.graph.nodes) {
     if ((degree.get(node.id) ?? 0) < 2) continue
     if (map.ponds.some((pond) => insidePond(pond, node.x, node.y))) continue
-    g.beginPath()
-    g.arc(X(node.x), Y(node.y), PATH_HALF * 0.85 * tp, 0, Math.PI * 2)
-    g.fill()
+    if (map.bridges.some((bridge) => Math.hypot(node.x - bridge.x1, node.y - bridge.y1) < 0.35 || Math.hypot(node.x - bridge.x2, node.y - bridge.y2) < 0.35)) continue
+    layer.beginPath()
+    layer.arc(X(node.x), Y(node.y), PATH_HALF * 0.92 * tp, 0, Math.PI * 2)
+    layer.fill()
   }
-  g.restore()
-  const bits = (['path_bit_0', 'path_bit_1', 'path_bit_3', 'path_bit_4', 'path_bit_5', 'path_bit_7'] as IslandTextureName[])
+  paintBridgeAbutments(layer, map, X, Y, tp)
+  layer.restore()
+  punchWaterAndDecks(layer, map, X, Y)
+  g.drawImage(layer.canvas, 0, 0)
+  const bits = (['path_bit_0', 'path_bit_1', 'path_bit_2'] as IslandTextureName[])
     .map((name) => islandTexture(name))
     .filter((bit): bit is HTMLImageElement => !!bit)
   if (!bits.length) return
   for (const road of roads) {
+    if (road.bridge) continue
     const line = roadLine(road)
     let acc = 0
     for (let i = 1; i < line.length; i++) {
@@ -606,18 +724,19 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
       const dy = line[i].y - line[i - 1].y
       const len = Math.hypot(dx, dy) || 1
       acc += len
-      if (acc < 0.85) continue
+      if (acc < 0.95) continue
       acc = 0
       const side = i % 2 === 0 ? 1 : -1
       const nx = (-dy / len) * side
       const ny = (dx / len) * side
-      const x = line[i].x + nx * (PATH_HALF + 0.22)
-      const y = line[i].y + ny * (PATH_HALF + 0.22)
+      const x = line[i].x + nx * (PATH_HALF * 0.62)
+      const y = line[i].y + ny * (PATH_HALF * 0.62)
       if (map.ponds.some((pond) => insidePond(pond, x, y))) continue
-      if (map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y) < 1.1)) continue
+      if (map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y) < 1.15)) continue
       const bit = bits[i % bits.length]
-      const s = tp * (0.34 + hash(i, road.salt * 10, 2) * 0.16)
+      const s = tp * (0.22 + hash(i, road.salt * 10, 2) * 0.1)
       g.save()
+      g.globalAlpha = 0.62
       g.translate(X(x), Y(y))
       g.rotate(hash(i, 3, 4) * Math.PI)
       g.drawImage(bit, -s / 2, -s / 2, s, s * (bit.height / bit.width))
@@ -765,6 +884,28 @@ export function paintWoodenBridges(g: CanvasRenderingContext2D, map: OverMap, X:
       g.restore()
     }
     rail(-1, false)
+    for (const end of [0, 1]) {
+      for (const side of [-1, 1]) {
+        const p = at(end, side * (half + 0.02))
+        const outward = end === 0 ? -1 : 1
+        const foot = { x: p.x + ux * outward * 0.08, y: p.y + 0.18 }
+        g.save()
+        g.lineCap = 'round'
+        g.strokeStyle = '#4a2c16'
+        g.lineWidth = Math.max(3.2, tp * 0.12)
+        g.beginPath()
+        g.moveTo(X(p.x), Y(p.y) - tp * 0.28)
+        g.lineTo(X(foot.x), Y(foot.y))
+        g.stroke()
+        g.strokeStyle = '#d7b07a'
+        g.lineWidth = Math.max(1.3, tp * 0.04)
+        g.beginPath()
+        g.moveTo(X(p.x) - tp * 0.03, Y(p.y) - tp * 0.26)
+        g.lineTo(X(foot.x) - tp * 0.03, Y(foot.y) - tp * 0.02)
+        g.stroke()
+        g.restore()
+      }
+    }
     const plank = 0.22
     for (let dist = t0 * len; dist < t1 * len - 0.02; dist += plank) {
       const tA = dist / len

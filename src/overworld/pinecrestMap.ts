@@ -1,5 +1,5 @@
 /** Pinecrest Ridge. A second island with a creek, a repairable bridge, and a pine glade. */
-import { distanceToPolygon, fitPondReach, hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap, type Pond, type Prop, type Road } from './map.ts'
+import { alignBridgeApproaches, distanceToPolygon, fitPondReach, hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap, type Pond, type Prop, type Road } from './map.ts'
 
 const W = 64
 const H = 42
@@ -64,8 +64,8 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
   fitPondReach(creek)
   const ponds = [creek]
   const roads: Road[] = [
-    { points: [{ x: 12.2, y: 20.3 }, { x: 16.4, y: 20.6 }, { x: 22.2, y: 19.6 }, { x: 29.5, y: 20.2 }], half: 0.55, kind: 'path', salt: 0.4, bridge: false },
-    { points: [{ x: 35.3, y: 20.2 }, { x: 38.6, y: 19.2 }, { x: 41.2, y: 18.4 }, { x: 42.6, y: 18.2 }], half: 0.55, kind: 'path', salt: 0.9, bridge: false },
+    { points: [{ x: 12.2, y: 20.3 }, { x: 16.4, y: 20.6 }, { x: 22.2, y: 19.6 }, { x: 27.6, y: 20.2 }, { x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }], half: 0.55, kind: 'path', salt: 0.4, bridge: false },
+    { points: [{ x: PINE_BRIDGE.x2, y: PINE_BRIDGE.y2 }, { x: 37.4, y: 20.2 }, { x: 38.6, y: 19.2 }, { x: 41.2, y: 18.4 }, { x: 42.6, y: 18.2 }], half: 0.55, kind: 'path', salt: 0.9, bridge: false },
     { points: [{ x: 21.8, y: 19.7 }, { x: 21.7, y: 16.6 }, { x: 21.6, y: 13.3 }], half: 0.48, kind: 'path', salt: 1.2, bridge: false },
     { points: [{ x: 19.6, y: 20.4 }, { x: 19.4, y: 24.2 }, { x: 19.2, y: 29.4 }], half: 0.48, kind: 'path', salt: 1.6, bridge: false },
   ]
@@ -73,6 +73,7 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
     roads.push({ points: [{ x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }, { x: PINE_BRIDGE.x2, y: PINE_BRIDGE.y2 }], half: 0.5, kind: 'path', salt: 0.2, bridge: true })
   }
   const bridges = bridgeOpen ? [{ ...PINE_BRIDGE }] : []
+  alignBridgeApproaches(roads, bridges)
   const nearRoad = (x: number, y: number, gap: number) =>
     roads.some((road) => {
       const line = roadLine(road)
@@ -154,7 +155,8 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
   const banks = pondOutline(creek)
   for (let i = 0; i < banks.length; i += 2) {
     const p = banks[i]!
-    if (Math.abs(p.y - PINE_BRIDGE.y1) < 1.3) continue
+    if (Math.abs(p.y - PINE_BRIDGE.y1) < 2.3) continue
+    if (distSeg(PINE_BRIDGE.x1, PINE_BRIDGE.y1, PINE_BRIDGE.x2, PINE_BRIDGE.y2, p.x, p.y) < 1.8) continue
     if (!pointInPolygon(island, p.x, p.y)) continue
     decor.push({ x: p.x - 0.4, y: p.y - 0.2, tile: i % 4 === 0 ? 30 : 31 })
   }
