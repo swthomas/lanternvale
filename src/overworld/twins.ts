@@ -1,4 +1,5 @@
 /** Big and Little Twins. Match a capital to its lowercase twin. */
+import { pick, tierFor, TIER_WORDS, wordChoices } from './tiers.ts'
 
 const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
 const LOOKALIKE = ['C', 'O', 'S']
@@ -16,6 +17,7 @@ export type TwinsVisit = {
   message: '' | 'try' | 'yes' | 'reward'
   wait: number
   done: boolean
+  level?: number
 }
 
 export const TWINS_ROUNDS = 5
@@ -49,10 +51,16 @@ export function makeTwinsRound(rng: () => number, streak: number, seen: number):
   return { target, cards: shuffle([target, ...extras], rng).map((letter) => letter.toLowerCase()) }
 }
 
-export function startTwins(rng: () => number = Math.random): TwinsVisit {
+function scaledTwin(level: number, rng: () => number): TwinsRound {
+  const pool = TIER_WORDS[tierFor(level)]
+  const target = pick(pool, rng)
+  return { target, cards: wordChoices(pool, target, 4, rng) }
+}
+
+export function startTwins(rng: () => number = Math.random, level = 1): TwinsVisit {
   const rounds: TwinsRound[] = []
-  for (let i = 0; i < TWINS_ROUNDS; i++) rounds.push(makeTwinsRound(rng, 0, i))
-  return { rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false }
+  for (let i = 0; i < TWINS_ROUNDS; i++) rounds.push(level >= 7 ? scaledTwin(level, rng) : makeTwinsRound(rng, 0, i))
+  return { rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false, level }
 }
 
 export function currentTwins(visit: TwinsVisit): TwinsRound | null {
@@ -64,12 +72,13 @@ export function chooseTwin(visit: TwinsVisit, card: number, rng: () => number = 
   if (visit.done || visit.wait > 0) return visit
   const round = currentTwins(visit)
   if (!round || card < 0 || card >= round.cards.length || card === visit.faded) return visit
-  if (round.cards[card] === round.target.toLowerCase()) {
+  const need = round.target.length === 1 ? round.target.toLowerCase() : round.target
+  if (round.cards[card] === need) {
     const index = visit.index + 1
     const done = index >= TWINS_ROUNDS
     const streak = visit.streak + 1
     const rounds = visit.rounds.slice()
-    if (!done) rounds[index] = makeTwinsRound(rng, streak, index)
+    if (!done) rounds[index] = (visit.level ?? 1) >= 7 ? scaledTwin(visit.level ?? 1, rng) : makeTwinsRound(rng, streak, index)
     return { ...visit, rounds, index: done ? visit.index : index, cursor: 0, faded: null, streak, message: done ? 'reward' : 'yes', wait: done ? 0 : 0.45, done }
   }
   return { ...visit, faded: card, message: 'try', wait: 0.35, streak: 0 }

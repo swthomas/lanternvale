@@ -1,5 +1,6 @@
 import { canStand } from './physics.ts'
 import type { OverMap } from './map.ts'
+import { pick, tierFor, TIER_WORDS, wordChoices } from './tiers.ts'
 
 /** Letters that look alike. Kept apart until the child has several right answers. */
 const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
@@ -59,6 +60,7 @@ export type HutVisit = {
   done: boolean
   /** When set, each round asks for one of these letters. */
   focus?: string[]
+  level?: number
 }
 
 function standNear(map: OverMap, x: number, y: number): { x: number; y: number } | null {
@@ -161,11 +163,18 @@ export function makeHutRound(rng: () => number, streak: number, count = 3): HutR
   return { target, cards: distinct(target, rng, streak, count) }
 }
 
-export function startVisit(door: BuildingDoor, rng: () => number = Math.random): HutVisit {
+function scaledRound(level: number, count: number, rng: () => number): HutRound {
+  const pool = TIER_WORDS[tierFor(level)]
+  const target = pick(pool, rng)
+  return { target, cards: wordChoices(pool, target, Math.min(count, pool.length), rng) }
+}
+
+export function startVisit(door: BuildingDoor, rng: () => number = Math.random, level = 1): HutVisit {
   const rounds: HutRound[] = []
   const count = gridSize(door.kind, 0)
-  for (let i = 0; i < HUT_ROUNDS; i++) rounds.push(makeHutRound(rng, 0, count))
-  return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false }
+  const scaled = level >= 7
+  for (let i = 0; i < HUT_ROUNDS; i++) rounds.push(scaled ? scaledRound(level, count, rng) : makeHutRound(rng, 0, count))
+  return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false, level }
 }
 
 /** Five hut rounds that stay on the letters a grown-up asked to practice. */
@@ -200,7 +209,8 @@ export function chooseCard(visit: HutVisit, card: number, rng: () => number = Ma
       if (visit.focus?.length) {
         const target = visit.focus[index % visit.focus.length] ?? 'S'
         rounds[index] = { target, cards: distinct(target, rng, streak, count) }
-      } else rounds[index] = makeHutRound(rng, streak, count)
+      } else if ((visit.level ?? 1) >= 7) rounds[index] = scaledRound(visit.level ?? 1, count, rng)
+      else rounds[index] = makeHutRound(rng, streak, count)
     }
     return {
       ...visit,

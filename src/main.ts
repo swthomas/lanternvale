@@ -1808,7 +1808,11 @@ async function main(): Promise<void> {
     overworld.onTargets = (event) => {
       paintAlphabet()
       if (event.kind === 'ask' || event.kind === 'hear') {
-        if (event.mode === 'math') spoken(event.prompt === 'Count' ? 'How many?' : `${event.prompt}. How many altogether?`)
+        if (event.mode === 'math') {
+          const line = event.prompt === 'Count' ? 'How many?' : `${event.prompt}. How many altogether?`
+          spoken(line)
+          speakWholeText(line)
+        }
         else if (event.mode === 'sound') {
           spoken('Listen.')
           say([soundFile(event.label)], () => undefined)
@@ -1845,7 +1849,10 @@ async function main(): Promise<void> {
     overworld.onReel = (event) => {
       paintAlphabet()
       if (event.kind === 'ask' || event.kind === 'hear') {
-        if (event.mode === 'sound') {
+        if (event.letter.length > 1) {
+          spoken(event.letter)
+          speakWholeText(event.letter)
+        } else if (event.mode === 'sound') {
           spoken('Listen.')
           say([soundFile(event.letter)], () => undefined)
         } else {
@@ -1874,6 +1881,11 @@ async function main(): Promise<void> {
     overworld.onHut = (event) => {
       paintAlphabet()
       if (event.kind === 'ask') {
+        if (event.letter.length > 1) {
+          spoken(`Find ${event.letter}.`)
+          speakWholeText(event.letter)
+          return
+        }
         spoken(`Find the letter ${event.letter}.`)
         say([findLetterFile(event.letter), soundFile(event.letter)], () => undefined)
         return

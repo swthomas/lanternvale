@@ -1,4 +1,5 @@
 /** Target Pop. Pure state for the archery pavilion. */
+import { tierFor } from './tiers.ts'
 
 export const TARGET_ROUNDS = 5
 
@@ -54,6 +55,34 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
     copy[j] = swap
   }
   return copy
+}
+
+export function scaledMath(level: number, round: number): { target: string; prompt: string; countA: number; countB: number } {
+  const tier = tierFor(level)
+  if (tier >= 4) {
+    const skips = [
+      { prompt: '2, 4, 6, ?', target: '8' },
+      { prompt: '? + 4 = 11', target: '7' },
+      { prompt: '5, 10, 15, ?', target: '20' },
+      { prompt: '? + 3 = 12', target: '9' },
+      { prompt: '10, 20, 30, ?', target: '40' },
+    ]
+    const item = skips[round % skips.length]!
+    return { target: item.target, prompt: item.prompt, countA: Number(item.target), countB: 0 }
+  }
+  if (tier === 3) {
+    const pairs = [
+      [12, 5, '+'],
+      [15, 4, '-'],
+      [11, 6, '+'],
+      [18, 7, '-'],
+      [9, 8, '+'],
+    ] as const
+    const [a, b, sign] = pairs[round % pairs.length]!
+    const target = sign === '+' ? a + b : a - b
+    return { target: String(target), prompt: `${a} ${sign} ${b}`, countA: a, countB: b }
+  }
+  return mathRound(level >= 9 ? level : 10, round)
 }
 
 export function mathRound(level: number, round: number): { target: string; prompt: string; countA: number; countB: number } {
@@ -117,9 +146,10 @@ function marksFor(target: string, pool: string[], rng: () => number): TargetMark
 }
 
 function deal(game: TargetGame, rng: () => number): TargetGame {
-  if (game.lesson.level === 9 || game.lesson.level === 10 || game.lesson.level === 12 || game.lesson.level === 15) {
-    const round = mathRound(game.lesson.level, game.round)
-    const pool = game.lesson.level === 15 ? ['11', '12', '13', '14', '15', '16', '17', '18', '19', '20'] : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+  const tier = tierFor(game.lesson.level)
+  if (tier >= 2 || game.lesson.level === 9 || game.lesson.level === 10 || game.lesson.level === 12 || game.lesson.level === 15) {
+    const round = scaledMath(game.lesson.level, game.round)
+    const pool = tier >= 3 ? ['8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'] : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
     return {
       ...game,
       mode: 'math',

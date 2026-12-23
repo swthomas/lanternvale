@@ -1,4 +1,5 @@
 /** Barn Sort. Pure state for word-family stalls and number bonds. */
+import { pick, tierFor } from './tiers.ts'
 
 export const BARN_ROUNDS = 5
 
@@ -63,6 +64,31 @@ export function barnIsMath(level: number): boolean {
 }
 
 export function startBarn(level: number, rng: () => number = Math.random): BarnGame {
+  const tier = tierFor(level)
+  if (tier === 1 && !barnIsMath(level)) {
+    const rounds: BarnRound[] = Array.from({ length: BARN_ROUNDS }, () => {
+      const word = pick(['sun', 'map', 'pig', 'top', 'hen', 'dog'], rng)
+      const answer = word[0]!.toUpperCase()
+      const other = pick(['B', 'C', 'D', 'F', 'L', 'R'].filter((letter) => letter !== answer), rng)
+      return { prompt: word, answer, left: answer, right: other, choices: [], shown: 0, total: 0 }
+    })
+    return { mode: 'rhyme', rounds, index: 0, caught: 0, shake: 0, wait: 0, done: false, message: '' }
+  }
+  if (tier >= 3) {
+    const rounds: BarnRound[] = Array.from({ length: BARN_ROUNDS }, (_, index) => {
+      const leftPool = tier === 3 ? ['frog', 'cake', 'stop', 'bike'] : ['rain', 'star', 'boat', 'farm']
+      const rightPool = tier === 3 ? ['ship', 'map', 'chin', 'sun'] : ['cake', 'home', 'bike', 'kite']
+      const useLeft = index % 2 === 0
+      const prompt = pick(useLeft ? leftPool : rightPool, rng)
+      return { prompt, answer: useLeft ? leftPool[0]! : rightPool[0]!, left: leftPool[0]!, right: rightPool[0]!, choices: [], shown: 0, total: 0 }
+    })
+    // Answer must be the crate that matches the prompt's group.
+    for (const round of rounds) {
+      const leftPool = tier === 3 ? ['frog', 'cake', 'stop', 'bike'] : ['rain', 'star', 'boat', 'farm']
+      round.answer = leftPool.includes(round.prompt) ? round.left : round.right
+    }
+    return { mode: 'rhyme', rounds, index: 0, caught: 0, shake: 0, wait: 0, done: false, message: '' }
+  }
   const mode: BarnMode = barnIsMath(level) ? 'bond' : 'rhyme'
   const rounds: BarnRound[] =
     mode === 'bond'
@@ -133,8 +159,8 @@ export function barnBoxes(game: BarnGame, width: number, height: number): BarnBo
     const h = Math.min(height * 0.28, 180)
     const y = height * 0.42
     return [
-      { id: round.left, label: `-${round.left}`, x: width * 0.5 - w - 16, y, w, h },
-      { id: round.right, label: `-${round.right}`, x: width * 0.5 + 16, y, w, h },
+      { id: round.left, label: round.left.length === 1 || round.left.length > 2 ? round.left : `-${round.left}`, x: width * 0.5 - w - 16, y, w, h },
+      { id: round.right, label: round.right.length === 1 || round.right.length > 2 ? round.right : `-${round.right}`, x: width * 0.5 + 16, y, w, h },
     ]
   }
   const count = round.choices.length

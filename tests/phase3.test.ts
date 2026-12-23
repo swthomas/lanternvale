@@ -38,15 +38,16 @@ function finishBarn(level: number): void {
 
 test('barn sort misses, then finishes five rhyme and bond rounds', () => {
   finishBarn(5)
-  finishBarn(9)
+  finishBarn(8)
   const game = startBarn(4, steady)
   const boxes = barnBoxes(game, 1280, 800)
   assert.equal(boxes.length, 2)
   assert.ok(boxes[0].x + boxes[0].w < boxes[1].x)
 })
 
-test('bakery orders miss, then finish digraph and subtraction rounds', () => {
+test('bakery orders miss, then finish counting and addition rounds', () => {
   for (const level of [6, 12]) {
+    // Tier 1 bakery counts, tier 2 adds. Both still use four choice trays.
     let game = startBakery(level, steady)
     const first = currentBakery(game)
     assert.ok(first)

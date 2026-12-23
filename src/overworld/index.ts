@@ -96,7 +96,8 @@ function drawLetterFish(
     g.drawImage(sprite, -dw * 0.48, -dh * 0.52, dw, dh)
     g.restore()
     g.save()
-    g.font = `800 ${Math.round(r * 0.72)}px "Trebuchet MS", "Segoe UI", sans-serif`
+    const fit = glyph.length > 3 ? 0.34 : glyph.length > 1 ? 0.46 : 0.72
+    g.font = `800 ${Math.round(r * fit)}px "Trebuchet MS", "Segoe UI", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.lineJoin = 'round'
@@ -2107,7 +2108,7 @@ export class Overworld {
       return
     }
     if (door.kind === 'lighthouse') {
-      this.builder = startBuilder()
+      this.builder = startBuilder(Math.random, this.level)
       this.targets = null
       this.reel = null
       this.visit = null
@@ -2183,7 +2184,7 @@ export class Overworld {
       return
     }
     if (door.kind === 'cottage') {
-      this.twins = startTwins()
+      this.twins = startTwins(Math.random, this.level)
       this.visit = null
       this.trace = null
       this.path = []
@@ -2195,7 +2196,7 @@ export class Overworld {
       if (round) this.onHut?.({ kind: 'ask', letter: round.target })
       return
     }
-    this.visit = startVisit(door)
+    this.visit = startVisit(door, Math.random, this.level)
     this.path = []
     this.keys = { left: false, right: false, up: false, down: false }
     this.sfx.door()
@@ -3383,6 +3384,7 @@ export class Overworld {
       g.fillStyle = sea
       g.fillRect(0, water.y, w, h - water.y)
     }
+    this.paintTierPill(g, w)
     g.save()
     for (let i = 0; i < 8; i++) {
       const y = water.y + 28 + i * (h * 0.085)
@@ -3718,9 +3720,10 @@ export class Overworld {
     const g = this.g
     const w = this.devW
     const h = this.devH
-    const slots = builderSlotLayout(w, h)
+    const slots = builderSlotLayout(w, h, word?.letters.length ?? 3)
     const glow = game.glow > 0 ? game.glow : game.done ? 0.85 : 0.12
     this.paintLighthouseScene(g, w, h, slots.y, glow)
+    this.paintTierPill(g, w)
     if (word) {
       const pic = Math.min(w, h) * 0.13
       const picY = slots.y - pic * 0.72
@@ -3739,7 +3742,7 @@ export class Overworld {
         g.fillText(word.word, w * 0.5, picY)
       }
     }
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < (word?.letters.length ?? 3); i++) {
       const x = slots.x + i * (slots.size + slots.gap)
       const active = !game.done && i === game.step
       const slotTile = outpostArt('wood-tile.webp')
@@ -3943,6 +3946,7 @@ export class Overworld {
     const w = this.devW
     const h = this.devH
     this.paintTargetRange(g, w, h)
+    this.paintTierPill(g, w)
     if (game.mode === 'math') {
       const groupY = h * 0.22
       const dot = Math.min(w, h) * 0.028
@@ -4048,9 +4052,11 @@ export class Overworld {
     const prompt = game.done
       ? 'Five bullseyes!'
       : game.mode === 'math'
-        ? game.countB > 0
-          ? `${game.prompt} = ?`
-          : 'How many?'
+        ? game.prompt.includes('?') || game.prompt.includes(',')
+          ? game.prompt
+          : game.countB > 0
+            ? `${game.prompt} = ?`
+            : 'How many?'
         : game.mode === 'sound'
           ? 'Listen, then tap'
           : `Find ${game.target}`
@@ -4215,6 +4221,7 @@ export class Overworld {
     const w = this.devW
     const h = this.devH
     this.paintBarnInterior(g, w, h)
+    this.paintTierPill(g, w)
     const cardY = h * 0.2
     if (round && !game.done) {
       const cardW = Math.min(240, w * 0.3)
@@ -4300,6 +4307,7 @@ export class Overworld {
     const w = this.devW
     const h = this.devH
     this.paintBakeryInterior(g, w, h)
+    this.paintTierPill(g, w)
     if (round && !game.done) {
       g.fillStyle = '#f3e0b5'
       g.strokeStyle = '#8a5a32'
@@ -4337,7 +4345,7 @@ export class Overworld {
         if (after) g.fillText(after, cursor, orderY + orderH * 0.48)
         g.textAlign = 'center'
       } else {
-        g.fillText(`${round.start} - ${round.take} = ?`, w / 2, orderY + orderH * 0.38)
+        g.fillText(round.take === 0 || round.word.includes('+') || round.word.includes('?') || round.word.includes('many') ? round.word : `${round.start} - ${round.take} = ?`, w / 2, orderY + orderH * 0.38)
         g.fillStyle = '#c49258'
         g.beginPath()
         g.roundRect(w / 2 - orderW * 0.32, orderY + orderH * 0.62, orderW * 0.64, 28, 10)
@@ -4396,7 +4404,7 @@ export class Overworld {
         g.stroke()
       }
     }
-    const prompt = game.done ? 'Order complete!' : game.mode === 'digraph' ? 'Which cookie fits?' : 'How many are left?'
+    const prompt = game.done ? 'Order complete!' : game.mode === 'digraph' ? 'Which cookie fits?' : round?.word || 'How many are left?'
     this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
   }
 
@@ -4472,6 +4480,7 @@ export class Overworld {
     const h = this.devH
     if (visit.door.kind === 'market') this.paintMarketRoom(g, w, h)
     else this.paintHutRoom(g, w, h)
+    this.paintTierPill(g, w)
     const round = currentRound(visit)
     document.body.dataset.need = round?.target ?? ''
     document.body.dataset.cards = round?.cards.join('') ?? ''
@@ -4495,7 +4504,8 @@ export class Overworld {
     g.font = `700 ${Math.round(bannerH * 0.38)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : `Find the letter ${round?.target ?? ''}`
+    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : (round?.target.length ?? 0) > 1 ? `Find ${round?.target ?? ''}` : `Find the letter ${round?.target ?? ''}`
+    document.body.dataset.tier = String(this.level <= 6 ? 1 : this.level <= 12 ? 2 : this.level <= 18 ? 3 : 4)
     g.fillText(prompt, w / 2, bannerY + bannerH * 0.42)
     this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
     g.restore()
@@ -4578,7 +4588,7 @@ export class Overworld {
         g.stroke()
       }
       const letterY = box.y + box.h / 2 + lift - (visit.door.kind === 'market' ? cardH * 0.06 : 0)
-      drawGlyph(g, letter, box.x + box.w / 2 + wiggle, letterY, cardH * (visit.door.kind === 'market' ? 0.42 : 0.5), {
+      drawGlyph(g, letter, box.x + box.w / 2 + wiggle, letterY, cardH * (letter.length > 6 ? 0.15 : letter.length > 3 ? 0.22 : letter.length > 1 ? 0.3 : visit.door.kind === 'market' ? 0.42 : 0.5), {
         fill: '#3a220e',
         stroke: '#fff8ee',
         strokeWidth: Math.max(2, cardH * 0.02),
@@ -5204,6 +5214,29 @@ export class Overworld {
     }
   }
 
+  private paintTierPill(g: CanvasRenderingContext2D, _w: number): void {
+    const tier = this.level <= 6 ? 1 : this.level <= 12 ? 2 : this.level <= 18 ? 3 : 4
+    document.body.dataset.tier = String(tier)
+    const label = `Stage ${tier}`
+    g.save()
+    g.font = '700 16px "Trebuchet MS", sans-serif'
+    const tw = g.measureText(label).width + 22
+    const x = 16
+    const y = 78
+    g.fillStyle = 'rgba(255, 246, 224, 0.92)'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 2
+    g.beginPath()
+    g.roundRect(x, y, tw, 26, 12)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(label, x + tw / 2, y + 14)
+    g.restore()
+  }
+
   private paintCover(g: CanvasRenderingContext2D, file: string, w: number, h: number): boolean {
     const picture = outpostArt(file)
     if (!picture) return false
@@ -5614,6 +5647,7 @@ export class Overworld {
       drawRoom(g, 'hut', w, h)
     }
     this.paintCottageDesk(g, w, h)
+    this.paintTierPill(g, w)
     const round = currentTwins(visit)
     document.body.dataset.need = round?.target ?? ''
     document.body.dataset.cards = round?.cards.join('') ?? ''

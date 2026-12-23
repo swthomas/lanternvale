@@ -1,4 +1,5 @@
 /** Reel in the Letter. Pure state: no canvas, no audio. */
+import { pick, shuffle, tierFor, TIER_FISH } from './tiers.ts'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
@@ -71,6 +72,7 @@ export function reelPrompt(game: ReelGame): string {
   if (game.done || game.message === 'reward') return 'A coin for you!'
   if (game.message === 'try') return 'Try again'
   if (game.message === 'yes') return 'Yes!'
+  if (game.target.length > 1) return 'Listen for the word'
   if (game.mode === 'sound') return 'Listen for the sound'
   return `Find the letter ${game.target}`
 }
@@ -149,7 +151,16 @@ function placeFloats(items: { letter: string; glyph: string }[], rng: () => numb
   })
 }
 
+function dealWords(level: number, rng: () => number): { target: string; floats: ReelFloat[]; pool: string[] } {
+  const pool = TIER_FISH[tierFor(level)]
+  const target = pick(pool, rng)
+  const extras = shuffle(pool.filter((item) => item !== target), rng).slice(0, 4)
+  const items = shuffle([target, ...extras], rng).map((letter) => ({ letter, glyph: letter }))
+  return { target, floats: placeFloats(items, rng), pool }
+}
+
 function deal(lesson: ReelLesson, mode: ReelMode, streak: number, rng: () => number): { target: string; floats: ReelFloat[]; pool: string[] } {
+  if (lesson.level >= 7) return dealWords(lesson.level, rng)
   const pool = padPool(lesson.pool, lesson.focus)
   const target = pickReelTarget({ ...lesson, pool }, rng)
   const extras = distractors(target, pool, streak, rng)

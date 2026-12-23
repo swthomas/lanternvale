@@ -1,4 +1,5 @@
 /** Word Builder. Pure state for the lighthouse blending game. */
+import { shuffle as shuffleTier, tierFor, TIER_BUILD } from './tiers.ts'
 
 export const BUILDER_ROUNDS = 5
 
@@ -22,7 +23,7 @@ export type BuilderEvent =
   | { kind: 'reward' }
 
 export type BuilderGame = {
-  words: { word: string; letters: [string, string, string] }[]
+  words: { word: string; letters: string[] }[]
   index: number
   step: number
   tiles: string[]
@@ -44,7 +45,7 @@ function shuffle<T>(items: T[], rng: () => number): T[] {
   return copy
 }
 
-function tilesFor(letters: [string, string, string], rng: () => number): string[] {
+function tilesFor(letters: string[], rng: () => number): string[] {
   const used = new Set(letters)
   const extras = shuffle(
     EXTRA.filter((letter) => !used.has(letter)),
@@ -53,8 +54,9 @@ function tilesFor(letters: [string, string, string], rng: () => number): string[
   return shuffle([...letters, ...extras], rng)
 }
 
-export function startBuilder(rng: () => number = Math.random): BuilderGame {
-  const words = shuffle(BUILDER_WORDS, rng).slice(0, BUILDER_ROUNDS)
+export function startBuilder(rng: () => number = Math.random, level = 1): BuilderGame {
+  const bank = level >= 7 ? TIER_BUILD[tierFor(level)].map((word) => ({ word, letters: word.toUpperCase().split('') })) : BUILDER_WORDS
+  const words = (level >= 7 ? shuffleTier(bank, rng) : shuffle(bank, rng)).slice(0, BUILDER_ROUNDS)
   return {
     words,
     index: 0,
@@ -68,7 +70,7 @@ export function startBuilder(rng: () => number = Math.random): BuilderGame {
   }
 }
 
-export function currentBuilder(game: BuilderGame): { word: string; letters: [string, string, string] } | null {
+export function currentBuilder(game: BuilderGame): { word: string; letters: string[] } | null {
   return game.words[game.index] ?? null
 }
 
@@ -81,9 +83,9 @@ export function tapBuilder(game: BuilderGame, letter: string): { game: BuilderGa
     return { game: { ...game, shake: 0.45, shakeTile: letter }, event: { kind: 'wrong', letter } }
   }
   const step = game.step + 1
-  if (step < 3) return { game: { ...game, step, shake: 0, shakeTile: null }, event: { kind: 'tap', letter } }
+  if (step < word.letters.length) return { game: { ...game, step, shake: 0, shakeTile: null }, event: { kind: 'tap', letter } }
   return {
-    game: { ...game, step: 3, glow: 1.1, wait: 1.15, shake: 0, shakeTile: null },
+    game: { ...game, step: word.letters.length, glow: 1.1, wait: 1.15, shake: 0, shakeTile: null },
     event: { kind: 'word', word: word.word },
   }
 }
@@ -117,13 +119,13 @@ export function builderTileBoxes(game: BuilderGame, width: number, height: numbe
 }
 
 /** Answer slots sit above the letter tiles, with a clear gap between the two rows. */
-export function builderSlotLayout(width: number, height: number): { x: number; y: number; size: number; gap: number; tileTop: number } {
+export function builderSlotLayout(width: number, height: number, count = 3): { x: number; y: number; size: number; gap: number; tileTop: number } {
   const tiles = builderTileBoxes({ tiles: ['A', 'B', 'C', 'D', 'E', 'F'] } as BuilderGame, width, height)
   const tileTop = tiles[0]?.y ?? height * 0.7
   const size = Math.min(width * 0.078, height * 0.078, 72)
   const gap = size * 0.22
   const y = tileTop - Math.max(28, height * 0.035) - size
-  const x = width * 0.5 - (size * 3 + gap * 2) / 2
+  const x = width * 0.5 - (size * count + gap * (count - 1)) / 2
   return { x, y, size, gap, tileTop }
 }
 

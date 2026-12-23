@@ -1,4 +1,5 @@
 /** Bakery Orders. Pure state for digraph cookies and take-away trays. */
+import { tierFor } from './tiers.ts'
 
 export const BAKERY_ROUNDS = 5
 
@@ -62,7 +63,47 @@ export function bakeryIsMath(level: number): boolean {
   return level === 9 || level === 10 || level === 12 || level === 15
 }
 
+function mathChoices(answer: number, rng: () => number): string[] {
+  const choices = new Set<string>([String(answer)])
+  let n = 1
+  while (choices.size < 4) {
+    choices.add(String(Math.max(0, answer + (n % 2 === 0 ? n : -n))))
+    n += 1
+  }
+  return shuffle([...choices], rng)
+}
+
 export function startBakery(level: number, rng: () => number = Math.random): BakeryGame {
+  const tier = tierFor(level)
+  if (tier === 1 && !bakeryIsMath(level)) {
+    const rounds: BakeryRound[] = Array.from({ length: BAKERY_ROUNDS }, (_, index) => {
+      const count = (index % 6) + 2
+      return { word: 'How many?', clue: String(count), answer: String(count), choices: mathChoices(count, rng), start: count, take: 0 }
+    })
+    return { mode: 'subtract', rounds, index: 0, caught: 0, shake: 0, wait: 0, done: false }
+  }
+  if (tier >= 2) {
+    const rounds: BakeryRound[] = Array.from({ length: BAKERY_ROUNDS }, (_, index) => {
+      if (tier === 2) {
+        const a = 3 + (index % 4)
+        const b = 1 + (index % 3)
+        const answer = a + b
+        return { word: `${a} + ${b}`, clue: String(answer), answer: String(answer), choices: mathChoices(answer, rng), start: a, take: b }
+      }
+      if (tier === 3) {
+        const a = 12 + (index % 5)
+        const b = 3 + (index % 3)
+        const answer = index % 2 === 0 ? a + b : a - b
+        const word = index % 2 === 0 ? `${a} + ${b}` : `${a} - ${b}`
+        return { word, clue: String(answer), answer: String(answer), choices: mathChoices(answer, rng), start: a, take: b }
+      }
+      const skips = [8, 7, 20, 9, 40]
+      const prompts = ['2, 4, 6, ?', '? + 4 = 11', '5, 10, 15, ?', '? + 3 = 12', '10, 20, 30, ?']
+      const answer = skips[index % skips.length]!
+      return { word: prompts[index % prompts.length]!, clue: String(answer), answer: String(answer), choices: mathChoices(answer, rng), start: answer, take: 0 }
+    })
+    return { mode: 'subtract', rounds, index: 0, caught: 0, shake: 0, wait: 0, done: false }
+  }
   const mode: BakeryMode = bakeryIsMath(level) ? 'subtract' : 'digraph'
   const rounds: BakeryRound[] =
     mode === 'subtract'
