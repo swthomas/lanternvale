@@ -1,4 +1,5 @@
 /** Levels 13 to 16. Remaining sounds, blends, teen numbers, and first sentences. */
+import { lessonFor } from './curriculum.ts'
 
 export const L13_SOUNDS = ['J', 'V', 'W', 'X', 'Y', 'Z', 'Q'] as const
 
@@ -154,18 +155,19 @@ const QUESTS: Record<QuestLevel, QuestRound[]> = {
   24: L24_ROUNDS,
 }
 
-export function isQuestLevel(level: number): level is QuestLevel {
-  return level >= 17 && level <= 24
+export function isQuestLevel(level: number): boolean {
+  return level >= 9 && level <= 50
 }
 
-export function questRounds(level: QuestLevel): QuestRound[] {
-  return QUESTS[level]
+export function questRounds(level: number): QuestRound[] {
+  if (level >= 9 && level <= 50) return lessonFor(level).rounds
+  return QUESTS[level as QuestLevel] ?? []
 }
 
-export function questRound(level: QuestLevel, index: number): QuestRound | null {
-  return QUESTS[level][index] ?? null
+export function questRound(level: number, index: number): QuestRound | null {
+  return questRounds(level)[index] ?? null
 }
 
-export function questFindLabels(level: QuestLevel): string[] {
-  return [...new Set(QUESTS[level].map((round) => round.find))]
+export function questFindLabels(level: number): string[] {
+  return [...new Set(questRounds(level).map((round) => round.find))]
 }

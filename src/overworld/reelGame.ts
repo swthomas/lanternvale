@@ -160,7 +160,7 @@ function dealWords(level: number, rng: () => number): { target: string; floats: 
 }
 
 function deal(lesson: ReelLesson, mode: ReelMode, streak: number, rng: () => number): { target: string; floats: ReelFloat[]; pool: string[] } {
-  if (lesson.level >= 7) return dealWords(lesson.level, rng)
+  if (tierFor(lesson.level) >= 2) return dealWords(lesson.level, rng)
   const pool = padPool(lesson.pool, lesson.focus)
   const target = pickReelTarget({ ...lesson, pool }, rng)
   const extras = distractors(target, pool, streak, rng)

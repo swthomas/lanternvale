@@ -33,7 +33,7 @@ export type WorldSave = {
   /** Reward games that have already shown the hand-pointer demo. */
   demos: string[]
   /** 1 alphabet through 24 story quests. */
-  level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24
+  level: number
   level1Done: boolean
   level2Done: boolean
   level3Done: boolean
@@ -73,6 +73,8 @@ export type WorldSave = {
   wordIndex: number
   /** Pinecrest creek bridge stays repaired for this profile. */
   bridgeFixed: boolean
+  /** Levels 1 through 49 marked complete. Old saves fill this from levelNDone. */
+  levelsDone: number[]
 }
 
 export type SaveData = {
@@ -140,6 +142,7 @@ export function emptyWorld(): WorldSave {
     soundIndex: 0,
     wordIndex: 0,
     bridgeFixed: false,
+    levelsDone: [],
   }
 }
 
@@ -241,32 +244,7 @@ function readWorld(value: unknown): WorldSave {
     matchCorrect: clampCount(row.matchCorrect, 999),
     shotsLeft: clampCount(row.shotsLeft, 99),
     demos: Array.isArray(row.demos) ? row.demos.filter((item): item is string => item === 'throws' || item === 'targets' || item === 'fishing') : [],
-    level:
-      row.level === 2 ||
-      row.level === 3 ||
-      row.level === 4 ||
-      row.level === 5 ||
-      row.level === 6 ||
-      row.level === 7 ||
-      row.level === 8 ||
-      row.level === 9 ||
-      row.level === 10 ||
-      row.level === 11 ||
-      row.level === 12 ||
-      row.level === 13 ||
-      row.level === 14 ||
-      row.level === 15 ||
-      row.level === 16 ||
-      row.level === 17 ||
-      row.level === 18 ||
-      row.level === 19 ||
-      row.level === 20 ||
-      row.level === 21 ||
-      row.level === 22 ||
-      row.level === 23 ||
-      row.level === 24
-        ? row.level
-        : 1,
+    level: typeof row.level === 'number' && row.level >= 1 && row.level <= 50 ? Math.floor(row.level) : 1,
     level1Done: row.level1Done === true,
     level2Done: row.level2Done === true,
     level3Done: row.level3Done === true,
@@ -321,6 +299,16 @@ function readWorld(value: unknown): WorldSave {
     soundIndex: clampCount(row.soundIndex, 26),
     wordIndex: clampCount(row.wordIndex, 20),
     bridgeFixed: row.bridgeFixed === true,
+    levelsDone: (() => {
+      const done = new Set<number>()
+      if (Array.isArray(row.levelsDone)) {
+        for (const item of row.levelsDone) if (typeof item === 'number' && item >= 1 && item <= 49) done.add(Math.floor(item))
+      }
+      for (let level = 1; level <= 23; level++) {
+        if ((row as Record<string, unknown>)[`level${level}Done`] === true) done.add(level)
+      }
+      return [...done].sort((a, b) => a - b)
+    })(),
   }
 }
 

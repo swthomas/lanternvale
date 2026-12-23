@@ -59,7 +59,7 @@ function scaledTwin(level: number, rng: () => number): TwinsRound {
 
 export function startTwins(rng: () => number = Math.random, level = 1): TwinsVisit {
   const rounds: TwinsRound[] = []
-  for (let i = 0; i < TWINS_ROUNDS; i++) rounds.push(level >= 7 ? scaledTwin(level, rng) : makeTwinsRound(rng, 0, i))
+  for (let i = 0; i < TWINS_ROUNDS; i++) rounds.push(tierFor(level) >= 2 ? scaledTwin(level, rng) : makeTwinsRound(rng, 0, i))
   return { rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false, level }
 }
 
@@ -78,7 +78,7 @@ export function chooseTwin(visit: TwinsVisit, card: number, rng: () => number = 
     const done = index >= TWINS_ROUNDS
     const streak = visit.streak + 1
     const rounds = visit.rounds.slice()
-    if (!done) rounds[index] = (visit.level ?? 1) >= 7 ? scaledTwin(visit.level ?? 1, rng) : makeTwinsRound(rng, streak, index)
+    if (!done) rounds[index] = tierFor(visit.level ?? 1) >= 2 ? scaledTwin(visit.level ?? 1, rng) : makeTwinsRound(rng, streak, index)
     return { ...visit, rounds, index: done ? visit.index : index, cursor: 0, faded: null, streak, message: done ? 'reward' : 'yes', wait: done ? 0 : 0.45, done }
   }
   return { ...visit, faded: card, message: 'try', wait: 0.35, streak: 0 }

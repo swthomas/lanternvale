@@ -29,14 +29,14 @@ async function openGrownUps(page: Page): Promise<void> {
 
 test('levels 17 to 24 render their quest prompts', async ({ page }) => {
   const checks: [string, string][] = [
-    ['17', 'cake'],
-    ['18', '8 + 5 = ?'],
-    ['19', 'cats'],
-    ['20', '3 + ? = 8'],
-    ['21', 'car'],
-    ['22', 'rain'],
-    ['23', '3 rows of 2 = ?'],
-    ['24', 'The red boat can sail. Sam rode the boat home.'],
+    ['17', '3 + ? = 5'],
+    ['18', '2 + 3 = ?'],
+    ['19', '5 - 2 = ?'],
+    ['20', '4 + 5 = ?'],
+    ['21', 'ship'],
+    ['22', 'chin'],
+    ['23', 'thin'],
+    ['24', 'whip'],
   ]
   for (const [level, text] of checks) {
     await start(page, `&level=${level}`)
@@ -46,15 +46,17 @@ test('levels 17 to 24 render their quest prompts', async ({ page }) => {
   }
 })
 
-test('grown-ups dashboard groups levels 1 to 24', async ({ page }) => {
+test('grown-ups dashboard groups levels 1 to 50', async ({ page }) => {
   await start(page, '&level=18')
   await openGrownUps(page)
   await expect(page.locator('#mastery-strip')).toContainText('Level 18')
-  await expect(page.getByRole('heading', { name: 'Foundations (L1–L8)' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Fluent Reader & Math (L17–L24)' })).toBeVisible()
-  await expect(page.locator('details.level-stage[data-min="17"]')).toHaveAttribute('open', '')
-  await page.locator('#level-24').scrollIntoViewIfNeeded()
-  await expect(page.getByRole('button', { name: 'Level 24', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Stage 1 · Letter Sounds & Counting (L1–L10)' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Stage 5 · Vowel Teams & Stories (L41–L50)' })).toBeVisible()
+  await expect(page.locator('details.level-stage[data-min="11"]')).toHaveAttribute('open', '')
+  const lastStage = page.locator('details.level-stage[data-min="41"]')
+  if ((await lastStage.getAttribute('open')) == null) await lastStage.locator('summary').click()
+  await page.locator('#level-50').scrollIntoViewIfNeeded()
+  await expect(page.getByRole('button', { name: 'Level 50', exact: true })).toBeVisible()
   await page.locator('details.level-stage[data-min="1"] summary').click()
   await page.locator('#level-1').scrollIntoViewIfNeeded()
   await expect(page.getByRole('button', { name: 'Level 1', exact: true })).toBeVisible()

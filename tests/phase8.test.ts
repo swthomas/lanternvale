@@ -15,14 +15,15 @@ const market = { id: 'market', kind: 'market' as const, x: 0, y: 0 }
 
 test('building tiers follow the active level', () => {
   assert.equal(tierFor(1), 1)
-  assert.equal(tierFor(6), 1)
-  assert.equal(tierFor(7), 2)
-  assert.equal(tierFor(13), 3)
-  assert.equal(tierFor(20), 4)
+  assert.equal(tierFor(12), 1)
+  assert.equal(tierFor(13), 2)
+  assert.equal(tierFor(26), 3)
+  assert.equal(tierFor(39), 4)
+  assert.equal(tierFor(50), 4)
 })
 
 test('all eight buildings make valid scaled rounds in every tier', () => {
-  for (const level of [2, 8, 14, 20]) {
+  for (const level of [2, 15, 30, 45]) {
     const visit = startVisit(hut, steady, level)
     const marketVisit = startVisit(market, steady, level)
     for (const round of [...visit.rounds, ...marketVisit.rounds]) {

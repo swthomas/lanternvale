@@ -13,7 +13,8 @@ test('levels 17 to 24 keep their prompts and unlock in order', () => {
   assert.equal(L20_ROUNDS[0]?.text, '3 + ? = 8')
   assert.equal(L23_ROUNDS[0]?.text, '3 rows of 2 = ?')
   assert.match(L24_ROUNDS[0]?.story ?? '', /boat/)
-  assert.equal(questRound(24, 0)?.find, 'boat')
+  assert.equal(questRound(24, 0)?.find, 'whip')
+  assert.equal(questRound(50, 0)?.find, 'rain')
   const open = {
     level1: true, level2: true, level3: true, level4: true, level5: true, level6: true, level7: true, level8: true,
     level9: true, level10: true, level11: true, level12: true, level13: true, level14: true, level15: true, level16: true,

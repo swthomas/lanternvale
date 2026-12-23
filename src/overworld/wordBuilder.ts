@@ -55,8 +55,8 @@ function tilesFor(letters: string[], rng: () => number): string[] {
 }
 
 export function startBuilder(rng: () => number = Math.random, level = 1): BuilderGame {
-  const bank = level >= 7 ? TIER_BUILD[tierFor(level)].map((word) => ({ word, letters: word.toUpperCase().split('') })) : BUILDER_WORDS
-  const words = (level >= 7 ? shuffleTier(bank, rng) : shuffle(bank, rng)).slice(0, BUILDER_ROUNDS)
+  const bank = tierFor(level) >= 2 ? TIER_BUILD[tierFor(level)].map((word) => ({ word, letters: word.toUpperCase().split('') })) : BUILDER_WORDS
+  const words = (tierFor(level) >= 2 ? shuffleTier(bank, rng) : shuffle(bank, rng)).slice(0, BUILDER_ROUNDS)
   return {
     words,
     index: 0,

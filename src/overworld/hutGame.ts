@@ -172,7 +172,7 @@ function scaledRound(level: number, count: number, rng: () => number): HutRound 
 export function startVisit(door: BuildingDoor, rng: () => number = Math.random, level = 1): HutVisit {
   const rounds: HutRound[] = []
   const count = gridSize(door.kind, 0)
-  const scaled = level >= 7
+  const scaled = tierFor(level) >= 2
   for (let i = 0; i < HUT_ROUNDS; i++) rounds.push(scaled ? scaledRound(level, count, rng) : makeHutRound(rng, 0, count))
   return { door, rounds, index: 0, cursor: 0, faded: null, streak: 0, message: '', wait: 0, done: false, level }
 }
@@ -209,7 +209,7 @@ export function chooseCard(visit: HutVisit, card: number, rng: () => number = Ma
       if (visit.focus?.length) {
         const target = visit.focus[index % visit.focus.length] ?? 'S'
         rounds[index] = { target, cards: distinct(target, rng, streak, count) }
-      } else if ((visit.level ?? 1) >= 7) rounds[index] = scaledRound(visit.level ?? 1, count, rng)
+      } else if (tierFor(visit.level ?? 1) >= 2) rounds[index] = scaledRound(visit.level ?? 1, count, rng)
       else rounds[index] = makeHutRound(rng, streak, count)
     }
     return {
