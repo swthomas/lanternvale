@@ -589,6 +589,7 @@ function strokeNaturalTrail(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: X
   g.restore()
 }
 
+/** Carry the same dirt trail onto each bridge mouth, with round ends and no boxed apron. */
 function paintBridgeAbutments(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const image = dirtImage()
   if (!image) return
@@ -599,31 +600,16 @@ function paintBridgeAbutments(g: CanvasRenderingContext2D, map: OverMap, X: XY, 
     const len = Math.hypot(dx, dy) || 1
     const ux = dx / len
     const uy = dy / len
-    const px = -uy
-    const py = ux
     for (const end of [0, 1]) {
       const ex = end === 0 ? bridge.x1 : bridge.x2
       const ey = end === 0 ? bridge.y1 : bridge.y2
       const dir = end === 0 ? -1 : 1
-      const mouth = bridge.half
-      const flare = bridge.half + 0.1
-      const reach = 0.78
-      const corners = [
-        { x: ex + px * mouth, y: ey + py * mouth },
-        { x: ex + ux * dir * reach + px * flare, y: ey + uy * dir * reach + py * flare },
-        { x: ex + ux * dir * reach - px * flare, y: ey + uy * dir * reach - py * flare },
-        { x: ex - px * mouth, y: ey - py * mouth },
-      ]
-      g.fillStyle = 'rgba(118, 86, 48, 0.3)'
-      g.beginPath()
-      corners.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
-      g.closePath()
-      g.fill()
-      g.fillStyle = fill
-      g.beginPath()
-      corners.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
-      g.closePath()
-      g.fill()
+      const line: Pt[] = []
+      for (let i = 0; i <= 10; i++) {
+        const along = -0.12 + (i / 10) * 1.28
+        line.push({ x: ex + ux * dir * along, y: ey + uy * dir * along })
+      }
+      strokeNaturalTrail(g, line, X, Y, tp, bridge.x1 * 0.3 + end, fill)
     }
   }
 }
