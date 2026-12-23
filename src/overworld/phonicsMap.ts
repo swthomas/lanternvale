@@ -488,6 +488,43 @@ export function buildPhonicsWorld(): OverMap {
     }
   }
 
+  // Sailboat dock on the west shore, with a short trail back to camp.
+  let sail: { x: number; y: number } | null = null
+  for (let y = 18; y <= 26 && !sail; y += 1) {
+    for (let x = 8; x <= 14; x += 1) {
+      const px = x + 0.4
+      const py = y + 0.4
+      if (!pointInPolygon(island, px, py)) continue
+      const shore = distanceToPolygon(island, px, py)
+      if (shore < 0.7 || shore > 2.6) continue
+      if (wet(px, py, 1.1) || tooClose(px, py, 2.2)) continue
+      sail = { x: px, y: py }
+      break
+    }
+  }
+  if (sail) {
+    props.push({ x: sail.x, y: sail.y, kind: 'sail', scale: 1 })
+    const trail = bend({ id: 'camp', x: 15, y: 20 }, { id: 'sail', x: sail.x + 0.8, y: sail.y }, 4, 0.3)
+    roads.push({ points: trail, half: 0.5, kind: 'path', salt: 1.4, bridge: false })
+    for (let i = 0; i < trail.length - 1; i++) {
+      const a = trail[i]!
+      const b = trail[i + 1]!
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      for (let t = 0; t <= 1; t += 0.4 / len) {
+        const x = a.x + (b.x - a.x) * t
+        const y = a.y + (b.y - a.y) * t
+        for (let cy = Math.floor(y - 1); cy <= Math.ceil(y + 1); cy++) {
+          for (let cx = Math.floor(x - 1); cx <= Math.ceil(x + 1); cx++) {
+            if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue
+            if (Math.hypot(cx + 0.5 - x, cy + 0.5 - y) > 0.9) continue
+            if (fluid[at(cx, cy)]) continue
+            solid[at(cx, cy)] = false
+          }
+        }
+      }
+    }
+  }
+
   const spawn = { x: 15.4, y: 20.3 }
   const keepOpen = [spawn, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN, ...MEADOW_PICTURES]
   for (const spot of keepOpen) {

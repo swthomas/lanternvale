@@ -278,6 +278,9 @@ export async function loadHeroSheet(base: string): Promise<void> {
     'cottage-card.webp',
     'math-apple.webp',
     'math-star-gem.webp',
+    'sailboat-dock.webp',
+    'fp-bridge.webp',
+    'fp-chest.webp',
   ]
   const painted = await Promise.all(extras.map((file) => loadImage(`${root}art/island/${file}`)))
   extras.forEach((file, index) => {

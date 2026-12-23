@@ -628,7 +628,7 @@ function speakTarget(): void {
 }
 
 function insideBuilding(): boolean {
-  return document.body.dataset.hut === 'play' || document.body.dataset.hut === 'reward' || document.body.dataset.trace === '1' || document.body.dataset.passport === 'open'
+  return document.body.dataset.hut === 'play' || document.body.dataset.hut === 'reward' || document.body.dataset.trace === '1' || document.body.dataset.passport === 'open' || document.body.dataset.sail === '1'
 }
 
 /** The d-pad is for walking the island. Building games draw their own targets in that corner. */
@@ -961,6 +961,7 @@ function syncWorld(): void {
     unlockedCompanions: overworld.unlockedCompanions.slice(),
     equippedCompanion: overworld.equippedCompanion,
     buildingStamps: overworld.buildingStamps.slice(),
+    bridgeFixed: overworld.bridgeFixed,
     mathIndex: overworld.mathIndex,
     missedLetters: overworld.missedLetters.slice(),
     missedWords: overworld.missedWords.slice(),
@@ -1783,6 +1784,24 @@ async function main(): Promise<void> {
       spoken(`That's not it. Find ${little ? 'little' : 'capital'} ${wanted}.`)
       say(['say-not-it.mp3', little ? 'say-little.mp3' : 'say-capital.mp3', letterFile(wanted)], () => undefined)
     }
+    overworld.onEncounter = (event) => {
+      paintAlphabet()
+      syncWorld()
+      if (event.kind === 'ask' || event.kind === 'hear') {
+        spoken(event.prompt)
+        speakWholeText(event.prompt)
+        return
+      }
+      if (event.kind === 'wrong') {
+        spoken('Try again.')
+        return
+      }
+      if (event.kind === 'done') {
+        spoken(event.encounter === 'bridge' ? 'The bridge is ready!' : 'The chest is open!')
+        return
+      }
+      spoken('Yes!')
+    }
     overworld.onPurse = () => {
       paintAlphabet()
       syncWorld()
@@ -1983,6 +2002,10 @@ async function main(): Promise<void> {
           interact: () => overworld?.interactNow() ?? false,
           spots: () => overworld?.map.spots ?? [],
           coins: () => overworld?.map.coins ?? [],
+          place: () => overworld?.place ?? 'lanternvale',
+          sail: () => overworld?.beginSail() ?? false,
+          landmarks: () => overworld?.landmarks() ?? [],
+          encounterNeed: () => overworld?.encounterNeed() ?? null,
         }
       : undefined,
   }
@@ -2032,6 +2055,10 @@ declare global {
         interact: () => boolean
         spots: () => { id: string; x: number; y: number }[]
         coins: () => { x: number; y: number }[]
+        place: () => string
+        sail: () => boolean
+        landmarks: () => { kind: string; x: number; y: number }[]
+        encounterNeed: () => { kind: string; answer: string; done: boolean; caught: number } | null
       }
     }
   }

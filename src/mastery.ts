@@ -71,6 +71,8 @@ export type WorldSave = {
   listenIndex: number
   soundIndex: number
   wordIndex: number
+  /** Pinecrest creek bridge stays repaired for this profile. */
+  bridgeFixed: boolean
 }
 
 export type SaveData = {
@@ -137,6 +139,7 @@ export function emptyWorld(): WorldSave {
     listenIndex: 0,
     soundIndex: 0,
     wordIndex: 0,
+    bridgeFixed: false,
   }
 }
 
@@ -317,6 +320,7 @@ function readWorld(value: unknown): WorldSave {
     listenIndex: clampCount(row.listenIndex, 10),
     soundIndex: clampCount(row.soundIndex, 26),
     wordIndex: clampCount(row.wordIndex, 20),
+    bridgeFixed: row.bridgeFixed === true,
   }
 }
 

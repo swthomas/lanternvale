@@ -5,6 +5,8 @@ import { drawGlyph } from '../glyphs'
 import { rememberLevelClear, type WorldSave } from '../mastery'
 import { buildGrove, buildMap, HUNT_CELLS, HUNT_STAND, TILE, VILLAGE_GATE, type OverMap, type SpotId } from './map'
 import { buildPhonicsWorld, MEADOW_PICTURES, PHONICS_FOREST_SPAWN, PHONICS_MEADOW_SPAWN } from './phonicsMap'
+import { buildPinecrest, PINE_BRIDGE, PINE_CHEST, PINE_RETURN, PINE_SPAWN } from './pinecrestMap'
+import { currentEncounter, encounterBoxes, startEncounter, tapEncounter, tickEncounter, type EncounterGame } from './encounters'
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { ADD_ROUNDS, COUNT_ROUNDS, DIGRAPH_ROUNDS, TAKE_ROUNDS, digraphAnswer, mathAnswer, mathRoundCount } from './mathLevels'
 import { L13_SOUNDS, L13_WORDS, L14_BLENDS, L14_WORDS, L15_ROUNDS, L16_ROUNDS, isQuestLevel, l13Sound, l13Word, l14Round, l15Round, l16Round, questFindLabels, questRound, questRounds } from './laterLevels'
@@ -203,6 +205,13 @@ export class Overworld {
   lastScore = 0
   lastGoal = 3
   level: GameLevel = 1
+  place: 'lanternvale' | 'pinecrest' = 'lanternvale'
+  bridgeFixed = false
+  encounter: EncounterGame | null = null
+  sailWait = 0
+  sailTo: 'lanternvale' | 'pinecrest' | null = null
+  onEncounter: ((event: { kind: 'ask' | 'hear' | 'right' | 'wrong' | 'done'; prompt: string; encounter: 'bridge' | 'chest' }) => void) | null = null
+  encounterBoxes: { id: string; x: number; y: number; w: number; h: number }[] = []
   level1Done = false
   level2Done = false
   level3Done = false
@@ -375,6 +384,10 @@ export class Overworld {
     this.art = null
     this.worldLayer = null
     this.worldStamp = ''
+    this.place = 'lanternvale'
+    this.encounter = null
+    this.sailWait = 0
+    this.sailTo = null
     this.map = level === 2 ? buildGrove() : level >= 3 ? buildPhonicsWorld() : buildMap()
     this.mate.ready = false
     this.shopOpen = false
@@ -566,6 +579,7 @@ export class Overworld {
     this.equippedHat = wardrobe.equippedHat
     this.unlockedCompanions = wardrobe.unlockedCompanions
     this.equippedCompanion = wardrobe.equippedCompanion
+    this.bridgeFixed = world.bridgeFixed === true
     this.mate.ready = false
     this.matchCorrect = world.matchCorrect
     this.shotsLeft = world.shotsLeft
@@ -688,6 +702,8 @@ export class Overworld {
       purse: this.purse,
       hat: this.equippedHat,
       companion: this.equippedCompanion,
+      place: this.place,
+      bridgeFixed: this.bridgeFixed,
       mateX: this.mate.x,
       mateY: this.mate.y,
       shop: this.shopOpen,
@@ -926,6 +942,153 @@ export class Overworld {
     this.mate.ready = false
   }
 
+  landmarks(): { kind: string; x: number; y: number }[] {
+    return this.map.props.filter((prop) => prop.kind === 'sail' || prop.kind === 'chest').map((prop) => ({ kind: prop.kind, x: prop.x, y: prop.y }))
+  }
+
+  encounterNeed(): { kind: 'bridge' | 'chest'; answer: string; done: boolean; caught: number } | null {
+    if (!this.encounter) return null
+    const round = currentEncounter(this.encounter)
+    return { kind: this.encounter.kind, answer: round?.answer ?? '', done: this.encounter.done, caught: this.encounter.caught }
+  }
+
+  beginSail(): boolean {
+    if (this.level < 3 || this.sailWait > 0 || this.encounter) return false
+    this.sailTo = this.place === 'lanternvale' ? 'pinecrest' : 'lanternvale'
+    this.sailWait = 0.85
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    document.body.dataset.sail = '1'
+    document.body.dataset.hut = 'play'
+    this.sfx.door()
+    this.onHud?.()
+    return true
+  }
+
+  private finishSail(): void {
+    const next = this.sailTo
+    this.sailWait = 0
+    this.sailTo = null
+    delete document.body.dataset.sail
+    delete document.body.dataset.hut
+    if (!next) return
+    this.place = next
+    this.worldLayer = null
+    this.worldStamp = ''
+    if (next === 'pinecrest') {
+      this.map = buildPinecrest(this.bridgeFixed)
+      this.body = newBody(PINE_SPAWN.x, PINE_SPAWN.y)
+    } else {
+      this.map = buildPhonicsWorld()
+      const dock = this.map.props.find((prop) => prop.kind === 'sail')
+      const stand = dock ? { x: dock.x + 1.3, y: dock.y } : this.map.spawn
+      this.body = newBody(stand.x, stand.y)
+    }
+    this.cam.x = this.body.x
+    this.cam.y = this.body.y
+    this.mate.ready = false
+    this.doorCool = 1.6
+    this.onHud?.()
+  }
+
+  private openEncounter(kind: 'bridge' | 'chest'): void {
+    this.encounter = startEncounter(kind, this.level)
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    this.sfx.door()
+    document.body.dataset.hut = 'play'
+    document.body.dataset.encounter = kind
+    const round = currentEncounter(this.encounter)
+    if (round) this.onEncounter?.({ kind: 'ask', prompt: round.prompt, encounter: kind })
+    this.onHud?.()
+  }
+
+  private leaveEncounter(): void {
+    if (!this.encounter) return
+    const kind = this.encounter.kind
+    const done = this.encounter.done
+    this.encounter = null
+    this.encounterBoxes = []
+    delete document.body.dataset.encounter
+    delete document.body.dataset.hut
+    this.doorCool = 1.5
+    if (done && kind === 'bridge') {
+      this.bridgeFixed = true
+      this.map = buildPinecrest(true)
+      this.worldLayer = null
+      this.worldStamp = ''
+      this.body = newBody(PINE_RETURN.x, PINE_BRIDGE.y1)
+      this.purse += 3
+      this.sfx.cheer()
+      this.onPurse?.()
+    } else if (done && kind === 'chest') {
+      this.purse += 5
+      this.sfx.coin()
+      this.onPurse?.()
+      this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.3)
+    } else if (kind === 'bridge') {
+      this.body = newBody(27.6, PINE_BRIDGE.y1)
+    } else {
+      this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.3)
+    }
+    this.cam.x = this.body.x
+    this.cam.y = this.body.y
+    this.onHud?.()
+  }
+
+  private pickEncounter(sx: number, sy: number): void {
+    if (!this.encounter) return
+    if (this.exitBox && sx >= this.exitBox.x && sx <= this.exitBox.x + this.exitBox.w && sy >= this.exitBox.y && sy <= this.exitBox.y + this.exitBox.h) {
+      this.leaveEncounter()
+      return
+    }
+    if (this.hearBox && sx >= this.hearBox.x && sx <= this.hearBox.x + this.hearBox.w && sy >= this.hearBox.y && sy <= this.hearBox.y + this.hearBox.h) {
+      const round = currentEncounter(this.encounter)
+      if (round) this.onEncounter?.({ kind: 'hear', prompt: round.prompt, encounter: this.encounter.kind })
+      return
+    }
+    if (this.encounter.done) {
+      this.leaveEncounter()
+      return
+    }
+    const box = this.encounterBoxes.find((item) => sx >= item.x && sx <= item.x + item.w && sy >= item.y && sy <= item.y + item.h)
+    if (!box) return
+    const tapped = tapEncounter(this.encounter, box.id)
+    this.encounter = tapped.game
+    if (tapped.event === 'wrong') {
+      this.sfx.bump()
+      this.onEncounter?.({ kind: 'wrong', prompt: currentEncounter(this.encounter)?.prompt ?? '', encounter: this.encounter.kind })
+    } else if (tapped.event === 'right') {
+      this.sfx.chime()
+      this.onEncounter?.({ kind: 'right', prompt: box.id, encounter: this.encounter.kind })
+    }
+  }
+
+  private stepPlace(dt: number): void {
+    if (this.sailWait > 0) {
+      this.sailWait -= dt
+      if (this.sailWait <= 0) this.finishSail()
+      return
+    }
+    if (this.place !== 'pinecrest' || this.doorCool > 0) {
+      if (this.place === 'lanternvale' && this.doorCool <= 0) {
+        const dock = this.map.props.find((prop) => prop.kind === 'sail')
+        if (dock && Math.hypot(this.body.x - dock.x, this.body.y - dock.y) < 0.85) this.beginSail()
+      }
+      return
+    }
+    const dock = this.map.props.find((prop) => prop.kind === 'sail')
+    if (dock && Math.hypot(this.body.x - dock.x, this.body.y - dock.y) < 0.85) {
+      this.beginSail()
+      return
+    }
+    if (!this.bridgeFixed && Math.hypot(this.body.x - 28.3, this.body.y - PINE_BRIDGE.y1) < 0.95) {
+      this.openEncounter('bridge')
+      return
+    }
+    if (this.bridgeFixed && Math.hypot(this.body.x - PINE_CHEST.x, this.body.y - PINE_CHEST.y) < 0.95) this.openEncounter('chest')
+  }
+
   /** Open a five-round beach hut that asks only for these letters. */
   startPractice(letters: string[]): boolean {
     const door = buildingDoors(this.map).find((item) => item.kind === 'hut')
@@ -987,6 +1150,10 @@ export class Overworld {
       }
       if (this.shopOpen) {
         if (e.code === 'Escape' && !e.repeat) this.leaveShop()
+        return
+      }
+      if (this.encounter) {
+        if (e.code === 'Escape' && !e.repeat) this.leaveEncounter()
         return
       }
       if (this.builder || this.targets || this.barn || this.bakery) {
@@ -1058,11 +1225,12 @@ export class Overworld {
         window.addEventListener('pointerup', up)
         return
       }
-      if (this.shopOpen || this.twins || this.visit || this.reel || this.builder || this.targets || this.barn || this.bakery || this.passportOpen) {
+      if (this.encounter || this.shopOpen || this.twins || this.visit || this.reel || this.builder || this.targets || this.barn || this.bakery || this.passportOpen) {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
-        if (this.shopOpen) this.pickShop(sx, sy)
+        if (this.encounter) this.pickEncounter(sx, sy)
+        else if (this.shopOpen) this.pickShop(sx, sy)
         else if (this.passportOpen) this.pickPassport(sx, sy)
         else if (this.twins) this.pickTwins(sx, sy)
         else if (this.reel) this.pickReel(sx, sy)
@@ -1157,6 +1325,21 @@ export class Overworld {
   /** Public so tests can step the simulation without waiting on animation frames. */
   update(dt: number): void {
     if (this.shopOpen) return
+    if (this.sailWait > 0) {
+      this.stepPlace(dt)
+      return
+    }
+    if (this.encounter) {
+      const before = this.encounter.index
+      const wasDone = this.encounter.done
+      this.encounter = tickEncounter(this.encounter, dt)
+      if (!wasDone && this.encounter.done) this.onEncounter?.({ kind: 'done', prompt: '', encounter: this.encounter.kind })
+      else if (this.encounter.index !== before && !this.encounter.done) {
+        const round = currentEncounter(this.encounter)
+        if (round) this.onEncounter?.({ kind: 'ask', prompt: round.prompt, encounter: this.encounter.kind })
+      }
+      return
+    }
     if (this.reel) {
       const stepped = tickReel(this.reel, dt)
       this.reel = stepped.game
@@ -1295,7 +1478,10 @@ export class Overworld {
       this.sfx.coin()
     }
     if (this.mode === 'roam') {
-      if (this.level === 2) this.stepListen(dt)
+      this.stepPlace(dt)
+      if (this.sailWait > 0 || this.encounter || this.place === 'pinecrest') {
+        this.stepCompanion(dt)
+      } else if (this.level === 2) this.stepListen(dt)
       else if (this.level === 3 || this.level === 5) this.stepSound(dt)
       else if (this.level === 4 || this.level === 6 || (this.level === 8 && this.review[this.reviewIndex]?.kind === 'word')) this.stepWords(dt)
       else if (this.level === 13) this.stepLevel13()
@@ -1315,11 +1501,11 @@ export class Overworld {
       this.stepGate()
       if (moved > 0.004 || this.passportOpen) this.idleFor = 0
       else this.idleFor += dt
-      if (this.doorCool <= 0 && moved > 0.004) {
+      if (this.place === 'lanternvale' && this.doorCool <= 0 && moved > 0.004) {
         const door = doorUnderfoot(buildingDoors(this.map), this.body.x, this.body.y)
         if (door) this.enterDoor(door)
       }
-      this.stepCompanion(dt)
+      if (this.place === 'lanternvale') this.stepCompanion(dt)
     }
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt)
     if (this.hop > 0) this.hop = Math.max(0, this.hop - dt)
@@ -2008,7 +2194,7 @@ export class Overworld {
   /** Ground only. Tall things stay out of this picture so the hero can walk behind them. */
   private ensureWorld(): HTMLCanvasElement {
     const bake = Math.min(this.tilePx, 64)
-    const stamp = `${bake}|${this.theme}|${this.level}|${this.map.water.length}|${this.map.roads.length}`
+    const stamp = `${bake}|${this.theme}|${this.level}|${this.place}|${this.bridgeFixed}|${this.map.water.length}|${this.map.roads.length}`
     if (this.worldLayer && this.worldStamp === stamp) return this.worldLayer
     this.worldStamp = stamp
     this.groundPx = bake
@@ -2476,6 +2662,10 @@ export class Overworld {
     this.passportOpen = false
     this.passportVisits = []
     delete document.body.dataset.passport
+    if (kind === 'sail') {
+      this.beginSail()
+      return
+    }
     const door = buildingDoors(this.map).find((item) => item.kind === kind)
     if (!door) {
       this.toast('That place is on the big island.')
@@ -2583,6 +2773,9 @@ export class Overworld {
     }
     if (this.bakery && this.devW > 0) {
       return bakeryBoxes(this.bakery, this.devW, this.devH).map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
+    }
+    if (this.encounter && this.devW > 0) {
+      return this.encounterBoxes.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
     }
     if (this.shopOpen && this.devW > 0) {
       return this.shopCards.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
@@ -2732,6 +2925,14 @@ export class Overworld {
       this.drawHut()
       return
     }
+    if (this.encounter) {
+      this.drawEncounter()
+      return
+    }
+    if (this.sailWait > 0) {
+      this.drawSail()
+      return
+    }
     delete document.body.dataset.hut
     delete document.body.dataset.reel
     this.hearBox = null
@@ -2810,7 +3011,11 @@ export class Overworld {
             g.globalAlpha = 0.4
             this.heroVeil = true
           }
-          if (!blitIsland(g, painted, cx, base, tp, s, sway)) {
+          if (tree.kind === 'pine') {
+            const w = tp * 1.5 * s
+            const h = tp * 2.3 * s
+            g.drawImage(picture, cx - w / 2, base - h, w, h)
+          } else if (!blitIsland(g, painted, cx, base, tp, s, sway)) {
             const w = tp * 1.4 * s
             const h = tp * (tree.kind === 'palm' ? 2.4 : 2) * s
             g.drawImage(picture, cx - w / 2 + sway, base - h, w, h)
@@ -2850,6 +3055,8 @@ export class Overworld {
           else if (prop.kind === 'barn') this.drawBarnProp(footX, footY, tp)
           else if (prop.kind === 'bakery') this.drawBakeryProp(footX, footY, tp)
           else if (prop.kind === 'outpost') this.drawOutpostProp(footX, footY, tp)
+          else if (prop.kind === 'sail') this.drawSailDock(footX, footY, tp)
+          else if (prop.kind === 'chest') this.drawChestProp(footX, footY, tp)
           else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
           if (prop.kind === 'falls') {
             g.fillStyle = 'rgba(120, 206, 222, 0.9)'
@@ -5110,6 +5317,15 @@ export class Overworld {
       g.font = '700 14px "Trebuchet MS", sans-serif'
       g.fillText('Visit', cx, visit.y + 14)
     })
+    const sail = { id: 'sail', x: w / 2 - 130, y: y + cardH - 148, w: 260, h: 34 }
+    this.passportVisits.push(sail)
+    g.fillStyle = '#3e6b4f'
+    g.beginPath()
+    g.roundRect(sail.x, sail.y, sail.w, sail.h, 14)
+    g.fill()
+    g.fillStyle = '#fff6e0'
+    g.font = '700 15px "Trebuchet MS", sans-serif'
+    g.fillText(this.place === 'pinecrest' ? 'Sail to Lanternvale' : 'Sail to Pinecrest Ridge', w / 2, sail.y + 18)
     const outpost = { id: 'outpost', x: w / 2 - 110, y: y + cardH - 104, w: 220, h: 36 }
     this.passportVisits.push(outpost)
     g.fillStyle = '#8a5a32'
@@ -5235,6 +5451,103 @@ export class Overworld {
     g.textBaseline = 'middle'
     g.fillText(label, x + tw / 2, y + 14)
     g.restore()
+  }
+
+  private drawSailDock(footX: number, footY: number, tp: number): void {
+    const picture = outpostArt('sailboat-dock.webp')
+    const g = this.g
+    if (picture) {
+      const h = tp * 2.5
+      const w = h * (picture.width / picture.height)
+      g.drawImage(picture, footX - w / 2, footY - h + tp * 0.2, w, h)
+      return
+    }
+    g.fillStyle = '#8a5a32'
+    g.fillRect(footX - tp * 0.7, footY - tp * 0.2, tp * 1.4, tp * 0.28)
+  }
+
+  private drawChestProp(footX: number, footY: number, tp: number): void {
+    const g = this.g
+    g.fillStyle = '#6b3d22'
+    g.fillRect(footX - tp * 0.42, footY - tp * 0.55, tp * 0.84, tp * 0.5)
+    g.fillStyle = '#e0b040'
+    g.fillRect(footX - tp * 0.42, footY - tp * 0.62, tp * 0.84, tp * 0.16)
+    g.fillStyle = '#f0d27a'
+    g.fillRect(footX - tp * 0.08, footY - tp * 0.42, tp * 0.16, tp * 0.16)
+  }
+
+  private drawSail(): void {
+    const g = this.g
+    g.fillStyle = '#1d6f96'
+    g.fillRect(0, 0, this.devW, this.devH)
+    g.fillStyle = '#fff6e0'
+    g.font = '700 32px "Trebuchet MS", sans-serif'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(this.sailTo === 'pinecrest' ? 'Sailing to Pinecrest Ridge' : 'Sailing to Lanternvale', this.devW / 2, this.devH / 2)
+    document.body.dataset.sail = '1'
+    document.body.dataset.hut = 'play'
+  }
+
+  private drawEncounter(): void {
+    const game = this.encounter
+    if (!game) return
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    document.body.dataset.hut = game.done ? 'reward' : 'play'
+    document.body.dataset.encounter = game.kind
+    const picture = outpostArt(game.kind === 'bridge' ? 'fp-bridge.webp' : 'fp-chest.webp')
+    if (picture) {
+      const scale = Math.max(w / picture.width, h / picture.height)
+      const dw = picture.width * scale
+      const dh = picture.height * scale
+      g.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh)
+    } else {
+      g.fillStyle = '#7eb7c8'
+      g.fillRect(0, 0, w, h)
+    }
+    if (game.kind === 'bridge') {
+      for (let i = 0; i < game.caught; i++) {
+        g.fillStyle = '#c49258'
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        const plankW = w * 0.16
+        const plankH = 18
+        const x = w * 0.42 + i * (plankW * 0.15)
+        const y = h * 0.58
+        g.beginPath()
+        g.roundRect(x, y, plankW, plankH, 6)
+        g.fill()
+        g.stroke()
+      }
+    } else {
+      for (let i = 0; i < 3; i++) {
+        g.beginPath()
+        g.fillStyle = i < game.caught ? '#f0c14a' : '#d8c49a'
+        g.arc(w / 2 + (i - 1) * 28, h * 0.28, 10, 0, Math.PI * 2)
+        g.fill()
+      }
+    }
+    const round = currentEncounter(game)
+    const prompt = game.done ? (game.kind === 'bridge' ? 'The bridge is ready!' : 'The chest is open!') : game.message === 'try' ? 'Try again' : round?.prompt ?? ''
+    this.paintSideButtons(prompt, game.caught, game.done, game.kind === 'bridge' ? 'Bridge repaired! +3 Coins' : 'Treasure! +5 Coins')
+    this.paintTierPill(g, w)
+    this.encounterBoxes = encounterBoxes(game, w, h)
+    for (const box of this.encounterBoxes) {
+      g.fillStyle = '#f3e0b8'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(box.x, box.y, box.w, box.h, 12)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#3a220e'
+      g.font = `700 ${Math.round(Math.min(28, box.h * 0.42))}px "Trebuchet MS", sans-serif`
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText(box.id, box.x + box.w / 2, box.y + box.h / 2)
+    }
   }
 
   private paintCover(g: CanvasRenderingContext2D, file: string, w: number, h: number): boolean {
@@ -5985,7 +6298,9 @@ export class Overworld {
     g.fillStyle = '#24312b'
     g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
     this.drawStampPill()
-    if (this.level === 9 || this.level === 10 || this.level === 12 || this.level === 15) this.drawMathTray()
+    if (this.place === 'pinecrest') {
+      /* Pinecrest keeps the overworld clear of lesson trays. */
+    } else if (this.level === 9 || this.level === 10 || this.level === 12 || this.level === 15) this.drawMathTray()
     else if (this.level === 11) this.drawDigraphTray()
     else if (this.level === 14 || this.level === 16 || isQuestLevel(this.level)) this.drawLaterTray()
     else if (this.level >= 3) this.drawPhonicsTray()
