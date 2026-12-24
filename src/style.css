@@ -148,8 +148,14 @@ button {
 
 #parent {
   z-index: 13;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   align-items: flex-start;
+  justify-content: flex-start;
+  padding: 12px;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 body[data-grownups='open'] #alphabet,
@@ -191,8 +197,10 @@ button[hidden] {
 }
 
 .parent-card {
-  max-height: min(92vh, 860px);
-  overflow: auto;
+  max-height: none;
+  overflow: visible;
+  margin: 0 auto 24px;
+  touch-action: pan-y;
 }
 
 .mastery-panel {
@@ -435,20 +443,38 @@ h1 {
   top: 16px;
   left: 28px;
   min-width: 132px;
-  min-height: 44px;
+  min-height: 52px;
   height: auto;
-  padding: 8px 14px;
+  padding: 6px 14px 7px;
   font-size: 16px;
-  line-height: 1.2;
+  line-height: 1.15;
   border-radius: 14px;
   z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+#hud #grownups .hold-hint {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #6d5a3a;
+}
+
+body[data-shop='open'] #grownups,
+body[data-shop='open'] #hold {
+  display: none !important;
 }
 
 #hold {
   position: fixed;
-  top: 68px;
+  top: 74px;
   left: 28px;
-  width: 112px;
+  width: 132px;
   height: 8px;
   border-radius: 8px;
   background: #e7e0d4;
@@ -520,6 +546,29 @@ button:focus-visible {
   #hud button {
     min-width: 76px;
     min-height: 76px;
+  }
+  #hud #grownups {
+    min-width: 124px;
+    min-height: 52px;
+  }
+}
+
+@media (max-height: 500px) {
+  #parent {
+    padding: 8px;
+  }
+  .parent-card {
+    width: min(720px, 100%);
+    padding: 16px 18px 22px;
+    border-radius: 20px;
+  }
+  .parent-card h1 {
+    font-size: 28px;
+    margin-bottom: 8px;
+  }
+  .parent-card .lead {
+    font-size: 16px;
+    margin-bottom: 10px;
   }
 }
 #over {

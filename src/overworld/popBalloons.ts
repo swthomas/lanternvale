@@ -34,7 +34,8 @@ export function finishPop(game: PopGame): PopGame {
     const more = game.need - count
     return { ...game, message: `You popped ${count} — pop ${more} more!` }
   }
-  return { ...game, message: `That's ${count} — try again!` }
+  // Too many stays on this same round, with every balloon ready to try again.
+  return { ...game, popped: game.popped.map(() => false), message: `That's ${count} — try again!` }
 }
 
 export function popPrompt(need: number): string {

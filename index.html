@@ -7,6 +7,7 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#f4efe4" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f4efe4'/%3E%3Ccircle cx='16' cy='18' r='8' fill='%23e0a800'/%3E%3Crect x='14' y='6' width='4' height='7' rx='1.5' fill='%236b3d22'/%3E%3C/svg%3E" />
     <title>Lanternvale</title>
   </head>
   <body>
@@ -103,7 +104,7 @@
     </section>
 
     <div id="hud" hidden>
-      <button id="grownups" type="button">Grown-ups</button>
+      <button id="grownups" type="button" aria-label="Grown-ups, hold 2 seconds">Grown-ups<span class="hold-hint">Hold 2s</span></button>
       <div id="hold" aria-hidden="true"><span id="holdbar"></span></div>
       <button id="stop-walk" type="button">Stop</button>
       <button id="back-to-walk" type="button" hidden>Walk</button>

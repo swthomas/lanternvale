@@ -272,6 +272,7 @@ export class Overworld {
   private popBoxes: { i: number; x: number; y: number; r: number }[] = []
   private popBurst: number[] = Array.from({ length: 10 }, () => 0)
   private popFinish: { x: number; y: number; w: number; h: number } | null = null
+  private popLockUntil = 0
   private lightPop = false
   private gazeboPop = false
   harbor: HarborGame | null = null
@@ -569,8 +570,13 @@ export class Overworld {
   /** Open the counting pop round from the overworld, never as a leftover reward. */
   beginPopRound(): boolean {
     const round = this.level >= 2 ? questRound(this.level, this.mathIndex) : null
-    if (!round || round.kind !== 'pop' || this.pop) return false
+    if (!round || round.kind !== 'pop') return false
+    if (this.pop && !this.pop.done) return false
+    if (this.pop?.done) this.completePopRound()
+    if (this.pop) return false
     this.pop = startPop(round.a)
+    this.popBurst = Array.from({ length: POP_BALLOONS }, () => 0)
+    this.popLockUntil = 0
     this.lightPop = false
     this.gazeboPop = false
     document.body.dataset.hut = 'play'
@@ -578,6 +584,24 @@ export class Overworld {
     document.body.dataset.prompt = round.text
     this.onHud?.()
     return true
+  }
+
+  popSpots(): { balloons: { i: number; x: number; y: number; r: number }[]; finish: { x: number; y: number; w: number; h: number } | null } {
+    const rect = this.canvas.getBoundingClientRect()
+    const page = (x: number, y: number, w: number, h: number) => ({
+      x: rect.left + (x / this.devW) * rect.width,
+      y: rect.top + (y / this.devH) * rect.height,
+      w: (w / this.devW) * rect.width,
+      h: (h / this.devH) * rect.height,
+    })
+    if (!this.pop || this.devW <= 0) return { balloons: [], finish: null }
+    return {
+      balloons: this.popBoxes.map((box) => {
+        const spot = page(box.x - box.r, box.y - box.r, box.r * 2, box.r * 2)
+        return { i: box.i, x: spot.x + spot.w / 2, y: spot.y + spot.h / 2, r: spot.w / 2 }
+      }),
+      finish: this.popFinish ? page(this.popFinish.x, this.popFinish.y, this.popFinish.w, this.popFinish.h) : null,
+    }
   }
 
   popNeed(): { need: number; popped: number; message: string; done: boolean } | null {
@@ -1262,6 +1286,8 @@ export class Overworld {
     document.body.dataset.encounter = kind
     const round = currentEncounter(this.encounter)
     this.chestPop = round?.pop ? startPop(round.pop) : null
+    this.popBurst = Array.from({ length: POP_BALLOONS }, () => 0)
+    this.popLockUntil = 0
     if (round) this.onEncounter?.({ kind: 'ask', prompt: round.prompt, encounter: kind })
     this.onHud?.()
   }
@@ -1700,7 +1726,13 @@ export class Overworld {
       return
     }
     if (this.encounter) {
-      if (this.chestPop) this.popBurst = this.popBurst.map((life) => Math.max(0, life - dt))
+      if (this.chestPop) {
+        this.popBurst = this.popBurst.map((life) => Math.max(0, life - dt))
+        if (this.chestPop.done) {
+          this.chestPop.celebrate = Math.max(0, this.chestPop.celebrate - dt)
+          if (this.chestPop.celebrate <= 0) this.completePopRound()
+        }
+      }
       const before = this.encounter.index
       const wasDone = this.encounter.done
       this.encounter = tickEncounter(this.encounter, dt)
@@ -1750,24 +1782,7 @@ export class Overworld {
       this.popBurst = this.popBurst.map((life) => Math.max(0, life - dt))
       if (this.pop.done) {
         this.pop.celebrate = Math.max(0, this.pop.celebrate - dt)
-        if (this.pop.celebrate <= 0) {
-          if (this.lightPop) {
-            this.leaveLightPop(true)
-            return
-          }
-          if (this.gazeboPop) {
-            this.leaveGazeboPop(true)
-            return
-          }
-          this.mathIndex += 1
-          this.pop = null
-          delete document.body.dataset.pop
-          delete document.body.dataset.hut
-          const total = questRounds(this.level).length
-          if (this.mathIndex >= total) this.onLevelComplete?.(this.level)
-          else this.syncPop()
-          this.onHud?.()
-        }
+        if (this.pop.celebrate <= 0) this.completePopRound()
       }
       return
     }
@@ -2724,6 +2739,8 @@ export class Overworld {
       if (countNeed) {
         this.builder = null
         this.pop = startPop(countNeed)
+        this.popBurst = Array.from({ length: POP_BALLOONS }, () => 0)
+        this.popLockUntil = 0
         this.lightPop = true
         this.gazeboPop = false
         document.body.dataset.pop = 'play'
@@ -2814,6 +2831,8 @@ export class Overworld {
       const countNeed = gazeboCountNeed(this.level)
       if (countNeed) {
         this.pop = startPop(countNeed)
+        this.popBurst = Array.from({ length: POP_BALLOONS }, () => 0)
+        this.popLockUntil = 0
         this.lightPop = false
         this.gazeboPop = true
         document.body.dataset.pop = 'play'
@@ -6422,7 +6441,7 @@ export class Overworld {
       game.kind === 'bridge' ? 'The bridge is ready!' : game.kind === 'chest' ? 'The chest is open!' : game.kind === 'lodge' ? 'The trail lanterns are lit!' : 'The campfire stories are done!'
     const rewardLine =
       game.kind === 'bridge' ? 'Bridge repaired! +3 Coins' : game.kind === 'chest' ? 'Treasure! +5 Coins' : game.kind === 'lodge' ? 'Lanterns lit! +3 Coins' : 'Campfire! +4 Coins'
-    if (this.chestPop && !game.done) {
+    if (this.chestPop) {
       this.drawPop(this.chestPop)
       return
     }
@@ -7291,38 +7310,70 @@ export class Overworld {
     }
   }
 
+  /** Leave a finished pop round immediately so Finish never sits unresponsive. */
+  private completePopRound(): void {
+    if (this.chestPop?.done && this.encounter) {
+      const tapped = tapEncounter(this.encounter, String(this.chestPop.need))
+      this.encounter = tapped.game
+      const round = currentEncounter(this.encounter)
+      this.chestPop = round?.pop ? startPop(round.pop) : null
+      this.popBurst = Array.from({ length: POP_BALLOONS }, () => 0)
+      this.popLockUntil = performance.now() + 280
+      return
+    }
+    if (!this.pop?.done) return
+    if (this.lightPop) {
+      this.leaveLightPop(true)
+      this.popLockUntil = performance.now() + 280
+      return
+    }
+    if (this.gazeboPop) {
+      this.leaveGazeboPop(true)
+      this.popLockUntil = performance.now() + 280
+      return
+    }
+    this.mathIndex += 1
+    this.pop = null
+    this.popFinish = null
+    this.exitBox = null
+    delete document.body.dataset.pop
+    delete document.body.dataset.hut
+    const total = questRounds(this.level).length
+    if (this.mathIndex >= total) this.onLevelComplete?.(this.level)
+    else this.syncPop()
+    this.onHud?.()
+    this.popLockUntil = performance.now() + 280
+  }
+
   private pickPop(sx: number, sy: number): void {
     const game = this.pop ?? this.chestPop
     if (!game) return
+    if (performance.now() < this.popLockUntil) return
+    const onFinish = !!this.popFinish && sx >= this.popFinish.x && sx <= this.popFinish.x + this.popFinish.w && sy >= this.popFinish.y && sy <= this.popFinish.y + this.popFinish.h
     if (this.exitBox && sx >= this.exitBox.x && sx <= this.exitBox.x + this.exitBox.w && sy >= this.exitBox.y && sy <= this.exitBox.y + this.exitBox.h) {
       if (this.chestPop) {
         if (this.encounter?.done) this.leaveEncounter()
       } else if (this.pop?.done) {
-        if (this.lightPop) this.leaveLightPop(true)
-        else if (this.gazeboPop) this.leaveGazeboPop(true)
-        else {
-          this.pop = null
-          delete document.body.dataset.pop
-          delete document.body.dataset.hut
-        }
+        this.completePopRound()
       }
       return
     }
-    if (game.done) return
-    if (this.popFinish && sx >= this.popFinish.x && sx <= this.popFinish.x + this.popFinish.w && sy >= this.popFinish.y && sy <= this.popFinish.y + this.popFinish.h) {
+    if (game.done) {
+      if (onFinish) this.completePopRound()
+      return
+    }
+    if (onFinish) {
       const next = finishPop(game)
       if (this.chestPop) this.chestPop = next
       else this.pop = next
-      if (next.done) this.sfx.cheer()
-      else {
+      if (next.done) {
+        this.sfx.cheer()
+        this.popLockUntil = performance.now() + 220
+      } else {
         this.noteGuessMiss(3)
         this.sfx.bump()
-      }
-      if (this.chestPop?.done && this.encounter) {
-        const tapped = tapEncounter(this.encounter, String(this.chestPop.need))
-        this.encounter = tapped.game
-        const round = currentEncounter(this.encounter)
-        this.chestPop = round?.pop ? startPop(round.pop) : null
+        this.popBurst = Array.from({ length: POP_BALLOONS }, () => 0)
+        this.popLockUntil = performance.now() + 180
       }
       return
     }
@@ -7641,22 +7692,41 @@ export class Overworld {
     this.mate.y += (ty - this.mate.y) * k
   }
 
+  /** Cover the baked-in safari hat so a shop hat can sit on the head by itself. */
+  private coverSafariHat(fx: number, fy: number, facing: 'down' | 'up' | 'left' | 'right'): void {
+    const g = this.g
+    const s = this.tilePx
+    const hair = this.hero === 'girl' ? '#6a3d26' : '#7a4c2a'
+    const shift = facing === 'left' ? -s * 0.05 : facing === 'right' ? s * 0.05 : 0
+    g.save()
+    g.fillStyle = hair
+    g.beginPath()
+    g.ellipse(fx + shift, fy - s * 1.28, s * (facing === 'up' ? 0.48 : 0.42), s * 0.26, 0, 0, Math.PI * 2)
+    g.fill()
+    g.beginPath()
+    g.ellipse(fx + shift, fy - s * 1.12, s * 0.56, s * 0.13, 0, 0, Math.PI * 2)
+    g.fill()
+    g.restore()
+  }
+
   private drawHat(fx: number, fy: number, facing: 'down' | 'up' | 'left' | 'right'): void {
     if (!this.equippedHat || this.equippedHat === 'safari') return
     const file = this.equippedHat === 'straw' ? 'hat-sun.webp' : this.equippedHat === 'cap' ? 'hat-cap.webp' : this.equippedHat === 'captain' ? 'hat-captain.webp' : 'hat-crown.webp'
     const picture = outpostArt(file)
     if (!picture) return
+    this.coverSafariHat(fx, fy, facing)
     const g = this.g
     const s = this.tilePx
-    const wide = (this.equippedHat === 'straw' ? 1.28 : this.equippedHat === 'crown' ? 1.22 : 1.16) * 0.7
+    const wide = this.equippedHat === 'straw' ? 1.22 : this.equippedHat === 'crown' ? 0.92 : this.equippedHat === 'captain' ? 1.08 : 0.98
     const dw = s * wide
     const dh = dw * (picture.height / picture.width)
-    const y = fy - s * 1.5 + 6
+    const brim = fy - s * (this.equippedHat === 'crown' ? 1.28 : 1.16)
+    const shift = facing === 'left' ? -s * 0.04 : facing === 'right' ? s * 0.04 : 0
     g.save()
     g.imageSmoothingEnabled = true
-    g.translate(fx, y)
+    g.translate(fx + shift, brim)
     if (facing === 'left') g.scale(-1, 1)
-    g.drawImage(picture, -dw / 2, -dh * 0.92, dw, dh)
+    g.drawImage(picture, -dw / 2, -dh * 0.9, dw, dh)
     g.restore()
   }
 

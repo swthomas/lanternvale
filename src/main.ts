@@ -742,6 +742,10 @@ function paintAlphabet(): void {
   const celebrating = document.getElementById('complete')?.hidden === false
   const matchOpen = document.getElementById('match')?.hidden === false
   const grownupsOpen = document.getElementById('parent')?.hidden === false
+  const shopOpen = document.body.dataset.shop === 'open'
+  grownups.hidden = shopOpen
+  const hold = document.getElementById('hold')
+  if (hold) hold.hidden = shopOpen
   const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating && !matchOpen && !grownupsOpen
   box.hidden = !roaming
   replayButton.hidden = phase !== 'explore' || overworld?.hearAgain() === false
@@ -1269,6 +1273,9 @@ function paintParent(): void {
   if (!resetArmed) resetButton.textContent = 'Reset progress'
   const mute = document.querySelector<HTMLInputElement>('#mute')
   if (mute) mute.checked = save.world.muted
+  const resetToday = document.getElementById('reset-today')
+  if (resetToday) resetToday.hidden = noCap
+  againButton.hidden = noCap
 }
 
 function line(label: string, progress: SaveData['letters']): string {
@@ -2122,6 +2129,7 @@ async function main(): Promise<void> {
           beginPopRound: () => overworld?.beginPopRound() ?? false,
           teardownPlay: () => overworld?.teardownPlay(),
           popNeed: () => overworld?.popNeed() ?? null,
+          popSpots: () => overworld?.popSpots() ?? { balloons: [], finish: null },
           howmanyChoices: () => overworld?.howmanyChoices() ?? [],
           twinsNeed: () => overworld?.twinsNeed() ?? null,
           reelNeed: () => overworld?.reelSpoken() ?? null,
@@ -2209,6 +2217,7 @@ declare global {
         beginPopRound: () => boolean
         teardownPlay: () => void
         popNeed: () => { need: number; popped: number; message: string; done: boolean } | null
+        popSpots: () => { balloons: { i: number; x: number; y: number; r: number }[]; finish: { x: number; y: number; w: number; h: number } | null }
         howmanyChoices: () => { n: string; x: number; y: number }[]
         twinsNeed: () => { target: string; cards: string[]; done: boolean } | null
         reelNeed: () => { letter: string; mode: 'name' | 'sound'; done: boolean } | null
