@@ -76,6 +76,18 @@ test('tapping the wrong float splashes and leaves the round in place', () => {
   assert.ok(again.cast)
 })
 
+test('a wrong hook keeps the fish struggling before it swims off', () => {
+  let game = startReel({ level: 1, focus: 'B', pool: ['A', 'B', 'C', 'M'], missed: [] }, steady)
+  const wrong = game.floats.find((float) => float.letter !== game.target)
+  assert.ok(wrong)
+  game = castReel(game, wrong.id)
+  for (let i = 0; i < 10; i++) game = tickReel(game, 0.05).game
+  assert.equal(game.cast?.kind, 'splash')
+  assert.ok((game.cast?.t ?? 0) < REEL_SPLASH)
+  for (let i = 0; i < 20; i++) game = tickReel(game, 0.05).game
+  assert.equal(game.cast, null)
+})
+
 test('tapping the right float reels it in and starts the next round', () => {
   const game = startReel({ level: 2, focus: 'M', pool: ['M', 'A', 'T', 'S'], missed: [] }, steady)
   const right = game.floats.find((float) => float.letter === game.target)

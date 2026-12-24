@@ -1,5 +1,9 @@
 import type { House, LetterSpot, OverMap, PathEdge, PathNode, Pond, Prop, Road } from './map.ts'
 import { channelOutline, fitPondReach, insidePond, roadLine } from './map.ts'
+import { clearBuildingPads, padsForProps } from './buildingPads.ts'
+
+/** Painted dock is 3.6 tiles wide, drawn at scale 1.1. The pier meets this edge. */
+export const DOCK_HALF_W = (3.6 * 1.1) / 2
 
 /**
  * One island. Level 1 is the beach. Level 2 is the jungle side of the same
@@ -117,6 +121,25 @@ function islandOutline(salt: number): { x: number; y: number }[] {
   return pts
 }
 
+function shoreDistanceLocal(poly: { x: number; y: number }[], x: number, y: number): number {
+  let best = Infinity
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const d = Math.hypot(poly[i]!.x - x, poly[i]!.y - y)
+    const ax = poly[j]!.x
+    const ay = poly[j]!.y
+    const bx = poly[i]!.x
+    const by = poly[i]!.y
+    const dx = bx - ax
+    const dy = by - ay
+    const l2 = dx * dx + dy * dy || 1
+    let t = ((x - ax) * dx + (y - ay) * dy) / l2
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    best = Math.min(best, Math.hypot(x - (ax + dx * t), y - (ay + dy * t)), d)
+  }
+  return best
+}
+
 function inPoly(poly: { x: number; y: number }[], x: number, y: number): boolean {
   let inside = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -171,30 +194,52 @@ export function buildIsland(mode: Mode): OverMap {
       ? { cx: 24.5, cy: 17.9, rx: 3.15, ry: 2.15, salt: 1.7 }
       : { cx: 38.3, cy: 15.3, rx: 2.7, ry: 2.45, salt: 0.8 }
   const graph = { nodes, edges: EDGES.map((edge) => ({ ...edge })) }
-  const dockEnd = (edge: PathEdge, a: PathNode, b: PathNode): { a: PathNode; b: PathNode } => {
-    if (!edge.bridge || (edge.a !== 'dock' && edge.b !== 'dock')) return { a, b }
-    const dx = b.x - a.x
-    const dy = b.y - a.y
-    const len = Math.hypot(dx, dy) || 1
-    const extra = 0.22
-    if (edge.b === 'dock') return { a, b: { ...b, x: b.x + (dx / len) * extra, y: b.y + (dy / len) * extra } }
-    return { a: { ...a, x: a.x - (dx / len) * extra, y: a.y - (dy / len) * extra }, b }
+  const dockNode = nodeById(nodes, 'dock')
+  const hutNodeForPier = nodeById(nodes, 'huts')
+  const landward = mode === 'beach' ? 1 : -1
+  if (mode === 'jungle') {
+    for (let step = 0; step < 24; step++) {
+      if (!inPoly(island, dockNode.x, dockNode.y) && shoreDistanceLocal(island, dockNode.x, dockNode.y) >= 2.3) break
+      dockNode.x += 0.2
+    }
+  }
+  const dockJoin = { x: dockNode.x + landward * DOCK_HALF_W, y: dockNode.y }
+  let dockShore = { x: dockJoin.x, y: dockJoin.y }
+  for (let step = 0; step <= 70; step++) {
+    const x = dockJoin.x + landward * step * 0.1
+    if (inPoly(island, x, dockJoin.y)) {
+      dockShore = { x: x + landward * 0.4, y: dockJoin.y }
+      break
+    }
   }
   const roads: Road[] = graph.edges.map((edge, index) => {
-    const ends = dockEnd(edge, nodeById(nodes, edge.a), nodeById(nodes, edge.b))
+    const a = nodeById(nodes, edge.a)
+    const b = nodeById(nodes, edge.b)
+    const dockEdge = edge.bridge && (edge.a === 'dock' || edge.b === 'dock')
     return {
-      points: bend(ends.a, ends.b, index + 1, edge.bridge ? 0 : 0.55),
+      points: dockEdge ? [dockShore, dockJoin] : bend(a, b, index + 1, edge.bridge ? 0 : 0.55),
       half: 0.5,
       kind: 'path',
       salt: 0.4 + index * 0.17,
       bridge: edge.bridge,
     }
   })
+  roads.push({
+    points: bend(hutNodeForPier, { id: 'dockShore', x: dockShore.x, y: dockShore.y }, 11, 0.35),
+    half: 0.5,
+    kind: 'path',
+    salt: 1.4,
+    bridge: false,
+  })
   const bridges = graph.edges
     .filter((edge) => edge.bridge)
     .map((edge) => {
-      const ends = dockEnd(edge, nodeById(nodes, edge.a), nodeById(nodes, edge.b))
-      return { x1: ends.a.x, y1: ends.a.y, x2: ends.b.x, y2: ends.b.y, half: 0.5 }
+      if (edge.a === 'dock' || edge.b === 'dock') {
+        return { x1: dockShore.x, y1: dockShore.y, x2: dockJoin.x, y2: dockJoin.y, half: 0.5 }
+      }
+      const a = nodeById(nodes, edge.a)
+      const b = nodeById(nodes, edge.b)
+      return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, half: 0.5 }
     })
   const lagoonIndex = graph.edges.filter((edge) => edge.bridge).findIndex((edge) => edge.a.includes('lagoon') || edge.b.includes('lagoon'))
   const lagoonSpan = lagoonIndex >= 0 ? bridges[lagoonIndex] : undefined
@@ -327,6 +372,22 @@ export function buildIsland(mode: Mode): OverMap {
   const tree = nodeById(nodes, 'tree')
   const dock = nodeById(nodes, 'dock')
   const far = nodeById(nodes, 'lagoonFar')
+  const placeFalls = (anchor: PathNode, span: { x1: number; y1: number; x2: number; y2: number } | undefined) => {
+    const tries: { x: number; y: number }[] = []
+    for (let dist = 3.4; dist <= 6.2; dist += 0.35) {
+      for (const ang of [0.4, 1.1, 1.8, 2.5, 3.3, 4.1, 5.0, 5.7]) {
+        tries.push({ x: anchor.x + Math.cos(ang) * dist, y: anchor.y + Math.sin(ang) * dist })
+      }
+    }
+    for (const spot of tries) {
+      if (!inPoly(island, spot.x, spot.y) || insidePond(lagoon, spot.x, spot.y)) continue
+      if (span && distSeg(span.x1, span.y1, span.x2, span.y2, spot.x, spot.y) < 3.3) continue
+      if (centreClear(spot.x, spot.y) < 2.15) continue
+      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - spot.x, cell.y + 0.5 - spot.y) < 2.3)) continue
+      return spot
+    }
+    return seat(anchor, 0.62, 2.4)
+  }
   const centreClear = (x: number, y: number) => {
     let best = Infinity
     for (const road of roads) {
@@ -367,14 +428,13 @@ export function buildIsland(mode: Mode): OverMap {
   const props: Prop[] = [
     { ...seat(light, 0.85, 2.15), kind: 'lighthouse', scale: 1 },
     { ...seat(tree, 0.55, 2.85), kind: 'treehouse', scale: 1 },
-    { ...seat(far, 0.62, 2.4), kind: 'falls', scale: 1 },
+    { ...placeFalls(far, lagoonSpan), kind: 'falls', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1.1 },
+    { x: dock.x - landward * 1.35, y: dock.y + 1.15, kind: 'boat', scale: 0.95 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     ...(mode === 'beach' ? [{ x: 28.5, y: 8.6, kind: 'market' as const, scale: 1 }] : []),
     ...placeSailboats(island, lagoon, dock),
   ]
-  solid[at(Math.floor(light.x), Math.floor(light.y) - 1)] = true
-  solid[at(Math.floor(tree.x), Math.floor(tree.y) - 1)] = true
 
   const bushes: OverMap['bushes'] = []
   for (let y = 3; y < H - 3 && bushes.length < 24; y++) {
@@ -389,6 +449,7 @@ export function buildIsland(mode: Mode): OverMap {
       solid[at(x, y)] = true
     }
   }
+  clearBuildingPads({ w: W, h: H, solid, fluid, trees, bushes }, padsForProps(props, houses), houses)
 
   const decor: OverMap['decor'] = []
   const decorTiles = [2, 2, 29, 30, 31, 32, 33, 2]

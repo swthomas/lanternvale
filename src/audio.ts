@@ -59,6 +59,16 @@ export function letterNameFiles(letter: string): string[] {
   return [letterFile(letter)]
 }
 
+/** Clean celebration: yes, then the human letter name. Never the old found-X clip. */
+export function foundLetterFiles(letter: string): string[] {
+  return ['say-yes.m4a', letterFile(letter)]
+}
+
+/** Wrong tap: a clean miss cue, the tapped letter, then the target letter. */
+export function wrongLetterFiles(picked: string, need: string): string[] {
+  return ['say-not-it.mp3', letterFile(picked), letterFile(need)]
+}
+
 /**
  * Audio for a quest prompt. `files` are human clips. `tts` is set only for
  * whole words, sentences, and math, which stay on browser speech.

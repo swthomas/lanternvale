@@ -1,5 +1,6 @@
 /** Pinecrest Ridge. A second island with a creek, a repairable bridge, and a pine glade. */
 import { alignBridgeApproaches, distanceToPolygon, fitPondReach, hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap, type Pond, type Prop, type Road } from './map.ts'
+import { placeHarbor } from './harborMap.ts'
 
 const W = 64
 const H = 42
@@ -72,7 +73,10 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
   if (bridgeOpen) {
     roads.push({ points: [{ x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }, { x: PINE_BRIDGE.x2, y: PINE_BRIDGE.y2 }], half: 0.5, kind: 'path', salt: 0.2, bridge: true })
   }
-  const bridges = bridgeOpen ? [{ ...PINE_BRIDGE }] : []
+  const harbor = placeHarbor(island, 13.4, 20.2, -1)
+  roads.push({ points: [{ x: harbor.shore.x, y: harbor.shore.y }, { x: 12.2, y: 20.3 }], half: 0.5, kind: 'path', salt: 1.8, bridge: false })
+  roads.push(harbor.road)
+  const bridges = bridgeOpen ? [{ ...PINE_BRIDGE }, harbor.bridge] : [harbor.bridge]
   alignBridgeApproaches(roads, bridges)
   const nearRoad = (x: number, y: number, gap: number) =>
     roads.some((road) => {
@@ -161,7 +165,8 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
     decor.push({ x: p.x - 0.4, y: p.y - 0.2, tile: i % 4 === 0 ? 30 : 31 })
   }
   const props: Prop[] = [
-    { x: PINE_DOCK.x, y: PINE_DOCK.y, kind: 'sail', scale: 1 },
+    { x: harbor.dock.x, y: harbor.dock.y, kind: 'sail', scale: 1 },
+    { x: harbor.boat.x, y: harbor.boat.y, kind: 'boat', scale: 0.95 },
     { x: PINE_CHEST.x, y: PINE_CHEST.y, kind: 'chest', scale: 1 },
     { x: PINE_LODGE.x, y: PINE_LODGE.y, kind: 'lodge', scale: 1 },
     { x: PINE_CAMP.x, y: PINE_CAMP.y, kind: 'campfire', scale: 1 },

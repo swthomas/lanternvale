@@ -48,9 +48,9 @@ test('twins start with c o s and keep confusing letters apart', () => {
     const confusable = [round.target, ...round.cards.map((card) => card.toUpperCase())].filter((letter) => 'BDPQ'.includes(letter))
     assert.ok(new Set(confusable).size <= 1, round.cards.join(''))
   }
-  let next = chooseTwin(visit, visit.rounds[0].cards.indexOf('c'), () => 0.2)
+  let next = chooseTwin(visit, visit.rounds[0].cards.indexOf('C'), () => 0.2)
   assert.equal(next.streak, 1)
-  const wrong = next.rounds[next.index].cards.findIndex((card) => card !== next.rounds[next.index].target.toLowerCase())
+  const wrong = next.rounds[next.index].cards.findIndex((card) => card !== next.rounds[next.index].target)
   next = { ...next, wait: 0 }
   next = chooseTwin(next, wrong, () => 0.3)
   assert.equal(next.streak, 0)

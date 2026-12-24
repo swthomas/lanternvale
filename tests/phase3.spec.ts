@@ -34,7 +34,7 @@ async function enterDoor(page: Page, kind: string, flag: string): Promise<void> 
   } finally {
     await page.keyboard.up('ArrowDown')
   }
-  await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
+  await page.waitForFunction(() => document.body.dataset.hut === 'play')
 }
 
 async function tapSide(page: Page, label: string): Promise<void> {

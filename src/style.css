@@ -692,9 +692,25 @@ button:focus-visible {
   font: 700 28px Palatino, "Palatino Linotype", serif;
 }
 
+#match-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: min(360px, 100%);
+  margin: 8px auto 12px;
+}
+
 #match-choices button {
-  min-width: 72px;
+  width: 100%;
+  min-width: 0;
+  min-height: 88px;
+  flex: none;
   font: 700 40px Palatino, "Palatino Linotype", serif;
+}
+
+#match-choices[data-count='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(420px, 100%);
 }
 
 #letter-badge {

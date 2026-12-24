@@ -7,7 +7,7 @@ const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
 export const HUT_ROUNDS = 5
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
-export type DoorKind = 'hut' | 'treehouse' | 'market' | 'cottage' | 'lighthouse' | 'targets' | 'barn' | 'bakery' | 'outpost'
+export type DoorKind = 'hut' | 'treehouse' | 'market' | 'cottage' | 'lighthouse' | 'targets' | 'barn' | 'bakery' | 'outpost' | 'gazebo'
 export type BuildingDoor = { id: string; kind: DoorKind; x: number; y: number }
 
 export type HutRound = { target: string; cards: string[] }
@@ -64,8 +64,10 @@ export type HutVisit = {
 }
 
 function standNear(map: OverMap, x: number, y: number): { x: number; y: number } | null {
-  for (let dy = 0.2; dy <= 1.3; dy += 0.15) {
-    if (canStand(map, x, y + dy)) return { x, y: y + dy }
+  for (let dy = 0.55; dy <= 2.2; dy += 0.1) {
+    for (const dx of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
+      if (canStand(map, x + dx, y + dy)) return { x: x + dx, y: y + dy }
+    }
   }
   return null
 }
@@ -118,20 +120,38 @@ export function buildingDoors(map: OverMap): BuildingDoor[] {
     const spot = standNear(map, outpost.x, outpost.y + 0.4)
     if (spot) doors.push({ id: 'outpost', kind: 'outpost', x: spot.x, y: spot.y })
   }
+  const gazebo = map.props.find((prop) => prop.kind === 'gazebo')
+  if (gazebo) {
+    const spot = standNear(map, gazebo.x, gazebo.y + 0.25)
+    if (spot) doors.push({ id: 'gazebo', kind: 'gazebo', x: spot.x, y: spot.y })
+  }
   return doors
 }
 
-export function doorUnderfoot(doors: BuildingDoor[], x: number, y: number, radius = 0.48): BuildingDoor | null {
+/** Wide porch in front of the building. A child can walk up anywhere along the front. */
+export const DOOR_HALF_W = 1.55
+export const DOOR_FRONT = 1.25
+export const DOOR_BACK = 0.22
+
+export function doorUnderfoot(doors: BuildingDoor[], x: number, y: number): BuildingDoor | null {
   let best: BuildingDoor | null = null
-  let bestD = radius
+  let bestD = Infinity
   for (const door of doors) {
-    const d = Math.hypot(door.x - x, door.y - y)
-    if (d <= bestD) {
+    const dx = Math.abs(door.x - x)
+    const dy = y - door.y
+    if (dx > DOOR_HALF_W || dy < -DOOR_BACK || dy > DOOR_FRONT) continue
+    const d = Math.hypot(dx, dy)
+    if (d < bestD) {
       best = door
       bestD = d
     }
   }
   return best
+}
+
+/** Pinecrest porches use the same wide front pad as Lanternvale doors. */
+export function porchUnderfoot(px: number, py: number, x: number, y: number, halfW = 1.55, front = 1.35): boolean {
+  return Math.abs(x - px) <= halfW && y >= py - 0.25 && y <= py + front
 }
 
 function distinct(target: string, rng: () => number, streak: number, count: number): string[] {

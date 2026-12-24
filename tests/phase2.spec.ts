@@ -54,7 +54,7 @@ async function enterDoor(page: Page, kind: string, flag: string): Promise<void> 
   } finally {
     await page.keyboard.up('ArrowDown')
   }
-  await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
+  await page.waitForFunction(() => document.body.dataset.hut === 'play')
 }
 
 async function tapSide(page: Page, label: string): Promise<void> {
@@ -159,6 +159,8 @@ test('the target range misses, hits, and follows a math level', async ({ page })
   await enterDoor(page, 'targets', 'targets')
   const math = await page.evaluate(() => window.__lanternvale!.over!.targetNeed())
   expect(math?.mode).toBe('math')
+  expect(await page.evaluate(() => window.__lanternvale!.over!.controls().exit)).toBeNull()
+  await page.evaluate(() => window.__lanternvale!.over!.solveOpenGame())
   const leave = await page.evaluate(() => window.__lanternvale!.over!.controls().exit)
   if (leave) await page.mouse.click(leave.x + leave.w / 2, leave.y + leave.h / 2)
 })

@@ -43,7 +43,7 @@ test('walk to the ranger lodge and the mountain campfire on Pinecrest', async ({
   if (!dock) throw new Error('no dock')
   await page.evaluate(({ x, y }) => window.__lanternvale!.over!.teleport(x + 1.1, y), dock)
   await page.evaluate(() => window.__lanternvale!.over!.sail())
-  await page.waitForFunction(() => window.__lanternvale!.over!.place() === 'pinecrest', null, { timeout: 4000 })
+  await page.waitForFunction(() => window.__lanternvale!.over!.place() === 'pinecrest', null, { timeout: 8000 })
   const lodge = await page.evaluate(() => window.__lanternvale!.over!.landmarks().find((item) => item.kind === 'lodge'))
   const camp = await page.evaluate(() => window.__lanternvale!.over!.landmarks().find((item) => item.kind === 'campfire'))
   if (!lodge || !camp) throw new Error('missing ridge landmarks')

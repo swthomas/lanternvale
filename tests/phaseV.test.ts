@@ -15,7 +15,8 @@ test('find-a-letter quests hide the target letter from the visible prompt', () =
       assert.equal(shown === round.answer || shown === `Find ${round.answer}`, false)
     }
   }
-  assert.equal(visibleQuestPrompt('Count 6', '6'), 'Count 6')
+  assert.equal(visibleQuestPrompt('How many?', '6'), 'How many?')
+  assert.equal(visibleQuestPrompt('Pop 6 balloons!', '6'), 'Pop 6 balloons!')
   assert.equal(visibleQuestPrompt('apple', 'A'), 'apple')
   assert.equal(visibleQuestPrompt('The rain fell on the boat.', 'rain'), 'The rain fell on the boat.')
 })

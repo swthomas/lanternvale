@@ -46,7 +46,7 @@ test('levels 13 to 16 render their prompts', async ({ page }) => {
   await page.locator('#hero-boy').click()
   await page.waitForFunction(() => document.body.dataset.mode === 'explore')
   const sentence = await page.evaluate(() => window.__lanternvale!.over!.laterPrompt())
-  expect(sentence?.text).toBe('Count 6')
+  expect(sentence?.text).toBe('Pop 6 balloons!')
 })
 
 test('grown-ups can turn the microphone on, and a missing mic stays calm', async ({ page }) => {

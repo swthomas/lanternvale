@@ -1,0 +1,61 @@
+/** Place a dock and its boat in open water, with a straight pier that stops at the dock edge. */
+import { distanceToPolygon, pointInPolygon, type Bridge, type Road } from './map.ts'
+
+export const HARBOR_DOCK_HALF = 1.98
+
+export type HarborPier = {
+  dock: { x: number; y: number }
+  boat: { x: number; y: number }
+  shore: { x: number; y: number }
+  join: { x: number; y: number }
+  bridge: Bridge
+  road: Road
+}
+
+function inWater(island: { x: number; y: number }[], x: number, y: number): boolean {
+  return !pointInPolygon(island, x, y)
+}
+
+/** Walk from a land hint toward open water, then park the dock offshore. */
+export function placeHarbor(
+  island: { x: number; y: number }[],
+  landX: number,
+  landY: number,
+  waterDx: number,
+  halfW = HARBOR_DOCK_HALF,
+): HarborPier {
+  const dir = waterDx < 0 ? -1 : 1
+  let shoreX = landX
+  for (let step = 0; step < 80; step++) {
+    const x = landX + dir * step * 0.1
+    if (inWater(island, x, landY) && distanceToPolygon(island, x, landY) > 0.15) {
+      shoreX = x - dir * 0.35
+      break
+    }
+    shoreX = x
+  }
+  const join = { x: shoreX + dir * 2.4, y: landY }
+  const dock = { x: join.x + dir * halfW, y: landY }
+  const boat = { x: dock.x + dir * 1.35, y: landY + 1.15 }
+  const shore = { x: shoreX, y: landY }
+  return {
+    dock,
+    boat,
+    shore,
+    join,
+    bridge: { x1: shore.x, y1: shore.y, x2: join.x, y2: join.y, half: 0.5 },
+    road: { points: [shore, join], half: 0.5, kind: 'path', salt: 1.7, bridge: true },
+  }
+}
+
+export function onHarborDeck(
+  props: { kind: string; x: number; y: number }[],
+  x: number,
+  y: number,
+): boolean {
+  for (const prop of props) {
+    if (prop.kind !== 'dock' && prop.kind !== 'sail') continue
+    if (Math.abs(y - prop.y) <= 0.58 && Math.abs(x - prop.x) <= HARBOR_DOCK_HALF + 0.15) return true
+  }
+  return false
+}

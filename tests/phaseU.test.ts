@@ -25,7 +25,8 @@ function assertTrailsMeetBridges(map: OverMap): void {
       { x: bridge.x1, y: bridge.y1, ix: ux, iy: uy },
       { x: bridge.x2, y: bridge.y2, ix: -ux, iy: -uy },
     ]) {
-      const meets = map.roads.some((road) => {
+      const meetsDock = map.props.some((prop) => (prop.kind === 'dock' || prop.kind === 'sail') && Math.hypot(prop.x - end.x, prop.y - end.y) < 2.3)
+      const meets = meetsDock || map.roads.some((road) => {
         if (road.bridge) return false
         const line = roadLine(road)
         const tip = [line[0], line[line.length - 1]]

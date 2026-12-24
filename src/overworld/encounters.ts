@@ -22,6 +22,7 @@ export type ChoiceRound = {
   prompt: string
   answer: string
   choices: string[]
+  pop?: number
 }
 
 export type EncounterGame = {
@@ -54,7 +55,7 @@ function mathPrompt(level: number, index: number): { prompt: string; answer: num
   const tier = tierFor(level)
   if (tier === 1) {
     const answer = 2 + ((index * 2) % 8)
-    return { prompt: `Count ${answer}`, answer }
+    return { prompt: `Pop ${answer} balloons!`, answer }
   }
   if (tier === 2) {
     const a = 4 + index
@@ -84,7 +85,8 @@ export function chestRounds(level: number, rng: () => number = Math.random): Cho
       choices.add(String(Math.max(0, item.answer + (n % 2 === 0 ? n : -n))))
       n += 1
     }
-    return { prompt: item.prompt, answer, choices: shuffle([...choices], rng) }
+    const pop = ridgeStage(level) === 1 ? item.answer : undefined
+    return { prompt: item.prompt, answer, choices: shuffle([...choices], rng), pop }
   })
 }
 
@@ -95,19 +97,19 @@ const LODGE_POOL: Record<1 | 2 | 3 | 4, { prompt: string; answer: string; choice
     { prompt: 'Listen and find the letter!', answer: 'A', choices: ['A', 'I', 'O'] },
   ],
   2: [
-    { prompt: 'Which word is map?', answer: 'map', choices: ['map', 'sun', 'pot'] },
-    { prompt: 'Which word is hen?', answer: 'hen', choices: ['hen', 'hat', 'pig'] },
-    { prompt: 'Which word is dog?', answer: 'dog', choices: ['dog', 'dig', 'dad'] },
+    { prompt: 'Listen and find the word!', answer: 'map', choices: ['map', 'sun', 'pot'] },
+    { prompt: 'Listen and find the word!', answer: 'hen', choices: ['hen', 'hat', 'pig'] },
+    { prompt: 'Listen and find the word!', answer: 'dog', choices: ['dog', 'dig', 'dad'] },
   ],
   3: [
-    { prompt: 'Which word is ship?', answer: 'ship', choices: ['ship', 'shop', 'chip'] },
-    { prompt: 'Which word is frog?', answer: 'frog', choices: ['frog', 'flag', 'from'] },
-    { prompt: 'Which word is drum?', answer: 'drum', choices: ['drum', 'drop', 'trip'] },
+    { prompt: 'Listen and find the word!', answer: 'ship', choices: ['ship', 'shop', 'chip'] },
+    { prompt: 'Listen and find the word!', answer: 'frog', choices: ['frog', 'flag', 'from'] },
+    { prompt: 'Listen and find the word!', answer: 'drum', choices: ['drum', 'drop', 'trip'] },
   ],
   4: [
-    { prompt: 'Which word is cake?', answer: 'cake', choices: ['cake', 'cane', 'lake'] },
-    { prompt: 'Which word is star?', answer: 'star', choices: ['star', 'stop', 'stir'] },
-    { prompt: 'Which word is rain?', answer: 'rain', choices: ['rain', 'rail', 'ran'] },
+    { prompt: 'Listen and find the word!', answer: 'cake', choices: ['cake', 'cane', 'lake'] },
+    { prompt: 'Listen and find the word!', answer: 'star', choices: ['star', 'stop', 'stir'] },
+    { prompt: 'Listen and find the word!', answer: 'rain', choices: ['rain', 'rail', 'ran'] },
   ],
 }
 
@@ -120,7 +122,7 @@ function campPrompt(level: number, index: number): { prompt: string; answer: num
   const stage = ridgeStage(level)
   if (stage === 1) {
     const answer = 3 + index * 2
-    return { prompt: `Count ${answer}`, answer, count: answer }
+    return { prompt: 'How many?', answer, count: answer }
   }
   if (stage === 2) {
     const stories = [

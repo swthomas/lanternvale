@@ -43,7 +43,7 @@ async function enterTreehouse(page: Page): Promise<void> {
   } finally {
     await page.keyboard.up('ArrowDown')
   }
-  await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
+  await page.waitForFunction(() => document.body.dataset.hut === 'play')
 }
 
 async function tapLetter(page: Page, wanted: boolean): Promise<void> {
@@ -83,6 +83,9 @@ test('the treehouse reel can miss, catch, hear again, leave, and come back', asy
   expect(hear).toBeTruthy()
   if (hear) await page.mouse.click(hear.x + hear.w / 2, hear.y + hear.h / 2)
   await expect(page.locator('body')).toHaveAttribute('data-reel', 'play')
+  expect(await page.evaluate(() => window.__lanternvale!.over!.controls().exit)).toBeNull()
+  await page.evaluate(() => window.__lanternvale!.over!.solveOpenGame())
+  await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
   const exit = await page.evaluate(() => window.__lanternvale!.over!.controls().exit)
   expect(exit).toBeTruthy()
   if (exit) await page.mouse.click(exit.x + exit.w / 2, exit.y + exit.h / 2)

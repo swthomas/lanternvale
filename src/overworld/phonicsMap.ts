@@ -17,6 +17,8 @@ import {
   type Road,
 } from './map.ts'
 import { soundRound } from './phonics.ts'
+import { clearBuildingPads, padsForProps } from './buildingPads.ts'
+import { placeHarbor } from './harborMap.ts'
 
 const W = 78
 const H = 50
@@ -505,9 +507,13 @@ export function buildPhonicsWorld(): OverMap {
     }
   }
   if (sail) {
-    props.push({ x: sail.x, y: sail.y, kind: 'sail', scale: 1 })
-    const trail = bend({ id: 'camp', x: 15, y: 20 }, { id: 'sail', x: sail.x + 0.8, y: sail.y }, 4, 0.3)
+    const harbor = placeHarbor(island, sail.x, sail.y, -1)
+    props.push({ x: harbor.dock.x, y: harbor.dock.y, kind: 'sail', scale: 1 })
+    props.push({ x: harbor.boat.x, y: harbor.boat.y, kind: 'boat', scale: 0.95 })
+    bridges.push(harbor.bridge)
+    const trail = bend({ id: 'camp', x: 15, y: 20 }, { id: 'sail', x: harbor.shore.x, y: harbor.shore.y }, 4, 0.3)
     roads.push({ points: trail, half: 0.5, kind: 'path', salt: 1.4, bridge: false })
+    roads.push(harbor.road)
     for (let i = 0; i < trail.length - 1; i++) {
       const a = trail[i]!
       const b = trail[i + 1]!
@@ -537,6 +543,7 @@ export function buildPhonicsWorld(): OverMap {
     solid[at(cell.x, cell.y)] = false
     fluid[at(cell.x, cell.y)] = false
   }
+  clearBuildingPads({ w: W, h: H, solid, fluid, trees, bushes }, padsForProps(props, houses), houses)
   for (let i = bushes.length - 1; i >= 0; i--) {
     const bush = bushes[i]
     if (MEADOW_PICTURES.some((spot) => Math.hypot(bush.x + 0.5 - spot.x, bush.y + 0.5 - spot.y) < 2.3)) bushes.splice(i, 1)

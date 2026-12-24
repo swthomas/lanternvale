@@ -28,7 +28,7 @@ test('five correct matches earn three basketball shots', () => {
   assert.equal(noteMatchCorrect(5).shotsGained, 0)
 })
 
-test('match choices use only letters already found, in the other case', () => {
+test('match choices use only letters already found, in the same case', () => {
   const rng = mulberry32(3)
   const known = ['A', 'B', 'C', 'D']
   for (let i = 0; i < 20; i++) {
@@ -38,7 +38,8 @@ test('match choices use only letters already found, in the other case', () => {
     assert.equal(new Set(item.choices).size, item.choices.length)
     for (const choice of item.choices) {
       assert.ok(known.includes(choice.toUpperCase()))
-      assert.equal(choice === choice.toUpperCase(), item.shownCase === 'lower')
+      assert.equal(choice, choice.toUpperCase())
+      assert.equal(item.shown, item.answer)
     }
     assert.equal(matchOk(item, item.answer), true)
     const wrong = item.choices.find((choice) => choice !== item.answer)

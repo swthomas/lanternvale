@@ -37,6 +37,8 @@ export interface RewardRound extends CourtInput {
   press(point: RewardPoint | null): void
   /** Where the correct letter is, so a key or the demo hand can point at it. */
   guide(): RewardPoint | null
+  /** Basketball exposes the spoken letter and hoop taps for tests. */
+  need?: () => { target: string; hoops: { letter: string; x: number; y: number; r: number }[]; phase: string; score: number; done: boolean }
   stop(): void
   draw(g: CanvasRenderingContext2D, w: number, h: number): void
   finished(): boolean

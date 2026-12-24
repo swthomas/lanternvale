@@ -82,7 +82,7 @@ export type QuestRound = {
   answer: string
   find: string
   speak: string
-  kind: 'word' | 'add' | 'take' | 'missing' | 'skip' | 'array' | 'story'
+  kind: 'word' | 'add' | 'take' | 'missing' | 'skip' | 'array' | 'story' | 'pop' | 'howmany'
   a: number
   b: number
   story: string

@@ -7,7 +7,9 @@ const CONFUSABLE = new Set(['B', 'D', 'P', 'Q'])
 export const REEL_ROUNDS = 5
 export const REEL_DROP = 0.4
 export const REEL_PULL = 0.7
-export const REEL_SPLASH = 0.34
+export const REEL_THRASH = 0.5
+export const REEL_FLEE = 0.42
+export const REEL_SPLASH = REEL_THRASH + REEL_FLEE
 
 export type ReelMode = 'name' | 'sound'
 
@@ -110,9 +112,9 @@ export function pickReelTarget(lesson: ReelLesson, rng: () => number): string {
   return pool[index] ?? 'A'
 }
 
-function glyphFor(letter: string, mode: ReelMode, rng: () => number): string {
+function glyphFor(letter: string, mode: ReelMode, _rng: () => number): string {
   if (mode === 'sound') return letter.toLowerCase()
-  return rng() < 0.5 ? letter : letter.toLowerCase()
+  return letter.toUpperCase()
 }
 
 function distractors(target: string, pool: string[], streak: number, rng: () => number): string[] {

@@ -10,13 +10,16 @@ import { CAMP_COINS, campCount, currentEncounter, encounterBoxes, LODGE_COINS, r
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { ADD_ROUNDS, COUNT_ROUNDS, DIGRAPH_ROUNDS, TAKE_ROUNDS, digraphAnswer, mathAnswer, mathRoundCount } from './mathLevels'
 import { L13_SOUNDS, L13_WORDS, L14_BLENDS, L15_ROUNDS, L16_ROUNDS, isQuestLevel, l13Sound, l13Word, l14Round, l15Round, l16Round, questFindLabels, questRound, questRounds } from './laterLevels'
+import { lighthouseCountNeed } from './curriculum'
+import { finishHarborCount, harborPrompt, startHarbor, tapHarbor, tickHarbor, type HarborGame } from './harborGame'
+import { SLOW_DOWN, freshGuard, noteHit, noteMiss, type GuessGuard } from './guessGuard'
 import { barnBoxes, currentBarn, hitBarn, startBarn, tapBarn, tickBarn, type BarnGame } from './barnGame'
 import { bakeryBoxes, currentBakery, hitBakery, startBakery, tapBakery, tickBakery, type BakeryGame } from './bakeryGame'
 import { builderSlotLayout, builderTileBoxes, currentBuilder, hitBuilderTile, startBuilder, tapBuilder, tickBuilder, type BuilderGame } from './wordBuilder'
 import { hitTarget, startTargets, tapTarget, targetBoxes, tickTargets, type TargetGame } from './targetGame'
 import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHeroPortrait, drawHint, drawPaintedHero, drawRoom, drawSafariPreview, drawWordPicture, islandArtReady, loadIslandArt, outpostArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
-import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startPracticeVisit, startVisit, tickVisit, type HutVisit } from './hutGame'
+import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, porchUnderfoot, startPracticeVisit, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { LISTEN_LETTER, singleLetter, visibleQuestPrompt } from './listenPrompt'
 import { fishLetterPoint } from './fishLetter'
@@ -27,11 +30,12 @@ import { SEA_COLOR, drawAnimatedFoam } from './pathPaint'
 import { buildStory, type StoryArt, type StoryTheme, type StoryWho } from './story'
 import { canStand, followCamera, clampCamera, findPath, newBody, step, type Body } from './physics'
 import { dwell, newProgress, spotNear, spotUnderfoot, takeCoins, DWELL_SECONDS, type Progress } from './rules'
-import { lettersToDraw, themeById } from './letterThemes'
+import { themeById } from './letterThemes'
 import { buildDailyQuest, claimDailyBonus, dailyComplete, freshDaily, localDate, markDailyStep, stepMatches, trickyFocus, type DailyQuest } from './dailyQuest'
 import { Sfx } from './sfx'
 import { createReward, type RewardId, type RewardRound } from '../reward/registry'
 import { chooseShopItem, cleanWardrobe, SHOP_ITEMS, shopBoxes, type CompanionId, type HatId } from '../shop'
+import { finishPop, POP_BALLOONS, poppedCount, startPop, tapBalloon, type PopGame } from './popBalloons'
 
 export type AlphabetEvent = {
   kind: 'correct' | 'wrong' | 'hint' | 'done'
@@ -214,6 +218,9 @@ export class Overworld {
   chestOpened = false
   encounter: EncounterGame | null = null
   sailWait = 0
+  private sailSpan = 2.8
+  private sailThen: 'travel' | 'harbor' | null = null
+  private guard: GuessGuard = freshGuard()
   sailTo: 'lanternvale' | 'pinecrest' | null = null
   onEncounter: ((event: { kind: 'ask' | 'hear' | 'right' | 'wrong' | 'done'; prompt: string; encounter: EncounterKind }) => void) | null = null
   encounterBoxes: { id: string; x: number; y: number; w: number; h: number }[] = []
@@ -260,6 +267,14 @@ export class Overworld {
   digraphSpots: { n: string; x: number; y: number }[] = []
   mathSpots: { n: string; x: number; y: number }[] = []
   laterSpots: { n: string; x: number; y: number }[] = []
+  pop: PopGame | null = null
+  private popBoxes: { i: number; x: number; y: number; r: number }[] = []
+  private popBurst: number[] = Array.from({ length: 10 }, () => 0)
+  private popFinish: { x: number; y: number; w: number; h: number } | null = null
+  private lightPop = false
+  harbor: HarborGame | null = null
+  private harborBoxes: { id: string; x: number; y: number; w: number; h: number }[] = []
+  private chestPop: PopGame | null = null
   soundIndex = 0
   wordIndex = 0
   wordStep = 0
@@ -427,10 +442,10 @@ export class Overworld {
     }
     if (level >= 2 && level <= 65) {
       if (fresh) this.mathIndex = 0
-      const meadow = this.map.letters.filter((cell) => cell.area === 'meadow')
+      const meadow = this.map.letters.filter((cell) => cell.area === 'meadow' && canStand(this.map, cell.x + 0.5, cell.y + 0.5))
       const labels = questFindLabels(level)
       this.laterSpots = labels.map((glyph, index) => {
-        const cell = meadow[index] ?? meadow[0]
+        const cell = meadow[index % Math.max(1, meadow.length)] ?? meadow[0]
         return { n: glyph, x: cell?.x ?? 40, y: cell?.y ?? 32 }
       })
     } else if (level === 9 || level === 10 || level === 12) {
@@ -479,6 +494,38 @@ export class Overworld {
     }
     this.blend = null
     this.syncGate()
+    this.syncPop()
+  }
+
+  private syncPop(): void {
+    const round = this.level >= 2 ? questRound(this.level, this.mathIndex) : null
+    if (round?.kind === 'pop') {
+      if (!this.pop || this.pop.need !== round.a || this.pop.done) this.pop = startPop(round.a)
+      document.body.dataset.hut = 'play'
+      document.body.dataset.pop = 'play'
+      document.body.dataset.prompt = round.text
+      document.body.dataset.level = String(this.level)
+    } else {
+      this.pop = null
+      delete document.body.dataset.pop
+    }
+  }
+
+  popNeed(): { need: number; popped: number; message: string; done: boolean } | null {
+    const game = this.pop ?? this.chestPop
+    return game ? { need: game.need, popped: poppedCount(game), message: game.message, done: game.done } : null
+  }
+
+  howmanyChoices(): { n: string; x: number; y: number }[] {
+    const round = questRound(this.level, this.mathIndex)
+    if (!round || round.kind !== 'howmany') return []
+    const answer = Number(round.answer)
+    const labels = [answer, Math.max(1, answer - 1), answer + 1].filter((n, i, all) => all.indexOf(n) === i).map(String)
+    const meadow = this.map.letters.filter((cell) => cell.area === 'meadow')
+    return labels.map((n, index) => {
+      const cell = meadow[index] ?? meadow[0]
+      return { n, x: cell?.x ?? 40, y: cell?.y ?? 32 }
+    })
   }
 
   /** Stand a couple of steps from a meadow letter so the whole post is on screen. */
@@ -547,7 +594,22 @@ export class Overworld {
     return word?.letters[this.wordStep] ?? null
   }
 
+  /** The pickup the child should see and walk to. Quest levels use the spoken target, not the old listen letter. */
+  activePickup(): { n: string; x: number; y: number } | null {
+    if (this.level >= 2 && this.level <= 65) {
+      if (questRound(this.level, this.mathIndex)?.kind === 'pop') return null
+      const need = this.laterNeed()
+      const spot = need ? this.laterSpots.find((item) => item.n === need) : null
+      return spot ? { n: spot.n, x: spot.x, y: spot.y } : null
+    }
+    const letter = this.shownLetter()
+    if (!letter) return null
+    const cell = this.map.letters.find((item) => item.letter === letter)
+    return cell ? { n: cell.letter, x: cell.x, y: cell.y } : null
+  }
+
   private shownLetter(): string | null {
+    if (this.level >= 2 && this.level <= 65) return this.laterNeed()
     if (this.level === 2) return listenTarget(this.listen)
     if (this.level === 3 || this.level === 5 || (this.level === 13 && this.soundIndex < L13_SOUNDS.length)) return this.currentSound()
     if (this.level === 4 || this.level === 6 || this.level === 13) return this.currentWordLetter()
@@ -697,6 +759,55 @@ export class Overworld {
     this.enterLevel(1)
   }
 
+  private noteHit(): void {
+    this.guard = noteHit(this.guard)
+  }
+
+  private noteGuessMiss(choices = 3): void {
+    const stepped = noteMiss(this.guard, choices)
+    this.guard = stepped.guard
+    if (!stepped.reset) return
+    this.toast(SLOW_DOWN, 2600)
+    document.body.dataset.slowdown = '1'
+    this.restartMiniGame()
+  }
+
+  private restartMiniGame(): void {
+    this.guard = freshGuard()
+    if (this.visit) this.visit = startVisit(this.visit.door, Math.random, this.level)
+    else if (this.twins) this.twins = startTwins(Math.random, this.level)
+    else if (this.reel) this.reel = startReel(this.reelLesson())
+    else if (this.builder) this.builder = startBuilder(Math.random, this.level)
+    else if (this.targets) this.targets = startTargets(this.reelLesson())
+    else if (this.barn) this.barn = startBarn(this.level)
+    else if (this.bakery) this.bakery = startBakery(this.level)
+    else if (this.harbor) this.harbor = startHarbor(this.level)
+    else if (this.pop) this.pop = startPop(this.pop.need)
+    else if (this.chestPop) this.chestPop = startPop(this.chestPop.need)
+    else if (this.encounter) this.encounter = startEncounter(this.encounter.kind, this.level)
+    else if (this.mode === 'throws' && this.round) {
+      const id = this.round.id
+      this.round.stop()
+      this.startReward(id)
+    }
+  }
+
+  /** Finish the open mini-game so a test can leave after it is solved. */
+  solveOpenGame(): void {
+    if (this.visit) this.visit = { ...this.visit, done: true, message: 'reward', wait: 0 }
+    if (this.twins) this.twins = { ...this.twins, done: true, message: 'reward', wait: 0 }
+    if (this.builder) this.builder = { ...this.builder, done: true, wait: 0 }
+    if (this.harbor) this.harbor = { ...this.harbor, done: true, caught: 5 }
+    if (this.pop) this.pop = { ...this.pop, done: true, celebrate: 0 }
+    if (this.chestPop) this.chestPop = { ...this.chestPop, done: true, celebrate: 0 }
+    if (this.barn) this.barn = { ...this.barn, done: true }
+    if (this.bakery) this.bakery = { ...this.bakery, done: true }
+    if (this.targets) this.targets = { ...this.targets, done: true }
+    if (this.reel) this.reel = { ...this.reel, done: true }
+    if (this.encounter) this.encounter = { ...this.encounter, done: true }
+    if (this.mode === 'throws' && this.round && !this.round.finished()) this.round.stop()
+  }
+
   toast(text: string, ms = 2200): void {
     this.toastText = text
     this.toastUntil = performance.now() + ms
@@ -722,6 +833,7 @@ export class Overworld {
       hat: this.equippedHat,
       companion: this.equippedCompanion,
       place: this.place,
+      level: this.level,
       bridgeFixed: this.bridgeFixed,
       mateX: this.mate.x,
       mateY: this.mate.y,
@@ -895,6 +1007,7 @@ export class Overworld {
       speak: (letter, intro) => this.onSpeak?.(letter, intro, game),
       hit: () => (game === 'throws' ? this.sfx.swish() : this.sfx.chime()),
       miss: () => {
+        this.noteGuessMiss(3)
         this.sfx.bump()
         if (game === 'throws') this.onAlmost?.()
       },
@@ -962,7 +1075,7 @@ export class Overworld {
   }
 
   landmarks(): { kind: string; x: number; y: number }[] {
-    return this.map.props.filter((prop) => prop.kind === 'sail' || prop.kind === 'chest' || prop.kind === 'lodge' || prop.kind === 'campfire').map((prop) => ({ kind: prop.kind, x: prop.x, y: prop.y }))
+    return this.map.props.filter((prop) => prop.kind === 'sail' || prop.kind === 'dock' || prop.kind === 'boat' || prop.kind === 'chest' || prop.kind === 'lodge' || prop.kind === 'campfire').map((prop) => ({ kind: prop.kind, x: prop.x, y: prop.y }))
   }
 
   encounterNeed(): { kind: EncounterKind; answer: string; done: boolean; caught: number } | null {
@@ -971,10 +1084,54 @@ export class Overworld {
     return { kind: this.encounter.kind, answer: round?.answer ?? '', done: this.encounter.done, caught: this.encounter.caught }
   }
 
+  private harborDock(): { x: number; y: number } | null {
+    return this.map.props.find((prop) => prop.kind === 'sail' || prop.kind === 'dock') ?? null
+  }
+
+  private nearHarbor(): boolean {
+    const dock = this.harborDock()
+    if (dock && Math.hypot(this.body.x - dock.x, this.body.y - dock.y) < 2.35) return true
+    return this.map.props.some((prop) => prop.kind === 'boat' && Math.hypot(this.body.x - prop.x, this.body.y - prop.y) < 1.15)
+  }
+
+  private openHarbor(): void {
+    this.harbor = startHarbor(this.level)
+    this.doorCool = 1.2
+    this.path = []
+    this.keys = { left: false, right: false, up: false, down: false }
+    this.sfx.door()
+    document.body.dataset.hut = 'play'
+    document.body.dataset.harbor = 'play'
+    this.onHud?.()
+    this.onHarbor?.({ kind: 'ask', prompt: harborPrompt(this.harbor), target: this.harbor.target, mode: this.harbor.mode })
+  }
+
+  onHarbor: ((event: { kind: 'ask' | 'hear' | 'right' | 'wrong' | 'reward'; prompt: string; target: string; mode: string }) => void) | null = null
+
+  harborNeed(): { prompt: string; target: string; mode: string; caught: number; done: boolean } | null {
+    if (!this.harbor) return null
+    return { prompt: harborPrompt(this.harbor), target: this.harbor.target, mode: this.harbor.mode, caught: this.harbor.caught, done: this.harbor.done }
+  }
+
   beginSail(): boolean {
-    if (this.level < 3 || this.sailWait > 0 || this.encounter) return false
+    if (this.sailWait > 0 || this.encounter || this.harbor) return false
+    if (this.level < 3) {
+      this.sailThen = 'harbor'
+      this.sailTo = null
+      this.sailSpan = 2.2
+      this.sailWait = this.sailSpan
+      this.path = []
+      this.keys = { left: false, right: false, up: false, down: false }
+      document.body.dataset.sail = '1'
+      document.body.dataset.hut = 'play'
+      this.sfx.door()
+      this.onHud?.()
+      return true
+    }
+    this.sailThen = 'travel'
     this.sailTo = this.place === 'lanternvale' ? 'pinecrest' : 'lanternvale'
-    this.sailWait = 0.85
+    this.sailSpan = 2.8
+    this.sailWait = this.sailSpan
     this.path = []
     this.keys = { left: false, right: false, up: false, down: false }
     document.body.dataset.sail = '1'
@@ -986,10 +1143,16 @@ export class Overworld {
 
   private finishSail(): void {
     const next = this.sailTo
+    const then = this.sailThen
     this.sailWait = 0
     this.sailTo = null
+    this.sailThen = null
     delete document.body.dataset.sail
     delete document.body.dataset.hut
+    if (then === 'harbor') {
+      this.openHarbor()
+      return
+    }
     if (!next) return
     this.place = next
     this.worldLayer = null
@@ -1000,7 +1163,7 @@ export class Overworld {
     } else {
       this.map = buildPhonicsWorld()
       const dock = this.map.props.find((prop) => prop.kind === 'sail')
-      const stand = dock ? { x: dock.x + 1.3, y: dock.y } : this.map.spawn
+      const stand = dock ? { x: dock.x + 2.5, y: dock.y } : this.map.spawn
       this.body = newBody(stand.x, stand.y)
     }
     this.cam.x = this.body.x
@@ -1018,6 +1181,7 @@ export class Overworld {
     document.body.dataset.hut = 'play'
     document.body.dataset.encounter = kind
     const round = currentEncounter(this.encounter)
+    this.chestPop = round?.pop ? startPop(round.pop) : null
     if (round) this.onEncounter?.({ kind: 'ask', prompt: round.prompt, encounter: kind })
     this.onHud?.()
   }
@@ -1027,6 +1191,7 @@ export class Overworld {
     const kind = this.encounter.kind
     const done = this.encounter.done
     this.encounter = null
+    this.chestPop = null
     this.encounterBoxes = []
     delete document.body.dataset.encounter
     delete document.body.dataset.hut
@@ -1047,27 +1212,27 @@ export class Overworld {
       this.purse += 5
       this.sfx.coin()
       this.onPurse?.()
-      this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.3)
+      this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.7)
     } else if (done && kind === 'lodge') {
       this.noteDaily('lodge')
       this.purse += LODGE_COINS
       this.sfx.cheer()
       this.onPurse?.()
-      this.body = newBody(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y + 1.15)
+      this.body = newBody(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y + 1.7)
     } else if (done && kind === 'campfire') {
       this.noteDaily('campfire')
       this.purse += CAMP_COINS
       this.sfx.coin()
       this.onPurse?.()
-      this.body = newBody(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y + 0.9)
+      this.body = newBody(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y + 1.7)
     } else if (kind === 'bridge') {
       this.body = newBody(27.6, PINE_BRIDGE.y1)
     } else if (kind === 'lodge') {
-      this.body = newBody(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y + 1.15)
+      this.body = newBody(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y + 1.7)
     } else if (kind === 'campfire') {
-      this.body = newBody(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y + 0.9)
+      this.body = newBody(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y + 1.7)
     } else {
-      this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.3)
+      this.body = newBody(PINE_CHEST.x, PINE_CHEST.y + 1.7)
     }
     this.cam.x = this.body.x
     this.cam.y = this.body.y
@@ -1077,7 +1242,11 @@ export class Overworld {
   private pickEncounter(sx: number, sy: number): void {
     if (!this.encounter) return
     if (this.exitBox && sx >= this.exitBox.x && sx <= this.exitBox.x + this.exitBox.w && sy >= this.exitBox.y && sy <= this.exitBox.y + this.exitBox.h) {
-      this.leaveEncounter()
+      if (this.encounter.done) this.leaveEncounter()
+      return
+    }
+    if (this.chestPop) {
+      this.pickPop(sx, sy)
       return
     }
     if (this.hearBox && sx >= this.hearBox.x && sx <= this.hearBox.x + this.hearBox.w && sy >= this.hearBox.y && sy <= this.hearBox.y + this.hearBox.h) {
@@ -1094,9 +1263,11 @@ export class Overworld {
     const tapped = tapEncounter(this.encounter, box.id)
     this.encounter = tapped.game
     if (tapped.event === 'wrong') {
+      this.noteGuessMiss(3)
       this.sfx.bump()
       this.onEncounter?.({ kind: 'wrong', prompt: currentEncounter(this.encounter)?.prompt ?? '', encounter: this.encounter.kind })
     } else if (tapped.event === 'right') {
+      this.noteHit()
       this.sfx.chime()
       this.onEncounter?.({ kind: 'right', prompt: box.id, encounter: this.encounter.kind })
     }
@@ -1108,31 +1279,24 @@ export class Overworld {
       if (this.sailWait <= 0) this.finishSail()
       return
     }
-    if (this.place !== 'pinecrest' || this.doorCool > 0) {
-      if (this.place === 'lanternvale' && this.doorCool <= 0) {
-        const dock = this.map.props.find((prop) => prop.kind === 'sail')
-        if (dock && Math.hypot(this.body.x - dock.x, this.body.y - dock.y) < 0.85) this.beginSail()
-      }
-      return
-    }
-    const dock = this.map.props.find((prop) => prop.kind === 'sail')
-    if (dock && Math.hypot(this.body.x - dock.x, this.body.y - dock.y) < 0.85) {
+    if (this.doorCool <= 0 && this.nearHarbor()) {
       this.beginSail()
       return
     }
+    if (this.place !== 'pinecrest' || this.doorCool > 0) return
     if (!this.bridgeFixed && Math.hypot(this.body.x - 28.3, this.body.y - PINE_BRIDGE.y1) < 0.95) {
       this.openEncounter('bridge')
       return
     }
-    if (this.bridgeFixed && Math.hypot(this.body.x - PINE_CHEST.x, this.body.y - PINE_CHEST.y) < 0.95) {
+    if (this.bridgeFixed && porchUnderfoot(PINE_CHEST.x, PINE_CHEST.y, this.body.x, this.body.y, 1.45, 1.3)) {
       this.openEncounter('chest')
       return
     }
-    if (Math.hypot(this.body.x - PINE_LODGE_PORCH.x, this.body.y - PINE_LODGE_PORCH.y) < 0.85) {
+    if (porchUnderfoot(PINE_LODGE_PORCH.x, PINE_LODGE_PORCH.y, this.body.x, this.body.y)) {
       this.openEncounter('lodge')
       return
     }
-    if (Math.hypot(this.body.x - PINE_CAMP_STAND.x, this.body.y - PINE_CAMP_STAND.y) < 0.85) this.openEncounter('campfire')
+    if (porchUnderfoot(PINE_CAMP_STAND.x, PINE_CAMP_STAND.y, this.body.x, this.body.y, 1.45, 1.3)) this.openEncounter('campfire')
   }
 
   /** Open a five-round beach hut that asks only for these letters. */
@@ -1235,6 +1399,20 @@ export class Overworld {
   private bind(): void {
     window.addEventListener('keydown', (e) => {
       if (!this.running || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.code === 'Escape' && !e.repeat) {
+        if (this.mode === 'throws') {
+          if (this.round?.finished()) this.finishReward()
+          return
+        }
+        if (this.encounter) {
+          if (this.encounter.done) this.leaveEncounter()
+          return
+        }
+        if (this.passportOpen) {
+          this.passportOpen = false
+          return
+        }
+      }
       const k = KEY_MAP[e.code]
       if (!k) return
       e.preventDefault()
@@ -1244,7 +1422,7 @@ export class Overworld {
         return
       }
       if (this.reel) {
-        if (e.code === 'Escape' && !e.repeat) this.leaveReel(this.reel.done)
+        if (e.code === 'Escape' && !e.repeat && this.reel.done) this.leaveReel(true)
         return
       }
       if (this.shopOpen) {
@@ -1252,15 +1430,19 @@ export class Overworld {
         return
       }
       if (this.encounter) {
-        if (e.code === 'Escape' && !e.repeat) this.leaveEncounter()
+        if (e.code === 'Escape' && !e.repeat && this.encounter.done) this.leaveEncounter()
+        return
+      }
+      if (this.harbor) {
+        if (e.code === 'Escape' && !e.repeat && this.harbor.done) this.leaveHarbor(true)
         return
       }
       if (this.builder || this.targets || this.barn || this.bakery) {
         if (e.code === 'Escape' && !e.repeat) {
-          if (this.builder) this.leaveBuilder(this.builder.done)
-          else if (this.targets) this.leaveTargets(this.targets.done)
-          else if (this.barn) this.leaveBarn(this.barn.done)
-          else if (this.bakery) this.leaveBakery(this.bakery.done)
+          if (this.builder?.done) this.leaveBuilder(true)
+          else if (this.targets?.done) this.leaveTargets(true)
+          else if (this.barn?.done) this.leaveBarn(true)
+          else if (this.bakery?.done) this.leaveBakery(true)
         }
         return
       }
@@ -1287,7 +1469,7 @@ export class Overworld {
         return
       }
       if (e.code === 'Escape' && this.mode === 'throws') {
-        this.finishReward()
+        if (this.round?.finished()) this.finishReward()
         return
       }
       this.keys[k] = true
@@ -1324,11 +1506,13 @@ export class Overworld {
         window.addEventListener('pointerup', up)
         return
       }
-      if (this.encounter || this.shopOpen || this.twins || this.visit || this.reel || this.builder || this.targets || this.barn || this.bakery || this.passportOpen) {
+      if (this.harbor || this.pop || this.encounter || this.shopOpen || this.twins || this.visit || this.reel || this.builder || this.targets || this.barn || this.bakery || this.passportOpen) {
         const rect = this.canvas.getBoundingClientRect()
         const sx = ((e.clientX - rect.left) / rect.width) * this.devW
         const sy = ((e.clientY - rect.top) / rect.height) * this.devH
-        if (this.encounter) this.pickEncounter(sx, sy)
+        if (this.harbor) this.pickHarbor(sx, sy)
+        else if (this.pop) this.pickPop(sx, sy)
+        else if (this.encounter) this.pickEncounter(sx, sy)
         else if (this.shopOpen) this.pickShop(sx, sy)
         else if (this.passportOpen) this.pickPassport(sx, sy)
         else if (this.twins) this.pickTwins(sx, sy)
@@ -1429,6 +1613,7 @@ export class Overworld {
       return
     }
     if (this.encounter) {
+      if (this.chestPop) this.popBurst = this.popBurst.map((life) => Math.max(0, life - dt))
       const before = this.encounter.index
       const wasDone = this.encounter.done
       this.encounter = tickEncounter(this.encounter, dt)
@@ -1467,6 +1652,34 @@ export class Overworld {
       }
       return
     }
+    if (this.harbor) {
+      const before = this.harbor.caught
+      this.harbor = tickHarbor(this.harbor, dt, this.level)
+      if (this.harbor.done && before < this.harbor.caught) this.onHarbor?.({ kind: 'reward', prompt: '', target: '', mode: this.harbor.mode })
+      else if (this.harbor.caught !== before && !this.harbor.done) this.onHarbor?.({ kind: 'ask', prompt: harborPrompt(this.harbor), target: this.harbor.target, mode: this.harbor.mode })
+      return
+    }
+    if (this.pop) {
+      this.popBurst = this.popBurst.map((life) => Math.max(0, life - dt))
+      if (this.pop.done) {
+        this.pop.celebrate = Math.max(0, this.pop.celebrate - dt)
+        if (this.pop.celebrate <= 0) {
+          if (this.lightPop) {
+            this.leaveLightPop(true)
+            return
+          }
+          this.mathIndex += 1
+          this.pop = null
+          delete document.body.dataset.pop
+          delete document.body.dataset.hut
+          const total = questRounds(this.level).length
+          if (this.mathIndex >= total) this.onLevelComplete?.(this.level)
+          else this.syncPop()
+          this.onHud?.()
+        }
+      }
+      return
+    }
     if (this.bakery) {
       const before = this.bakery.index
       const wasDone = this.bakery.done
@@ -1488,6 +1701,7 @@ export class Overworld {
         this.sfx.chime()
         this.onTargets?.({ kind: 'hit', label: stepped.event.label, mode: this.targets.mode, prompt: this.targets.prompt })
       } else if (stepped.event?.kind === 'wrong') {
+        this.noteGuessMiss(3)
         this.sfx.boing()
         this.onTargets?.({ kind: 'wrong', label: stepped.event.label, mode: this.targets.mode, prompt: this.targets.prompt })
       } else if (!this.targets.done && !this.targets.shot && this.targets.wait <= 0 && this.targetAsked !== this.targets.round) {
@@ -1908,19 +2122,6 @@ export class Overworld {
   }
 
   laterNeed(): string | null {
-    if (this.level === 13) {
-      if (this.soundIndex < L13_SOUNDS.length) {
-        const sound = l13Sound(this.soundIndex)
-        return sound === 'Q' ? 'Qu' : sound
-      }
-      return l13Word(this.wordIndex)?.word ?? null
-    }
-    if (this.level === 14) return l14Round(this.mathIndex)?.blend ?? null
-    if (this.level === 15) {
-      const round = l15Round(this.mathIndex)
-      return round ? String(round.answer) : null
-    }
-    if (this.level === 16) return l16Round(this.mathIndex)?.target ?? null
     if (this.level >= 2 && this.level <= 65) return questRound(this.level, this.mathIndex)?.find ?? null
     return null
   }
@@ -2018,9 +2219,19 @@ export class Overworld {
   }
 
   private stepLater(): void {
+    if (this.pop) return
+    const round = questRound(this.level, this.mathIndex)
+    if (round?.kind === 'howmany') {
+      const hit = this.howmanyChoices().find((spot) => Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) <= 0.72)
+      if (!hit) return
+      if (hit.n !== round.answer) {
+        this.sfx.bump()
+        return
+      }
+    }
     const need = this.laterNeed()
     const spot = this.laterSpots.find((item) => item.n === need)
-    if (!need || !spot || Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) > 0.72) return
+    if (round?.kind !== 'howmany' && (!need || !spot || Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) > 0.72)) return
     this.mathIndex += 1
     this.hop = 0.55
     this.levelCoins += 1
@@ -2037,8 +2248,9 @@ export class Overworld {
     if (finished && this.level === 21) this.level21Done = true
     if (finished && this.level === 22) this.level22Done = true
     if (finished && this.level === 23) this.level23Done = true
-    this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: need, need: this.laterNeed() ?? need, found: this.mathIndex, finished, reward: false })
+    this.onAlphabet?.({ kind: finished ? 'done' : 'correct', letter: need ?? '', need: this.laterNeed() ?? need ?? '', found: this.mathIndex, finished, reward: false })
     if (finished) this.onLevelComplete?.(this.level)
+    else this.syncPop()
   }
 
   mathPrompt(): { level: 9 | 10 | 12 | 15; answer: string; count: number; a: number; b: number; kind: string } | null {
@@ -2401,7 +2613,6 @@ export class Overworld {
       return
     }
     if (door.kind === 'lighthouse') {
-      this.builder = startBuilder(Math.random, this.level)
       this.targets = null
       this.reel = null
       this.visit = null
@@ -2411,6 +2622,18 @@ export class Overworld {
       this.keys = { left: false, right: false, up: false, down: false }
       this.sfx.door()
       document.body.dataset.hut = 'play'
+      const countNeed = lighthouseCountNeed(this.level)
+      if (countNeed) {
+        this.builder = null
+        this.pop = startPop(countNeed)
+        this.lightPop = true
+        document.body.dataset.pop = 'play'
+        document.body.dataset.builder = 'play'
+        this.onHud?.()
+        return
+      }
+      this.lightPop = false
+      this.builder = startBuilder(Math.random, this.level)
       document.body.dataset.builder = 'play'
       this.onHud?.()
       const word = currentBuilder(this.builder)
@@ -2510,6 +2733,12 @@ export class Overworld {
     return { letter: round?.target ?? '', done: this.visit.done }
   }
 
+  twinsNeed(): { target: string; cards: string[]; done: boolean } | null {
+    if (!this.twins) return null
+    const round = currentTwins(this.twins)
+    return { target: round?.target ?? '', cards: round?.cards ?? [], done: this.twins.done }
+  }
+
   private moveCard(dx: number, dy: number): void {
     if (!this.visit) return
     const round = currentRound(this.visit)
@@ -2535,9 +2764,11 @@ export class Overworld {
     this.visit = chooseCard(this.visit, this.visit.cursor)
     if (!round) return
     if (this.visit.message === 'yes') {
+      this.noteHit()
       this.sfx.coin()
       this.onHut?.({ kind: 'right', letter: round.target })
     } else if (this.visit.message === 'try') {
+      this.noteGuessMiss(round.cards.length)
       this.sfx.bump()
       this.onHut?.({ kind: 'wrong', letter: round.target })
     }
@@ -2548,7 +2779,7 @@ export class Overworld {
     if (!this.visit) return
     const exit = this.exitBox
     if (exit && sx >= exit.x && sx <= exit.x + exit.w && sy >= exit.y && sy <= exit.y + exit.h) {
-      this.leaveHut(this.visit.done)
+      if (this.visit.done) this.leaveHut(true)
       return
     }
     const hear = this.hearBox
@@ -2575,8 +2806,9 @@ export class Overworld {
       if (!missed.includes(event.letter)) {
         this.reel = { ...this.reel, lesson: { ...this.reel.lesson, missed: [...missed, event.letter] } }
       }
-      this.noteMiss('letter', event.letter)
+      this.noteGuessMiss(4)
     } else if (event.kind === 'right') {
+      this.noteHit()
       this.sfx.chime()
     } else if (event.kind === 'reward') {
       this.sfx.cheer()
@@ -2585,7 +2817,7 @@ export class Overworld {
   }
 
   private standOutside(door: { x: number; y: number }): void {
-    for (const dy of [0.75, 1.05, 0.5, -0.55, 1.3]) {
+    for (const dy of [1.5, 1.7, 1.35, 1.9, 1.15]) {
       if (!canStand(this.map, door.x, door.y + dy)) continue
       this.body.x = door.x
       this.body.y = door.y + dy
@@ -2692,7 +2924,7 @@ export class Overworld {
     const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
       !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
     if (inside(this.exitBox)) {
-      this.leaveBarn(this.barn.done)
+      if (this.barn.done) this.leaveBarn(true)
       return
     }
     if (inside(this.hearBox)) {
@@ -2709,9 +2941,11 @@ export class Overworld {
     const tapped = tapBarn(this.barn, choice)
     this.barn = tapped.game
     if (tapped.event === 'wrong') {
+      this.noteGuessMiss(3)
       this.sfx.boing()
       this.onBarn?.({ kind: 'wrong', prompt: currentBarn(this.barn)?.prompt ?? '', mode: this.barn.mode })
     } else if (tapped.event === 'right') {
+      this.noteHit()
       this.sfx.chime()
       this.onBarn?.({ kind: 'right', prompt: currentBarn(this.barn)?.prompt ?? '', mode: this.barn.mode })
     }
@@ -2722,7 +2956,7 @@ export class Overworld {
     const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
       !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
     if (inside(this.exitBox)) {
-      this.leaveBakery(this.bakery.done)
+      if (this.bakery.done) this.leaveBakery(true)
       return
     }
     if (inside(this.hearBox)) {
@@ -2739,9 +2973,11 @@ export class Overworld {
     const tapped = tapBakery(this.bakery, choice)
     this.bakery = tapped.game
     if (tapped.event === 'wrong') {
+      this.noteGuessMiss(currentBakery(this.bakery)?.choices.length ?? 3)
       this.sfx.boing()
       this.onBakery?.({ kind: 'wrong', prompt: currentBakery(this.bakery)?.word ?? '', mode: this.bakery.mode })
     } else if (tapped.event === 'right') {
+      this.noteHit()
       this.sfx.chime()
       this.onBakery?.({ kind: 'right', prompt: currentBakery(this.bakery)?.word ?? '', mode: this.bakery.mode })
     }
@@ -2810,7 +3046,7 @@ export class Overworld {
     const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
       !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
     if (inside(this.exitBox)) {
-      this.leaveBuilder(this.builder.done)
+      if (this.builder.done) this.leaveBuilder(true)
       return
     }
     if (inside(this.hearBox)) {
@@ -2827,9 +3063,11 @@ export class Overworld {
     const tapped = tapBuilder(this.builder, letter)
     this.builder = tapped.game
     if (tapped.event?.kind === 'wrong') {
+      this.noteGuessMiss(this.builder.tiles.length)
       this.sfx.boing()
       this.onBuilder?.({ kind: 'wrong', word: currentBuilder(this.builder)?.word ?? '', letter })
     } else if (tapped.event?.kind === 'tap') {
+      this.noteHit()
       this.sfx.chime()
       this.onBuilder?.({ kind: 'tap', word: currentBuilder(this.builder)?.word ?? '', letter })
     } else if (tapped.event?.kind === 'word') {
@@ -2843,7 +3081,7 @@ export class Overworld {
     const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
       !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
     if (inside(this.exitBox)) {
-      this.leaveTargets(this.targets.done)
+      if (this.targets.done) this.leaveTargets(true)
       return
     }
     if (inside(this.hearBox)) {
@@ -2891,6 +3129,14 @@ export class Overworld {
     if (this.shopOpen && this.devW > 0) {
       return this.shopCards.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
     }
+    if (this.twins && this.devW > 0) {
+      const round = currentTwins(this.twins)
+      return this.cardBoxes.map((box, index) => ({ id: round?.cards[index] ?? String(index), label: round?.cards[index] ?? String(index), ...page(box.x, box.y, box.w, box.h) }))
+    }
+    if (this.visit && this.devW > 0) {
+      const round = currentRound(this.visit)
+      return this.cardBoxes.map((box, index) => ({ id: round?.cards[index] ?? String(index), label: round?.cards[index] ?? String(index), ...page(box.x, box.y, box.w, box.h) }))
+    }
     if (this.passportOpen && this.devW > 0) {
       return this.passportVisits.map((box) => ({ id: box.id, label: box.id, ...page(box.x, box.y, box.w, box.h) }))
     }
@@ -2923,7 +3169,7 @@ export class Overworld {
     const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
       !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
     if (inside(this.exitBox)) {
-      this.leaveReel(this.reel.done)
+      if (this.reel.done) this.leaveReel(true)
       return
     }
     if (inside(this.hearBox)) {
@@ -2949,7 +3195,7 @@ export class Overworld {
     this.hearBox = null
     this.bannerBox = null
     if (door) {
-      const outY = door.y + 0.75
+      const outY = door.y + 1.5
       const stand = canStand(this.map, door.x, outY)
       this.body.x = door.x
       this.body.y = stand ? outY : door.y
@@ -2976,9 +3222,9 @@ export class Overworld {
     const door = this.visit.door
     const won = this.visit.done
     const outX = door.x
-    const outY = door.y + 0.75
+    const outY = door.y + 1.5
     this.body.x = canStand(this.map, outX, outY) ? outX : door.x
-    this.body.y = canStand(this.map, outX, outY) ? outY : door.y
+    this.body.y = canStand(this.map, outX, outY) ? outY : door.y + 1.2
     this.cam.x = this.body.x
     this.cam.y = this.body.y
     this.visit = null
@@ -3030,6 +3276,14 @@ export class Overworld {
     }
     if (this.bakery) {
       this.drawBakery()
+      return
+    }
+    if (this.harbor) {
+      this.drawHarbor()
+      return
+    }
+    if (this.pop) {
+      this.drawPop(this.pop)
       return
     }
     if (this.visit) {
@@ -3152,8 +3406,8 @@ export class Overworld {
             ? 'treehouse'
             : prop.kind === 'boat'
               ? 'sailboat'
-              : prop.kind === 'dock'
-                ? 'dock'
+            : prop.kind === 'dock' || prop.kind === 'sail'
+              ? 'dock'
                 : prop.kind === 'falls'
                   ? 'waterfall_cliff'
                   : prop.kind === 'market'
@@ -3174,21 +3428,13 @@ export class Overworld {
           else if (prop.kind === 'barn') this.drawBarnProp(footX, footY, tp)
           else if (prop.kind === 'bakery') this.drawBakeryProp(footX, footY, tp)
           else if (prop.kind === 'outpost') this.drawOutpostProp(footX, footY, tp)
-          else if (prop.kind === 'sail') this.drawSailDock(footX, footY, tp)
+          else if (prop.kind === 'sail') {
+            if (!blitIsland(g, 'dock', footX, footY, tp, 1)) this.drawSailDock(footX, footY, tp)
+          }
           else if (prop.kind === 'chest') this.drawChestProp(footX, footY, tp)
           else if (prop.kind === 'lodge') this.drawLodgeProp(footX, footY, tp)
           else if (prop.kind === 'campfire') this.drawCampProp(footX, footY, tp)
           else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
-          if (prop.kind === 'falls') {
-            g.fillStyle = 'rgba(120, 206, 222, 0.9)'
-            g.beginPath()
-            g.ellipse(footX, footY - tp * 0.02, tp * 0.72, tp * 0.26, 0, 0, Math.PI * 2)
-            g.fill()
-            g.fillStyle = 'rgba(255,255,255,0.55)'
-            g.beginPath()
-            g.ellipse(footX, footY - tp * 0.04, tp * 0.38, tp * 0.1, 0, 0, Math.PI * 2)
-            g.fill()
-          }
         },
       })
     }
@@ -3292,23 +3538,24 @@ export class Overworld {
         },
       })
     }
-    const shown = this.shownLetter()
-    const area = this.letterArea()
-    const pool = area ? this.map.letters.filter((cell) => cell.area === area) : this.map.letters
-    for (const cell of lettersToDraw(pool, shown)) {
-      if (!inView(cell.x, cell.y, 3)) continue
-      items.push({
-        y: cell.y + 0.6,
-        draw: () => this.drawLetter(cell.letter, cell.x, cell.y, false, tp, cell.theme),
-      })
-    }
-    const mathNeed = this.level >= 2 && this.level <= 65 ? this.laterNeed() : null
-    const mathSpot = mathNeed ? this.laterSpots.find((item) => item.n === mathNeed) : null
-    if (mathSpot && inView(mathSpot.x, mathSpot.y, 3)) {
-      items.push({
-        y: mathSpot.y + 0.6,
-        draw: () => this.drawLetter(mathSpot.n, mathSpot.x, mathSpot.y, false, tp, 'post'),
-      })
+    const howmany = this.howmanyChoices()
+    if (howmany.length) {
+      for (const spot of howmany) {
+        if (!inView(spot.x, spot.y, 3)) continue
+        items.push({
+          y: spot.y + 0.6,
+          draw: () => this.drawLetter(spot.n, spot.x, spot.y, false, tp, 'post'),
+        })
+      }
+    } else {
+      const pickup = this.activePickup()
+      if (pickup && inView(pickup.x, pickup.y, 3)) {
+        const theme = this.level >= 2 ? 'post' : this.map.letters.find((cell) => cell.letter === pickup.n)?.theme
+        items.push({
+          y: pickup.y + 0.6,
+          draw: () => this.drawLetter(pickup.n, pickup.x, pickup.y, false, tp, theme),
+        })
+      }
     }
     const hunt = this.hunt
     if (hunt) {
@@ -3340,6 +3587,16 @@ export class Overworld {
     this.heroVeil = false
     for (const it of items) it.draw()
     if (this.heroVeil) this.drawHero()
+    const howmanyTop = this.howmanyChoices()
+    if (howmanyTop.length) {
+      for (const spot of howmanyTop) this.drawLetter(spot.n, spot.x, spot.y, false, this.tilePx, 'post')
+    } else {
+      const topPickup = this.activePickup()
+      if (topPickup) {
+        const theme = this.level >= 2 ? 'post' : this.map.letters.find((cell) => cell.letter === topPickup.n)?.theme
+        this.drawLetter(topPickup.n, topPickup.x, topPickup.y, false, this.tilePx, theme)
+      }
+    }
     this.drawAmbience()
     this.drawLanterns()
 
@@ -3481,14 +3738,8 @@ export class Overworld {
         prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : prop.kind === 'cottage' ? 'cottage' : prop.kind === 'market' ? 'market' : 'gazebo'
       paint(name, prop.x, prop.y)
     }
-    const shown = this.shownLetter()
-    const area = this.letterArea()
-    const pool = area ? this.map.letters.filter((cell) => cell.area === area) : this.map.letters
-    for (const cell of lettersToDraw(pool, shown)) {
-      const token: IslandSpriteName =
-        cell.theme === 'shell' ? 'shell_scallop' : cell.theme === 'rock' ? 'rock_a' : cell.theme === 'post' ? 'post' : cell.theme === 'stump' ? 'stump' : cell.theme === 'stone' ? 'rock_c' : 'coconut'
-      paint(token, cell.x + 0.5, cell.y + 0.82, 0.7)
-    }
+    const pickup = this.activePickup()
+    if (pickup) paint('post', pickup.x + 0.5, pickup.y + 0.82, 0.7)
     return canvas.toDataURL('image/png')
   }
 
@@ -3664,10 +3915,8 @@ export class Overworld {
 
   private drawLetterGuide(): void {
     if (this.mode !== 'roam') return
-    const letter = this.shownLetter()
-    const area = this.letterArea()
-    const pool = area ? this.map.letters.filter((item) => item.area === area) : this.map.letters
-    const cell = letter ? pool.find((item) => item.letter === letter) : undefined
+    const pickup = this.activePickup()
+    const cell = pickup ? { x: pickup.x, y: pickup.y } : null
     if (!cell) return
     const g = this.g
     const tp = this.tilePx
@@ -3740,9 +3989,13 @@ export class Overworld {
     for (const box of boxes) {
       const fish = game.floats.find((float) => float.id === box.id)
       const rising = game.cast?.kind === 'reel' && game.cast.id === box.id ? Math.min(1, game.cast.t / REEL_PULL) : 0
-      const x = box.x
-      const y = box.y + (deckH - 8 - box.y) * rising
-      const face = (fish?.vx ?? 1) >= 0 ? 1 : -1
+      const hookedWrong = game.cast?.kind === 'splash' && game.cast.id === box.id
+      const flee = hookedWrong && game.cast && game.cast.t > 0.5 ? Math.min(1, (game.cast.t - 0.5) / 0.42) : 0
+      const face0 = (fish?.vx ?? 1) >= 0 ? 1 : -1
+      const dart = flee > 0 ? (face0 >= 0 ? 1 : -1) : 0
+      const x = box.x + (hookedWrong && flee === 0 ? Math.sin((game.cast?.t ?? 0) * 36) * box.r * 0.28 : 0) + dart * flee * w * 0.72
+      const y = box.y + (deckH - 8 - box.y) * rising + (hookedWrong && flee === 0 ? Math.cos((game.cast?.t ?? 0) * 30) * box.r * 0.16 : 0) - flee * 18
+      const face = dart !== 0 ? dart : face0
       g.save()
       g.strokeStyle = 'rgba(255,255,255,0.45)'
       g.lineWidth = 2
@@ -3795,12 +4048,18 @@ export class Overworld {
       g.arc(hooked.x - 14, hookY + 10, 16, Math.PI * 1.2, Math.PI * 0.08, true)
       g.stroke()
       if (game.cast.kind === 'splash') {
-        const spread = game.cast.t / 0.34
-        g.strokeStyle = 'rgba(255,255,255,0.7)'
-        g.globalAlpha = 1 - spread
+        const spread = Math.min(1, game.cast.t / 0.5)
+        g.strokeStyle = 'rgba(255,255,255,0.8)'
+        g.globalAlpha = 1 - spread * 0.4
         g.beginPath()
-        g.ellipse(hooked.x, hooked.y + hooked.r * 0.4, hooked.r * (0.4 + spread), hooked.r * 0.2, 0, 0, Math.PI * 2)
+        g.ellipse(hooked.x, hooked.y + hooked.r * 0.4, hooked.r * (0.5 + spread), hooked.r * 0.22, 0, 0, Math.PI * 2)
         g.stroke()
+        if (game.cast.t > 0.5) {
+          g.globalAlpha = 1 - (game.cast.t - 0.5) / 0.42
+          g.beginPath()
+          g.ellipse(hooked.x, hooked.y + hooked.r * 0.2, hooked.r * 0.9, hooked.r * 0.28, 0, 0, Math.PI * 2)
+          g.stroke()
+        }
       }
       if (game.cast.kind === 'reel') {
         g.fillStyle = '#ffd84a'
@@ -3918,7 +4177,7 @@ export class Overworld {
       g.restore()
     }
     const buttons = reelButtons(w, h)
-    this.exitBox = buttons.exit
+    this.exitBox = this.reel?.done ? buttons.exit : null
     this.hearBox = buttons.hear
     const paintButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
       g.save()
@@ -3940,7 +4199,7 @@ export class Overworld {
       g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
       g.restore()
     }
-    paintButton(buttons.exit, 'Exit')
+    if (this.reel?.done) paintButton(buttons.exit, 'Exit')
     paintButton(buttons.hear, 'Hear again')
   }
 
@@ -3994,7 +4253,27 @@ export class Overworld {
     g.restore()
   }
 
-  private paintSideButtons(prompt: string, caught: number, done: boolean, doneText: string): void {
+  /** Hear again stays on listening rounds and hides on math and counting. */
+  hearAgain(): boolean {
+    if (this.bakery) return this.bakery.mode === 'digraph' && !this.bakery.done
+    if (this.barn) return this.barn.mode !== 'bond' && !this.barn.done
+    if (this.targets) return this.targets.mode !== 'math' && !this.targets.done
+    if (this.encounter) return this.encounter.kind !== 'chest' && this.encounter.kind !== 'campfire' && !this.encounter.done
+    if (this.lightPop || this.pop) return false
+    if (this.harbor) return this.harbor.mode !== 'count' && !this.harbor.done
+    if (this.builder || this.reel || this.visit || this.twins) return true
+    if (this.mode === 'throws') return this.round?.id === 'throws' || this.round?.id === 'targets' || this.round?.id === 'fishing'
+    const later = this.laterPrompt()
+    if (this.pop || this.chestPop) return false
+    if (later && (later.kind === 'add' || later.kind === 'take' || later.kind === 'missing' || later.kind === 'skip' || later.kind === 'array' || later.kind === 'pop' || later.kind === 'howmany')) return false
+    return true
+  }
+
+  throwsNeed(): { target: string; hoops: { letter: string; x: number; y: number; r: number }[]; phase: string; score: number; done: boolean } | null {
+    return this.round?.need?.() ?? null
+  }
+
+  private paintSideButtons(prompt: string, caught: number, done: boolean, doneText: string, hear = true): void {
     const g = this.g
     const w = this.devW
     const h = this.devH
@@ -4020,8 +4299,8 @@ export class Overworld {
     g.restore()
     if (done) this.paintCelebration(g, w, h, doneText)
     const buttons = reelButtons(w, h)
-    this.exitBox = buttons.exit
-    this.hearBox = buttons.hear
+    this.exitBox = done ? buttons.exit : null
+    this.hearBox = hear ? buttons.hear : null
     const paintButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
       g.fillStyle = '#8a5a32'
       g.strokeStyle = '#4a2810'
@@ -4036,8 +4315,8 @@ export class Overworld {
       g.textBaseline = 'middle'
       g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
     }
-    paintButton(buttons.exit, 'Exit')
-    paintButton(buttons.hear, 'Hear again')
+    if (done) paintButton(buttons.exit, 'Exit')
+    if (hear) paintButton(buttons.hear, 'Hear again')
   }
 
   private drawBuilder(): void {
@@ -4055,24 +4334,6 @@ export class Overworld {
     const glow = game.glow > 0 ? game.glow : game.done ? 0.85 : 0.12
     this.paintLighthouseScene(g, w, h, slots.y, glow)
     this.paintTierPill(g, w)
-    if (word) {
-      const pic = Math.min(w, h) * 0.13
-      const picY = slots.y - pic * 0.72
-      g.fillStyle = '#fff6e0'
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 3
-      g.beginPath()
-      g.roundRect(w * 0.5 - pic / 2, picY - pic * 0.42, pic, pic * 0.78, 14)
-      g.fill()
-      g.stroke()
-      if (!drawWordPicture(g, word.word, w * 0.5, picY, pic * 0.58)) {
-        g.fillStyle = '#4a2810'
-        g.font = `700 ${Math.round(pic * 0.28)}px "Trebuchet MS", sans-serif`
-        g.textAlign = 'center'
-        g.textBaseline = 'middle'
-        g.fillText(word.word, w * 0.5, picY)
-      }
-    }
     for (let i = 0; i < (word?.letters.length ?? 3); i++) {
       const x = slots.x + i * (slots.size + slots.gap)
       const active = !game.done && i === game.step
@@ -4280,7 +4541,7 @@ export class Overworld {
     this.paintTierPill(g, w)
     if (game.mode === 'math') {
       const groupY = h * 0.22
-      const dot = Math.min(w, h) * 0.028
+      const dot = Math.max(22, Math.min(w, h) * 0.034)
       const span = (count: number) => {
         const cols = Math.min(5, Math.max(1, count))
         return (cols - 1) * dot * 2.3 + dot * 2
@@ -4304,6 +4565,7 @@ export class Overworld {
     const boxes = targetBoxes(game, w, h, this.reduced ? 0 : this.t)
     for (const box of boxes) {
       const bounce = game.bounce > 0 && game.bounceId === box.id ? Math.sin(this.t * 36) * 8 : 0
+      const spin = game.burst > 0 && box.label === game.target ? (0.7 - game.burst) * 1.4 : 0
       const x = box.x + bounce
       g.fillStyle = 'rgba(48, 28, 12, 0.22)'
       g.beginPath()
@@ -4314,36 +4576,40 @@ export class Overworld {
       g.fillStyle = '#c49258'
       g.fillRect(x - 7, box.y + box.r * 0.2, 5, h * 0.16)
       const targetArt = outpostArt('archery-target.webp')
+      g.save()
+      g.translate(x, box.y)
+      g.rotate(spin)
       if (targetArt) {
         const size = box.r * 2.15
         g.imageSmoothingEnabled = true
-        g.drawImage(targetArt, x - size / 2, box.y - size / 2, size, size)
+        g.drawImage(targetArt, -size / 2, -size / 2, size, size)
       } else {
         g.fillStyle = '#fffaf0'
         g.beginPath()
-        g.arc(x, box.y, box.r, 0, Math.PI * 2)
+        g.arc(0, 0, box.r, 0, Math.PI * 2)
         g.fill()
         g.strokeStyle = '#5a3218'
         g.lineWidth = 5
         g.stroke()
         g.fillStyle = '#c44732'
         g.beginPath()
-        g.arc(x, box.y, box.r * 0.68, 0, Math.PI * 2)
+        g.arc(0, 0, box.r * 0.68, 0, Math.PI * 2)
         g.fill()
         g.fillStyle = '#fffaf0'
         g.beginPath()
-        g.arc(x, box.y, box.r * 0.4, 0, Math.PI * 2)
+        g.arc(0, 0, box.r * 0.4, 0, Math.PI * 2)
         g.fill()
         g.fillStyle = '#c44732'
         g.beginPath()
-        g.arc(x, box.y, box.r * 0.16, 0, Math.PI * 2)
+        g.arc(0, 0, box.r * 0.16, 0, Math.PI * 2)
         g.fill()
       }
       g.font = `800 ${Math.round(box.r * (box.label.length > 2 ? 0.38 : 0.52))}px "Trebuchet MS", sans-serif`
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillStyle = '#3a220e'
-      g.fillText(box.label, x, box.y + 1)
+      g.fillText(box.label, 0, 1)
+      g.restore()
       if (game.burst > 0 && box.label === game.target) {
         g.fillStyle = '#ffe08a'
         for (let i = 0; i < 6; i++) {
@@ -4393,7 +4659,7 @@ export class Overworld {
           : singleLetter(game.target)
             ? LISTEN_LETTER
             : `Find ${game.target}`
-    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
+    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin', game.mode !== 'math')
   }
 
   private paintTargetRange(g: CanvasRenderingContext2D, w: number, h: number): void {
@@ -4483,34 +4749,41 @@ export class Overworld {
 
   private paintHayApples(g: CanvasRenderingContext2D, count: number, cx: number, cy: number): void {
     for (let i = 0; i < count; i++) {
-      const x = cx + (i - (count - 1) / 2) * 22
-      g.fillStyle = '#e0b84a'
-      g.beginPath()
-      g.ellipse(x, cy + 6, 9, 5, 0, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#d4543c'
-      g.beginPath()
-      g.arc(x, cy - 2, 7, 0, Math.PI * 2)
-      g.fill()
+      const x = cx + (i - (count - 1) / 2) * 60
+      this.paintToken(g, 'apple', x, cy, 52)
     }
   }
 
-  private paintMuffins(g: CanvasRenderingContext2D, count: number, cx: number, cy: number): void {
-    const muffin = outpostArt('bakery-muffin.webp')
+  /** Big, spaced treats for counting. One row up to 5, then two rows. */
+  private paintCountTray(g: CanvasRenderingContext2D, count: number, cx: number, cy: number, trayW: number): void {
+    const cookie = outpostArt('bakery-cookie.webp') ?? outpostArt('bakery-muffin.webp')
+    const cols = Math.min(5, Math.max(1, count))
+    const rows = Math.ceil(count / cols)
+    const gap = 14
+    const size = Math.max(52, Math.min(64, (trayW - gap * (cols + 1)) / cols))
+    const trayH = rows * size + (rows + 1) * gap
+    g.fillStyle = '#fff8ea'
+    g.strokeStyle = '#8a5a32'
+    g.lineWidth = 3
+    g.beginPath()
+    g.roundRect(cx - trayW / 2, cy - trayH / 2, trayW, trayH, 16)
+    g.fill()
+    g.stroke()
     for (let i = 0; i < count; i++) {
-      const x = cx + (i - (count - 1) / 2) * 16
-      if (muffin) {
-        g.drawImage(muffin, x - 8, cy - 9, 16, 16)
-        continue
+      const col = i % cols
+      const row = Math.floor(i / cols)
+      const rowCount = row === rows - 1 ? count - row * cols : cols
+      const x = cx + (col - (rowCount - 1) / 2) * (size + gap)
+      const y = cy - trayH / 2 + gap + size / 2 + row * (size + gap)
+      if (cookie) {
+        g.imageSmoothingEnabled = true
+        g.drawImage(cookie, x - size / 2, y - size / 2, size, size)
+      } else {
+        g.fillStyle = '#c9843a'
+        g.beginPath()
+        g.arc(x, y, size * 0.42, 0, Math.PI * 2)
+        g.fill()
       }
-      g.fillStyle = '#c9843a'
-      g.beginPath()
-      g.arc(x, cy, 7, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#f0c15a'
-      g.beginPath()
-      g.arc(x, cy - 3, 5, Math.PI, 0)
-      g.fill()
     }
   }
 
@@ -4557,8 +4830,8 @@ export class Overworld {
     this.paintTierPill(g, w)
     const cardY = h * 0.2
     if (round && !game.done) {
-      const cardW = Math.min(240, w * 0.3)
-      const cardH = game.mode === 'bond' ? 86 : 68
+      const cardW = Math.min(game.mode === 'bond' ? 420 : 240, w * (game.mode === 'bond' ? 0.56 : 0.3))
+      const cardH = game.mode === 'bond' ? 128 : 68
       g.fillStyle = '#8a5a32'
       g.beginPath()
       g.roundRect(w / 2 - cardW / 2 - 6, cardY - 6, cardW + 12, cardH + 12, 16)
@@ -4575,7 +4848,7 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText(game.mode === 'bond' ? `Make ${round.total}` : round.prompt, w / 2, cardY + (game.mode === 'bond' ? 28 : cardH / 2))
-      if (game.mode === 'bond') this.paintHayApples(g, round.shown, w / 2, cardY + 60)
+      if (game.mode === 'bond') this.paintHayApples(g, round.shown, w / 2, cardY + 82)
     }
     for (const box of barnBoxes(game, w, h)) {
       const shake = game.shake > 0 ? Math.sin(this.t * 36) * 5 : 0
@@ -4613,7 +4886,7 @@ export class Overworld {
       }
     }
     const prompt = game.done ? 'The barn is sorted!' : game.mode === 'bond' ? 'Which crate finishes it?' : 'Which stall rhymes?'
-    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
+    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin', game.mode !== 'bond')
   }
 
   private drawBakery(): void {
@@ -4634,10 +4907,11 @@ export class Overworld {
       g.fillStyle = '#f3e0b5'
       g.strokeStyle = '#8a5a32'
       g.lineWidth = 3
-      const orderW = Math.min(w * 0.42, 340)
-      const orderH = h * 0.2
+      const counting = game.mode !== 'digraph'
+      const orderW = counting ? Math.min(w * 0.72, 640) : Math.min(w * 0.42, 340)
+      const orderH = counting ? Math.min(h * 0.42, 280) : h * 0.2
       const orderX = w / 2 - orderW / 2
-      const orderY = h * 0.16
+      const orderY = counting ? h * 0.14 : h * 0.16
       g.beginPath()
       g.roundRect(orderX, orderY, orderW, orderH, 8)
       g.fill()
@@ -4667,18 +4941,15 @@ export class Overworld {
         if (after) g.fillText(after, cursor, orderY + orderH * 0.48)
         g.textAlign = 'center'
       } else {
-        g.fillText(round.take === 0 || round.word.includes('+') || round.word.includes('?') || round.word.includes('many') ? round.word : `${round.start} - ${round.take} = ?`, w / 2, orderY + orderH * 0.38)
-        g.fillStyle = '#c49258'
-        g.beginPath()
-        g.roundRect(w / 2 - orderW * 0.32, orderY + orderH * 0.62, orderW * 0.64, 28, 10)
-        g.fill()
-        this.paintMuffins(g, round.start, w / 2, orderY + orderH * 0.72)
+        g.fillText(round.take === 0 || round.word.includes('+') || round.word.includes('?') || round.word.includes('many') ? round.word : `${round.start} - ${round.take} = ?`, w / 2, orderY + orderH * 0.22)
+        this.paintCountTray(g, round.start, w / 2, orderY + orderH * 0.62, orderW * 0.9)
       }
     }
     for (const box of bakeryBoxes(game, w, h)) {
       const shake = game.shake > 0 ? Math.sin(this.t * 36) * 5 : 0
+      const bounce = game.wait > 0 && box.label === round?.answer ? Math.abs(Math.sin((0.7 - game.wait) * 14)) * 12 : 0
       const cx = box.x + box.w / 2 + shake
-      const cy = box.y + box.h / 2
+      const cy = box.y + box.h / 2 - bounce
       const r = Math.min(box.w, box.h) * 0.48
       const treat = outpostArt(game.mode === 'subtract' ? 'bakery-muffin.webp' : 'bakery-cookie.webp')
       if (treat) {
@@ -4709,7 +4980,7 @@ export class Overworld {
       }
     }
     const prompt = game.done ? 'Order complete!' : game.mode === 'digraph' ? 'Which cookie fits?' : round?.word || 'How many are left?'
-    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
+    this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin', game.mode === 'digraph')
   }
 
   private drawRangeProp(footX: number, footY: number, tp: number, g: CanvasRenderingContext2D = this.g): void {
@@ -4816,7 +5087,7 @@ export class Overworld {
     g.restore()
     if (visit.message === 'yes') this.paintCheer(g, w * 0.5, bannerY + bannerH + 8)
     const buttons = reelButtons(w, h)
-    this.exitBox = buttons.exit
+    this.exitBox = visit.done ? buttons.exit : null
     this.hearBox = buttons.hear
     const paintHutButton = (box: { x: number; y: number; w: number; h: number }, label: string) => {
       g.save()
@@ -4838,7 +5109,7 @@ export class Overworld {
       g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
       g.restore()
     }
-    paintHutButton(buttons.exit, 'Exit')
+    if (visit.done) paintHutButton(buttons.exit, 'Exit')
     paintHutButton(buttons.hear, 'Hear again')
     if (visit.done || !round) {
       this.cardBoxes = []
@@ -4984,13 +5255,10 @@ export class Overworld {
 
   private drawHintArrow(): void {
     if (this.mode !== 'roam' || this.visit || this.passportOpen) return
-    const letter = this.shownLetter()
-    const area = this.letterArea()
-    const pool = area ? this.map.letters.filter((item) => item.area === area) : this.map.letters
-    const cell = letter ? pool.find((item) => item.letter === letter) : undefined
-    if (!letter || !cell) return
-    const sx = this.screenX(cell.x + 0.5)
-    const sy = this.screenY(cell.y + 0.45)
+    const pickup = this.activePickup()
+    if (!pickup) return
+    const sx = this.screenX(pickup.x + 0.5)
+    const sy = this.screenY(pickup.y + 0.45)
     const margin = this.tilePx
     const idle = this.idleFor >= 6 && !this.reduced
     if (!idle && sx > margin && sy > margin && sx < this.devW - margin && sy < this.devH - margin) return
@@ -5084,7 +5352,7 @@ export class Overworld {
       g.textBaseline = 'middle'
       g.fillText(`10 + ${prompt.b} = ?`, mid, y + h - 16)
     } else if (prompt.level === 9) {
-      this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), Math.max(8, Math.min(12, h * 0.16)))
+      this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), 22)
     } else if (prompt.level === 12) {
       const r = Math.max(6, Math.min(10, h * 0.12))
       this.paintCountGroup(g, prompt.a, mid, y + h * 0.38, r, 'apple', prompt.b)
@@ -5158,13 +5426,13 @@ export class Overworld {
     const purseLeft = this.devW - tp * 3.6
     const gap = purseLeft - grownRight - 24
     const story = prompt.kind === 'story'
-    const math = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'missing' || prompt.kind === 'skip' || prompt.kind === 'array'
-    const bigMath = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'array'
+    const math = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'missing' || prompt.kind === 'skip' || prompt.kind === 'array' || prompt.kind === 'howmany'
+    const bigMath = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'array' || prompt.kind === 'howmany'
     const listen = !story && !math && visibleQuestPrompt(prompt.text, prompt.answer) === LISTEN_LETTER
     const want = story ? 520 : math ? (bigMath ? 520 : 460) : listen ? 420 : 280
     const fits = gap >= 240
     const w = Math.min(fits ? gap : this.devW - 32, want)
-    const h = story ? 96 : bigMath ? 156 : math ? 112 : 72
+    const h = story ? 96 : bigMath ? 220 : math ? 188 : 72
     let x = this.devW / 2 - w / 2
     if (fits) {
       if (x < grownRight + 10) x = grownRight + 10
@@ -5200,7 +5468,7 @@ export class Overworld {
       g.font = '700 18px "Trebuchet MS", sans-serif'
       lines.slice(0, 2).forEach((line, index) => g.fillText(line, mid, y + 26 + index * 24))
       g.font = '700 15px "Trebuchet MS", sans-serif'
-      g.fillText(`Find ${prompt.answer}`, mid, y + h - 16)
+      g.fillText('Listen and find the word!', mid, y + h - 16)
       document.body.dataset.prompt = prompt.text
       return
     }
@@ -5233,31 +5501,22 @@ export class Overworld {
     h: number,
   ): void {
     const mid = x + w / 2
-    const big = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'array'
-    const frameCell = big ? 20 : 11
-    if (prompt.kind === 'add' || prompt.kind === 'take') {
-      const frameW = frameCell * 5
-      if (prompt.kind === 'add') {
-        const total = frameW * 2 + 18
-        const left = mid - total / 2
-        this.paintMiniFrame(g, prompt.a, left, y + 10, 0, '#e0a020', frameCell)
-        this.paintMiniFrame(g, prompt.b, left + frameW + 18, y + 10, 0, '#d4543c', frameCell)
-      } else {
-        const extra = Math.max(0, prompt.a - 10)
-        const total = frameW + (extra ? 18 + extra * 14 : 0)
-        const left = mid - total / 2
-        this.paintMiniFrame(g, Math.min(10, prompt.a), left, y + 10, Math.max(0, prompt.b - extra), '#e0a020', frameCell)
-        for (let i = 0; i < extra; i++) {
-          const crossed = i >= extra - Math.min(prompt.b, extra)
-          this.paintToken(g, 'apple', left + frameW + 18 + i * 14, y + 24, 14, crossed)
-        }
-      }
+    if (prompt.kind === 'add' && prompt.b > 0) {
+      this.paintCountGroup(g, prompt.a, mid - w * 0.22, y + 58, 22)
+      g.fillStyle = '#4a2810'
+      g.font = '700 28px "Trebuchet MS", sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText('+', mid, y + 58)
+      this.paintCountGroup(g, prompt.b, mid + w * 0.22, y + 58, 22, 'star')
+    } else if (prompt.kind === 'take') {
+      this.paintCountGroup(g, prompt.a, mid, y + 58, 22, 'apple', prompt.b)
     } else if (prompt.kind === 'array') {
-      const cell = 20
+      const cell = 52
       const left = mid - (prompt.b * cell) / 2
       for (let row = 0; row < prompt.a; row++) {
         for (let col = 0; col < prompt.b; col++) {
-          this.paintToken(g, row % 2 === 0 ? 'apple' : 'star', left + col * cell + 8, y + 14 + row * cell, 18)
+          this.paintToken(g, row % 2 === 0 ? 'apple' : 'star', left + col * cell + 26, y + 36 + row * cell, 48)
         }
       }
     } else if (prompt.kind === 'skip') {
@@ -5267,7 +5526,7 @@ export class Overworld {
       g.textBaseline = 'middle'
       g.fillText(prompt.text, mid, y + 32)
     } else {
-      this.paintCountGroup(g, Math.min(prompt.a, 10), mid, y + 28, 6)
+      this.paintCountGroup(g, Math.min(prompt.a, 10), mid, y + 58, 22)
     }
     if (prompt.kind !== 'skip') {
       g.fillStyle = '#4a2810'
@@ -5275,20 +5534,6 @@ export class Overworld {
       g.textAlign = 'center'
       g.textBaseline = 'middle'
       g.fillText(prompt.text, mid, y + h - 18)
-    }
-  }
-
-  private paintMiniFrame(g: CanvasRenderingContext2D, count: number, x: number, y: number, crossed: number, color: string, cell = 11): void {
-    for (let i = 0; i < 10; i++) {
-      const cx = x + (i % 5) * cell
-      const cy = y + Math.floor(i / 5) * cell
-      g.strokeStyle = '#6b3d22'
-      g.lineWidth = 1.5
-      g.strokeRect(cx, cy, cell, cell)
-      if (i < count) {
-        const star = color === '#d4543c'
-        this.paintToken(g, star ? 'star' : 'apple', cx + cell / 2, cy + cell / 2, cell * 0.82, i >= count - crossed)
-      }
     }
   }
 
@@ -5731,15 +5976,207 @@ export class Overworld {
 
   private drawSail(): void {
     const g = this.g
-    g.fillStyle = '#1d6f96'
-    g.fillRect(0, 0, this.devW, this.devH)
+    const w = this.devW
+    const h = this.devH
+    const span = Math.max(0.2, this.sailSpan)
+    const u = Math.max(0, Math.min(1, 1 - this.sailWait / span))
+    const sky = g.createLinearGradient(0, 0, 0, h)
+    sky.addColorStop(0, '#8ec8ea')
+    sky.addColorStop(0.42, '#d7f0ff')
+    sky.addColorStop(0.43, '#3e8eae')
+    sky.addColorStop(1, '#1d6f96')
+    g.fillStyle = sky
+    g.fillRect(0, 0, w, h)
+    g.strokeStyle = 'rgba(255,255,255,0.28)'
+    g.lineWidth = 2
+    for (let i = 0; i < 7; i++) {
+      const y = h * 0.5 + i * 28 + Math.sin(this.t * 1.6 + i) * 4
+      g.beginPath()
+      g.moveTo(0, y)
+      for (let x = 0; x <= w; x += 28) g.lineTo(x, y + Math.sin(x * 0.02 + this.t * 2 + i) * 5)
+      g.stroke()
+    }
+    const boatX = w * (0.18 + u * 0.62)
+    const boatY = h * 0.62 + Math.sin(this.t * 3.2) * 8
+    for (let i = 0; i < 8; i++) {
+      const age = i / 8
+      g.fillStyle = `rgba(255,255,255,${0.38 - age * 0.3})`
+      g.beginPath()
+      g.ellipse(boatX - 36 - i * 16, boatY + 18 + Math.sin(this.t * 4 + i) * 2, 16 - i, 5, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    if (!blitIsland(g, 'sailboat', boatX, boatY + 28, Math.max(28, h * 0.08), 1.15)) {
+      g.fillStyle = '#8a5a32'
+      g.beginPath()
+      g.ellipse(boatX, boatY + 16, 54, 16, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    drawPaintedHero(g, this.hero, 'right', 0, boatX - 6, boatY + 10, Math.max(28, h * 0.07))
     g.fillStyle = '#fff6e0'
     g.font = '700 32px "Trebuchet MS", sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText(this.sailTo === 'pinecrest' ? 'Sailing to Pinecrest Ridge' : 'Sailing to Lanternvale', this.devW / 2, this.devH / 2)
+    const caption = this.sailThen === 'harbor' ? 'Sailing out of the harbor' : this.sailTo === 'pinecrest' ? 'Sailing to Pinecrest Ridge' : 'Sailing to Lanternvale'
+    g.fillText(caption, w / 2, h * 0.16)
     document.body.dataset.sail = '1'
     document.body.dataset.hut = 'play'
+  }
+
+  private leaveLightPop(reward = true): void {
+    if (!this.lightPop) return
+    const done = !!this.pop?.done
+    const door = buildingDoors(this.map).find((item) => item.kind === 'lighthouse')
+    this.pop = null
+    this.lightPop = false
+    this.exitBox = null
+    if (door) this.standOutside(door)
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    delete document.body.dataset.pop
+    delete document.body.dataset.builder
+    if (reward && done) {
+      this.stampBuilding('lighthouse')
+      this.progress.stars += 1
+      this.purse += 1
+      this.sfx.chime()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  private leaveHarbor(reward = true): void {
+    if (!this.harbor) return
+    const done = this.harbor.done
+    const dock = this.harborDock()
+    this.harbor = null
+    this.exitBox = null
+    this.hearBox = null
+    if (dock) {
+      this.body.x = dock.x + 2.5
+      this.body.y = dock.y
+      this.cam.x = this.body.x
+      this.cam.y = this.body.y
+    }
+    this.doorCool = 1.6
+    delete document.body.dataset.hut
+    delete document.body.dataset.harbor
+    if (reward && done) {
+      this.progress.stars += 1
+      this.purse += 1
+      this.sfx.chime()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  private pickHarbor(sx: number, sy: number): void {
+    if (!this.harbor) return
+    const inside = (box: { x: number; y: number; w: number; h: number } | null) =>
+      !!box && sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h
+    if (inside(this.exitBox)) {
+      if (this.harbor.done) this.leaveHarbor(true)
+      return
+    }
+    if (inside(this.hearBox)) {
+      this.onHarbor?.({ kind: 'hear', prompt: harborPrompt(this.harbor), target: this.harbor.target, mode: this.harbor.mode })
+      return
+    }
+    if (this.harbor.done) {
+      this.leaveHarbor(true)
+      return
+    }
+    const hit = this.harborBoxes.find((box) => sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h)
+    if (!hit) return
+    if (this.harbor.mode === 'count' && hit.id === 'finish') {
+      const next = finishHarborCount(this.harbor)
+      this.harbor = next
+      if (next.message === 'Yes!') this.noteHit()
+      else this.noteGuessMiss(3)
+      return
+    }
+    const before = this.harbor
+    this.harbor = tapHarbor(this.harbor, hit.id)
+    if (this.harbor.mode === 'letter') {
+      if (hit.id === before.target) {
+        this.noteHit()
+        this.sfx.chime()
+        this.onHarbor?.({ kind: 'right', prompt: harborPrompt(this.harbor), target: before.target, mode: 'letter' })
+      } else {
+        this.noteGuessMiss(before.choices.length)
+        this.sfx.bump()
+        this.onHarbor?.({ kind: 'wrong', prompt: harborPrompt(this.harbor), target: before.target, mode: 'letter' })
+      }
+    }
+  }
+
+  private drawHarbor(): void {
+    const game = this.harbor
+    if (!game) return
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    document.body.dataset.hut = game.done ? 'reward' : 'play'
+    document.body.dataset.harbor = game.done ? 'reward' : 'play'
+    document.body.dataset.need = game.mode === 'letter' ? game.target : ''
+    g.fillStyle = '#7eb7d6'
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#2f7ea3'
+    g.fillRect(0, h * 0.42, w, h * 0.58)
+    this.harborBoxes = []
+    if (game.mode === 'letter') {
+      game.choices.forEach((letter, index) => {
+        const x = w * (0.22 + index * 0.28)
+        const y = h * 0.58 + Math.sin(this.t * 2.2 + index) * 6
+        const bob = game.shake > 0 ? Math.sin(this.t * 28) * 4 : 0
+        blitIsland(g, 'sailboat', x + bob, y + 36, 42, 1)
+        g.fillStyle = '#fff6e0'
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        g.beginPath()
+        g.roundRect(x - 34, y - 78, 68, 52, 12)
+        g.fill()
+        g.stroke()
+        g.fillStyle = '#24312b'
+        g.font = '700 32px "Trebuchet MS", sans-serif'
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillText(letter, x, y - 52)
+        this.harborBoxes.push({ id: letter, x: x - 50, y: y - 86, w: 100, h: 130 })
+      })
+    } else {
+      game.crates.forEach((on, index) => {
+        const col = index % 4
+        const row = Math.floor(index / 4)
+        const x = w * 0.22 + col * w * 0.18
+        const y = h * 0.42 + row * h * 0.16
+        g.fillStyle = on ? '#e0a020' : '#c49258'
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        g.beginPath()
+        g.roundRect(x, y, 72, 56, 8)
+        g.fill()
+        g.stroke()
+        this.harborBoxes.push({ id: String(index), x, y, w: 72, h: 56 })
+      })
+      const finish = { id: 'finish', x: w / 2 - 90, y: h - 92, w: 180, h: 58 }
+      this.harborBoxes.push(finish)
+      g.fillStyle = '#3e6b4f'
+      g.beginPath()
+      g.roundRect(finish.x, finish.y, finish.w, finish.h, 16)
+      g.fill()
+      g.fillStyle = '#fffaf0'
+      g.font = '700 26px "Trebuchet MS", sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText('Finish', w / 2, finish.y + 29)
+    }
+    if (game.message) {
+      g.fillStyle = '#24312b'
+      g.font = '700 28px "Trebuchet MS", sans-serif'
+      g.textAlign = 'center'
+      g.fillText(game.message, w / 2, h * 0.28)
+    }
+    this.paintSideButtons(harborPrompt(game), game.caught, game.done, 'Great job! +1 Star +1 Coin', game.mode !== 'count')
   }
 
   private drawEncounter(): void {
@@ -5762,7 +6199,7 @@ export class Overworld {
     }
     if (game.kind === 'campfire' && !game.done) {
       const count = campCount(this.level, game.index)
-      for (let i = 0; i < count; i++) this.paintToken(g, i % 2 === 0 ? 'apple' : 'star', w * 0.28 + (i % 5) * 36, h * 0.62 + Math.floor(i / 5) * 34, 28)
+      for (let i = 0; i < count; i++) this.paintToken(g, i % 2 === 0 ? 'apple' : 'star', w * 0.2 + (i % 5) * 68, h * 0.56 + Math.floor(i / 5) * 66, 56)
     }
     if (game.kind === 'bridge') {
       for (let i = 0; i < game.caught; i++) {
@@ -5791,8 +6228,12 @@ export class Overworld {
       game.kind === 'bridge' ? 'The bridge is ready!' : game.kind === 'chest' ? 'The chest is open!' : game.kind === 'lodge' ? 'The trail lanterns are lit!' : 'The campfire stories are done!'
     const rewardLine =
       game.kind === 'bridge' ? 'Bridge repaired! +3 Coins' : game.kind === 'chest' ? 'Treasure! +5 Coins' : game.kind === 'lodge' ? 'Lanterns lit! +3 Coins' : 'Campfire! +4 Coins'
+    if (this.chestPop && !game.done) {
+      this.drawPop(this.chestPop)
+      return
+    }
     const prompt = game.done ? doneLine : game.message === 'try' ? 'Try again' : round && singleLetter(round.answer) ? LISTEN_LETTER : round?.prompt ?? ''
-    this.paintSideButtons(prompt, game.caught, game.done, rewardLine)
+    this.paintSideButtons(prompt, game.caught, game.done, rewardLine, game.kind !== 'chest' && game.kind !== 'campfire')
     this.paintTierPill(g, w, game.kind === 'lodge' || game.kind === 'campfire')
     this.encounterBoxes = encounterBoxes(game, w, h)
     for (const box of this.encounterBoxes) {
@@ -6275,7 +6716,7 @@ export class Overworld {
     this.paintStars(g, w / 2, bannerY + bannerH - 16, visit.done ? 5 : visit.index)
     if (visit.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
     const exitH = Math.max(64, h * 0.08)
-    this.exitBox = { x: 18, y: h - exitH - 28, w: Math.max(120, w * 0.18), h: exitH }
+    this.exitBox = visit.done ? { x: 18, y: h - exitH - 28, w: Math.max(120, w * 0.18), h: exitH } : null
     this.traceBox = { x: 18, y: h - exitH * 2 - 46, w: Math.max(140, w * 0.22), h: exitH }
     const hear = { x: w - Math.max(148, w * 0.22) - 18, y: h - exitH - 28, w: Math.max(148, w * 0.22), h: exitH }
     this.hearBox = hear
@@ -6291,7 +6732,7 @@ export class Overworld {
       g.font = `700 ${Math.round(box.h * 0.36)}px "Trebuchet MS", sans-serif`
       g.fillText(label, box.x + box.w / 2, box.y + box.h / 2)
     }
-    paintButton(this.exitBox, 'Exit')
+    if (this.exitBox) paintButton(this.exitBox, 'Exit')
     paintButton(this.traceBox, 'Trace')
     paintButton(hear, 'Hear again')
     if (!round || visit.done) {
@@ -6301,7 +6742,7 @@ export class Overworld {
     const columns = 2
     const gap = 16
     const top = bannerY + bannerH + 20
-    const bottom = this.exitBox.y - 16
+    const bottom = (this.exitBox?.y ?? h - 28) - 16
     const roomy = Math.min(w * 0.28, (w - 80 - gap) / 2, (bottom - top - gap) / 2)
     const besideButtons = top + roomy * 2 + gap > this.traceBox.y
     const side = besideButtons ? Math.max(this.traceBox.w, hear.w) + 36 : 40
@@ -6382,7 +6823,7 @@ export class Overworld {
     const before = visit
     this.twins = chooseTwin(visit, card)
     if (this.twins.message === 'try') {
-      this.noteMiss('letter', before.rounds[before.index]?.target ?? '')
+      this.noteGuessMiss(before.rounds[before.index]?.cards.length ?? 4)
       this.sfx.bump()
       this.onHut?.({ kind: 'wrong', letter: before.rounds[before.index]?.target ?? '' })
     } else if (this.twins.message === 'yes') {
@@ -6406,7 +6847,7 @@ export class Overworld {
     this.hearBox = null
     this.traceBox = null
     if (door) {
-      const outY = door.y + 0.75
+      const outY = door.y + 1.5
       this.body.x = canStand(this.map, door.x, outY) ? door.x : door.x
       this.body.y = canStand(this.map, door.x, outY) ? outY : door.y
       this.cam.x = this.body.x
@@ -6559,6 +7000,209 @@ export class Overworld {
     g.fillText(text, cx, cy + 1)
   }
 
+  private drawPop(game: PopGame): void {
+    const g = this.g
+    const w = this.devW
+    const h = this.devH
+    g.fillStyle = '#8ec8ea'
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 4
+    g.beginPath()
+    g.roundRect(w * 0.18, 16, w * 0.64, 64, 16)
+    g.fill()
+    g.stroke()
+    g.fillStyle = '#4a2810'
+    g.font = '700 28px "Trebuchet MS", sans-serif'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    const prompt = this.lightPop ? `Light ${game.need} lanterns!` : `Pop ${game.need} balloons!`
+    g.fillText(prompt, w / 2, 48)
+    document.body.dataset.prompt = prompt
+    const colors = ['#e25b4a', '#f0a020', '#3e8f6a', '#4d7fd6', '#c45bb0']
+    this.popBoxes = []
+    for (let i = 0; i < POP_BALLOONS; i++) {
+      const col = i % 5
+      const row = Math.floor(i / 5)
+      const x = w * 0.16 + col * (w * 0.17)
+      const y = h * 0.32 + row * (h * 0.26)
+      const r = Math.max(28, Math.min(w, h) * 0.07)
+      this.popBoxes.push({ i, x, y, r })
+      const wobble = this.reduced ? 0 : Math.sin(this.t * 2.4 + i) * 5
+      const bx = x + wobble
+      if (this.popBurst[i]! > 0) {
+        const colors = ['#e25b4a', '#f0a020', '#3e8f6a', '#4d7fd6', '#c45bb0']
+        for (let p = 0; p < 8; p++) {
+          const ang = (p / 8) * Math.PI * 2
+          const dist = (0.35 - this.popBurst[i]!) * 80
+          g.fillStyle = colors[p % colors.length]!
+          g.globalAlpha = this.popBurst[i]! / 0.35
+          g.beginPath()
+          g.arc(bx + Math.cos(ang) * dist, y + Math.sin(ang) * dist, 3.5, 0, Math.PI * 2)
+          g.fill()
+        }
+        g.globalAlpha = 1
+      }
+      if (game.popped[i]) {
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        g.beginPath()
+        g.moveTo(x, y + r)
+        g.lineTo(x, y + r + 28)
+        g.stroke()
+        g.fillStyle = 'rgba(255,255,255,0.35)'
+        g.beginPath()
+        g.arc(x, y, r * 0.35, 0, Math.PI * 2)
+        g.fill()
+        continue
+      }
+      g.fillStyle = colors[i % colors.length]!
+      g.beginPath()
+      g.ellipse(bx, y, r * 0.82, r, 0, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = 'rgba(255,255,255,0.45)'
+      g.beginPath()
+      g.ellipse(bx - r * 0.22, y - r * 0.28, r * 0.18, r * 0.28, -0.4, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = '#6b3d22'
+      g.beginPath()
+      g.moveTo(bx, y + r)
+      g.lineTo(bx, y + r + 26)
+      g.stroke()
+    }
+    if (game.message) {
+      g.fillStyle = '#4a2810'
+      g.font = '700 24px "Trebuchet MS", sans-serif'
+      g.fillText(game.message, w / 2, h * 0.78)
+    }
+    this.popFinish = { x: w / 2 - 90, y: h - 92, w: 180, h: 58 }
+    g.fillStyle = '#3e6b4f'
+    g.beginPath()
+    g.roundRect(this.popFinish.x, this.popFinish.y, this.popFinish.w, this.popFinish.h, 16)
+    g.fill()
+    g.fillStyle = '#fffaf0'
+    g.font = '700 26px "Trebuchet MS", sans-serif'
+    g.fillText('Finish', w / 2, this.popFinish.y + this.popFinish.h / 2)
+    this.hearBox = null
+    this.exitBox = game.done ? { x: 18, y: h - 86, w: 120, h: 52 } : null
+    if (this.exitBox) {
+      g.fillStyle = '#8a5a32'
+      g.beginPath()
+      g.roundRect(this.exitBox.x, this.exitBox.y, this.exitBox.w, this.exitBox.h, 14)
+      g.fill()
+      g.fillStyle = '#fff6e0'
+      g.font = '700 20px "Trebuchet MS", sans-serif'
+      g.fillText('Exit', this.exitBox.x + this.exitBox.w / 2, this.exitBox.y + this.exitBox.h / 2)
+    }
+  }
+
+  private pickPop(sx: number, sy: number): void {
+    const game = this.pop ?? this.chestPop
+    if (!game) return
+    if (this.exitBox && sx >= this.exitBox.x && sx <= this.exitBox.x + this.exitBox.w && sy >= this.exitBox.y && sy <= this.exitBox.y + this.exitBox.h) {
+      if (this.chestPop) {
+        if (this.encounter?.done) this.leaveEncounter()
+      } else if (this.pop?.done) {
+        if (this.lightPop) this.leaveLightPop(true)
+        else {
+          this.pop = null
+          delete document.body.dataset.pop
+          delete document.body.dataset.hut
+        }
+      }
+      return
+    }
+    if (game.done) return
+    if (this.popFinish && sx >= this.popFinish.x && sx <= this.popFinish.x + this.popFinish.w && sy >= this.popFinish.y && sy <= this.popFinish.y + this.popFinish.h) {
+      const next = finishPop(game)
+      if (this.chestPop) this.chestPop = next
+      else this.pop = next
+      if (next.done) this.sfx.cheer()
+      else {
+        this.noteGuessMiss(3)
+        this.sfx.bump()
+      }
+      if (this.chestPop?.done && this.encounter) {
+        const tapped = tapEncounter(this.encounter, String(this.chestPop.need))
+        this.encounter = tapped.game
+        const round = currentEncounter(this.encounter)
+        this.chestPop = round?.pop ? startPop(round.pop) : null
+      }
+      return
+    }
+    const hit = this.popBoxes.find((box) => Math.hypot(box.x - sx, box.y - sy) <= box.r * 1.15)
+    if (!hit) return
+    const next = tapBalloon(game, hit.i)
+    if (next.popped[hit.i]) this.popBurst[hit.i] = 0.35
+    if (this.chestPop) this.chestPop = next
+    else this.pop = next
+    this.sfx.boing()
+  }
+
+  private drawMinimap(): void {
+    const g = this.g
+    const w = Math.min(148, this.devW * 0.22)
+    const h = Math.min(108, this.devH * 0.2)
+    const x = 12
+    const y = 86
+    g.save()
+    g.fillStyle = 'rgba(255,250,240,0.92)'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 3
+    g.beginPath()
+    g.roundRect(x, y, w, h, 12)
+    g.fill()
+    g.stroke()
+    const sx = (wx: number) => x + 8 + (wx / this.map.w) * (w - 16)
+    const sy = (wy: number) => y + 8 + (wy / this.map.h) * (h - 16)
+    if (this.map.island.length) {
+      g.fillStyle = '#8fbf6a'
+      g.beginPath()
+      this.map.island.forEach((point, index) => {
+        if (index === 0) g.moveTo(sx(point.x), sy(point.y))
+        else g.lineTo(sx(point.x), sy(point.y))
+      })
+      g.closePath()
+      g.fill()
+    } else {
+      g.fillStyle = '#8fbf6a'
+      g.fillRect(x + 8, y + 8, w - 16, h - 16)
+    }
+    g.strokeStyle = '#c4a574'
+    g.lineWidth = 2
+    for (const road of this.map.roads) {
+      if (!road.points.length) continue
+      g.beginPath()
+      road.points.forEach((point, index) => {
+        if (index === 0) g.moveTo(sx(point.x), sy(point.y))
+        else g.lineTo(sx(point.x), sy(point.y))
+      })
+      g.stroke()
+    }
+    g.fillStyle = '#8a5a32'
+    for (const house of this.map.houses) g.fillRect(sx(house.x + 1), sy(house.y + 1), 5, 5)
+    for (const prop of this.map.props) {
+      if (['bakery', 'barn', 'lighthouse', 'cottage', 'market', 'targets', 'treehouse', 'outpost', 'lodge', 'campfire', 'chest'].includes(prop.kind)) {
+        g.fillRect(sx(prop.x) - 2, sy(prop.y) - 2, 5, 5)
+      }
+    }
+    const pickup = this.activePickup()
+    if (pickup) {
+      g.strokeStyle = '#e0a020'
+      g.lineWidth = 2
+      g.beginPath()
+      g.arc(sx(pickup.x + 0.5), sy(pickup.y + 0.5), 4, 0, Math.PI * 2)
+      g.stroke()
+    }
+    g.fillStyle = '#e23b3b'
+    g.beginPath()
+    g.arc(sx(this.body.x), sy(this.body.y), 4.5, 0, Math.PI * 2)
+    g.fill()
+    g.restore()
+    document.body.dataset.minimap = '1'
+  }
+
   private drawHud(): void {
     const g = this.g
     const tp = this.tilePx
@@ -6587,6 +7231,7 @@ export class Overworld {
     else if (this.digraphPrompt()) this.drawDigraphTray()
     else if (this.level >= 3) this.drawPhonicsTray()
     if (this.passportOpen) this.drawPassport()
+    else if (this.mode === 'roam' && !this.pop && !this.visit && !this.shopOpen && !this.encounter && !this.bakery && !this.barn && !this.targets && !this.reel && !this.builder && !this.twins) this.drawMinimap()
     document.body.dataset.level = String(this.level)
     if (performance.now() < this.toastUntil) {
       g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`

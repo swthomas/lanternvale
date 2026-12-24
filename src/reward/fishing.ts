@@ -19,6 +19,10 @@ export function createFishing(setup: RewardSetup): RewardRound {
   let fish: Bubble[] = []
   let target = 'A'
   let spoken = false
+  let escape: { letter: string; t: number; x: number; y: number; dir: number } | null = null
+  let width = 800
+  const THRASH = 0.5
+  const FLEE = 0.42
 
   const next = (intro: boolean) => {
     const pick = freshTrio(setup)
@@ -43,16 +47,22 @@ export function createFishing(setup: RewardSetup): RewardRound {
         splash = Math.max(0, splash - dt)
         if (release === 0 && points < 4) next(false)
       }
+      if (escape) {
+        escape.t += dt
+        splash = Math.max(splash, 0.2)
+        if (escape.t >= THRASH + FLEE) escape = null
+      }
       if (points >= 4 || t > ROUND_SECONDS) over = true
     },
     press(point) {
-      if (over || demoLeft > 0 || release > 0) return
+      if (over || demoLeft > 0 || release > 0 || escape) return
       const hit = point ? hitBubble(fish, point) : fish.find((item) => item.letter === target) ?? null
       if (!hit) return
       if (hit.letter !== target) {
-        hit.wobble += 0.2
+        escape = { letter: hit.letter, t: 0, x: hit.x, y: hit.y, dir: hit.x < width * 0.5 ? -1 : 1 }
+        splash = THRASH
         flash = 'Almost!'
-        flashT = 0.6
+        flashT = 0.7
         setup.miss?.()
         return
       }
@@ -71,6 +81,7 @@ export function createFishing(setup: RewardSetup): RewardRound {
       over = true
     },
     draw(g, w, h) {
+      width = w
       g.fillStyle = '#b7e4f7'
       g.fillRect(0, 0, w, h * 0.42)
       g.fillStyle = '#3f93c8'
@@ -80,26 +91,55 @@ export function createFishing(setup: RewardSetup): RewardRound {
         item.x = w * (0.22 + index * 0.28) + Math.sin(phase) * w * 0.06
         item.y = h * (0.55 + index * 0.12) + (release > 0 && item.letter === target ? (0.7 - release) * h * 0.35 : 0)
         item.r = Math.min(w, h) * 0.07
-        const face = Math.cos(phase) >= 0 ? 1 : -1
+        let face = Math.cos(phase) >= 0 ? 1 : -1
+        let tilt = 0
+        if (escape && item.letter === escape.letter) {
+          if (escape.t < THRASH) {
+            const shake = Math.sin(escape.t * 38) * item.r * 0.35
+            item.x = escape.x + shake
+            item.y = escape.y + Math.cos(escape.t * 32) * item.r * 0.22
+            tilt = Math.sin(escape.t * 28) * 0.45
+            face = escape.dir
+          } else {
+            const u = Math.min(1, (escape.t - THRASH) / FLEE)
+            item.x = escape.x + escape.dir * u * w * 0.7
+            item.y = escape.y - u * h * 0.08 + Math.sin(u * 18) * 8
+            face = escape.dir
+            tilt = escape.dir * 0.2
+          }
+        }
+        g.save()
+        g.translate(item.x, item.y)
+        g.rotate(tilt)
         g.fillStyle = item.letter === target && release > 0 ? '#d7f2ff' : '#f7f1e6'
         g.beginPath()
-        g.ellipse(item.x, item.y, item.r * 1.5, item.r, 0, 0, Math.PI * 2)
+        g.ellipse(0, 0, item.r * 1.5, item.r, 0, 0, Math.PI * 2)
         g.fill()
         g.beginPath()
-        g.moveTo(item.x - face * item.r * 1.3, item.y)
-        g.lineTo(item.x - face * item.r * 2.1, item.y - item.r * 0.7)
-        g.lineTo(item.x - face * item.r * 2.1, item.y + item.r * 0.7)
+        g.moveTo(-face * item.r * 1.3, 0)
+        g.lineTo(-face * item.r * 2.1, -item.r * 0.7)
+        g.lineTo(-face * item.r * 2.1, item.r * 0.7)
         g.fill()
-        paintLetter(g, item.letter, item.x + face * item.r * 0.12, item.y + fishGlyphNudge(item.letter, item.r), item.r)
+        paintLetter(g, item.letter, face * item.r * 0.12, fishGlyphNudge(item.letter, item.r), item.r)
+        g.restore()
       })
-      if (splash > 0) {
+      if (escape && escape.t < THRASH) {
+        g.strokeStyle = '#6b3d22'
+        g.lineWidth = 3
+        g.beginPath()
+        g.moveTo(escape.x, 18)
+        g.quadraticCurveTo(escape.x + 12, escape.y * 0.45, escape.x, escape.y - 8)
+        g.stroke()
+      }
+      if (splash > 0 || escape) {
         g.strokeStyle = 'rgba(255,255,255,0.9)'
         g.lineWidth = 4
-        const guide = fish.find((item) => item.letter === target)
-        const x = guide?.x ?? w / 2
-        const y = guide?.y ?? h * 0.6
+        const hooked = escape ? fish.find((item) => item.letter === escape?.letter) : fish.find((item) => item.letter === target)
+        const x = hooked?.x ?? w / 2
+        const y = hooked?.y ?? h * 0.6
+        const age = escape ? escape.t : 0.7 - splash
         g.beginPath()
-        g.arc(x, y, (1 - splash / 0.7) * 50 + 10, 0, Math.PI * 2)
+        g.arc(x, y, Math.min(58, 12 + age * 70), 0, Math.PI * 2)
         g.stroke()
       }
       g.fillStyle = '#fff6e0'

@@ -53,7 +53,11 @@ function counts(values: number[]): QuestRound[] {
   let i = 0
   while (rounds.length < 6) {
     const n = values[i % values.length]!
-    rounds.push(math(`Count ${n}`, String(n), 'add', n, 0, `How many? Count ${n}.`))
+    if (i % 2 === 0) {
+      rounds.push({ text: `Pop ${n} balloons!`, answer: String(n), find: String(n), speak: `Pop ${n} balloons!`, kind: 'pop', a: n, b: 0, story: '' })
+    } else {
+      rounds.push({ text: 'How many?', answer: String(n), find: String(n), speak: 'How many?', kind: 'howmany', a: n, b: 0, story: '' })
+    }
     i += 1
   }
   return rounds
@@ -111,10 +115,10 @@ const LESSONS: Record<number, QuestRound[]> = {
   25: [
     word('A', 'Find the letter A.'),
     word('m', 'Find lowercase m.'),
-    math('Count 8', '8', 'add', 8, 0, 'How many? Count 8.'),
+    { text: 'How many?', answer: '8', find: '8', speak: 'How many?', kind: 'howmany', a: 8, b: 0, story: '' },
     { text: 'S', answer: 'S', find: 'S', speak: 'S', kind: 'word', a: 0, b: 0, story: '' },
     { text: 'sun', answer: 'S', find: 'S', speak: 'sun', kind: 'word', a: 0, b: 0, story: '' },
-    math('Count 10', '10', 'add', 10, 0, 'How many? Count 10.'),
+    { text: 'Pop 10 balloons!', answer: '10', find: '10', speak: 'Pop 10 balloons!', kind: 'pop', a: 10, b: 0, story: '' },
   ],
 
   26: words(['at', 'in', 'sat', 'pin', 'cat', 'hat', 'man', 'pan']),
@@ -350,4 +354,15 @@ export function allLessons(): LevelLesson[] {
 
 export function isCurriculumLevel(level: number): boolean {
   return level >= 2 && level <= MAX_LEVEL
+}
+
+/** Counting and math levels use lanterns in the lighthouse, with no spoken letter. */
+export function lighthouseCountNeed(level: number): number | null {
+  const rounds = lessonFor(level).rounds
+  if (!rounds.length) return null
+  const math = rounds.every((round) => round.kind === 'pop' || round.kind === 'howmany' || round.kind === 'add' || round.kind === 'take' || round.kind === 'missing' || round.kind === 'skip' || round.kind === 'array')
+  if (!math) return null
+  const raw = Number(rounds.find((round) => round.kind === 'pop' || round.kind === 'howmany')?.answer ?? rounds[0]?.a ?? 3)
+  if (!Number.isFinite(raw) || raw <= 0) return 3
+  return Math.max(1, Math.min(10, Math.round(raw)))
 }

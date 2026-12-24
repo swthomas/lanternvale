@@ -1,4 +1,5 @@
 import { distanceToPolygon, isSolidCell, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
+import { onHarborDeck } from './harborMap.ts'
 
 export const MAX_SPEED = 3.4 // tiles per second
 export const ACCEL = 22
@@ -61,7 +62,7 @@ function onBridge(map: OverMap, x: number, y: number): boolean {
 
 /** True when the feet are in the sea, the lagoon, or the thin strip of sand at the water line. Bridges stay open. */
 export function shoreHit(map: OverMap, x: number, y: number): boolean {
-  if (onBridge(map, x, y)) return false
+  if (onBridge(map, x, y) || onHarborDeck(map.props, x, y)) return false
   if (map.island.length > 0) {
     const shelf = y >= 2 && Math.hypot(x - 10.5, y - 3.1) < 1.7
     const onLand = shelf || pointInPolygon(map.island, x, y)

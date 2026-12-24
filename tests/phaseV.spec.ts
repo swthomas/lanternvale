@@ -63,7 +63,7 @@ test('level 1 and level 16 keep find-a-letter targets off the HUD', async ({ pag
     prompt: document.body.dataset.prompt ?? '',
     text: window.__lanternvale!.over!.laterPrompt()?.text ?? '',
   }))
-  expect(count.text).toMatch(/^Count /)
+  expect(count.text).toMatch(/Pop \d+ balloons!|How many\?/)
   expect(count.prompt).toBe(count.text)
 })
 

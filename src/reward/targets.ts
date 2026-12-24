@@ -15,6 +15,7 @@ export function createTargets(setup: RewardSetup): RewardRound {
   let demoLeft = setup.demo ? DEMO_SECONDS : 0
   let flash = ''
   let flashT = 0
+  let burst: { x: number; y: number; t: number } | null = null
   let bubbles: Bubble[] = []
   let target = 'A'
   let spoken = false
@@ -52,6 +53,10 @@ export function createTargets(setup: RewardSetup): RewardRound {
       t += dt
       if (demoLeft > 0) demoLeft = Math.max(0, demoLeft - dt)
       if (flashT > 0) flashT = Math.max(0, flashT - dt)
+      if (burst) {
+        burst.t += dt
+        if (burst.t > 0.45) burst = null
+      }
       for (const bubble of bubbles) if (bubble.wobble > 0) bubble.wobble = Math.max(0, bubble.wobble - dt)
       if (points >= 4 || t > ROUND_SECONDS) over = true
     },
@@ -63,6 +68,7 @@ export function createTargets(setup: RewardSetup): RewardRound {
         points += 1
         flash = 'Nice!'
         flashT = 0.6
+        burst = { x: hit.x, y: hit.y, t: 0 }
         setup.hit?.()
         next(false)
         return
@@ -123,6 +129,19 @@ export function createTargets(setup: RewardSetup): RewardRound {
       g.textAlign = 'left'
       g.textBaseline = 'alphabetic'
       g.fillText(String(points), 28, 48)
+      if (burst) {
+        const colors = ['#e25b4a', '#f0a020', '#3e8f6a', '#4d7fd6', '#c45bb0']
+        for (let i = 0; i < 10; i++) {
+          const ang = (i / 10) * Math.PI * 2
+          const dist = 12 + burst.t * 70
+          g.fillStyle = colors[i % colors.length]!
+          g.globalAlpha = Math.max(0, 1 - burst.t / 0.45)
+          g.beginPath()
+          g.arc(burst.x + Math.cos(ang) * dist, burst.y + Math.sin(ang) * dist, 4, 0, Math.PI * 2)
+          g.fill()
+        }
+        g.globalAlpha = 1
+      }
       if (flashT > 0) {
         g.textAlign = 'center'
         g.fillText(flash, w / 2, h * 0.2)

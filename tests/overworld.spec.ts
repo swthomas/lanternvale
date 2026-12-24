@@ -262,10 +262,14 @@ async function walkInto(page: Page, kind: string): Promise<void> {
   } finally {
     await page.keyboard.up('ArrowDown')
   }
-  await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
+  await page.waitForFunction(() => document.body.dataset.hut === 'play')
 }
 
 async function clickControl(page: Page, which: 'exit' | 'trace'): Promise<void> {
+  if (which === 'exit') {
+    await page.evaluate(() => window.__lanternvale!.over!.solveOpenGame())
+    await page.waitForFunction(() => window.__lanternvale!.over!.controls().exit)
+  }
   const box = await page.evaluate((name) => window.__lanternvale!.over!.controls()[name], which)
   if (!box) throw new Error(`no ${which} button`)
   await page.mouse.click(box.x + box.w / 2, box.y + box.h / 2)

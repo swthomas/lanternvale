@@ -131,17 +131,12 @@ export function letterChoices(known: string[], rng: () => number): LetterChoice 
 
 export type PlacedLetter = { letter: string; x: number; y: number }
 
-/** The closest still-waiting letter under the hero, if they are standing on it. */
+/** Only the current letter is drawn, so only that holder can be touched. */
 export function letterUnderfoot(letters: PlacedLetter[], x: number, y: number, found: number, radius = 0.62): PlacedLetter | null {
-  let best: PlacedLetter | null = null
-  let bestD = radius
-  for (const cell of letters) {
-    if (letterIndex(cell.letter) < found) continue
-    const d = Math.hypot(cell.x + 0.5 - x, cell.y + 0.5 - y)
-    if (d < bestD) {
-      bestD = d
-      best = cell
-    }
-  }
-  return best
+  const need = letterOf(found)
+  if (!need) return null
+  const cell = letters.find((item) => item.letter === need)
+  if (!cell) return null
+  const d = Math.hypot(cell.x + 0.5 - x, cell.y + 0.5 - y)
+  return d < radius ? cell : null
 }

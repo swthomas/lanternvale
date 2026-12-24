@@ -36,7 +36,7 @@ test('all eight buildings make valid scaled rounds in every tier', () => {
     assert.ok(reel.floats.some((float) => float.letter === reel.target))
     assert.ok(reel.target.length <= 6)
     const twins = startTwins(steady, level)
-    assert.ok(twins.rounds.every((round) => round.cards.includes(round.target.length === 1 ? round.target.toLowerCase() : round.target)))
+    assert.ok(twins.rounds.every((round) => round.cards.includes(round.target)))
     const builder = startBuilder(steady, level)
     assert.ok(builder.words.every((word) => word.letters.join('').toLowerCase() === word.word && word.letters.length >= 3))
     const targets = startTargets({ level, focus: 'S', pool: ['S', 'A', 'T', 'P'] }, steady)

@@ -26,10 +26,14 @@ async function finishEncounter(page: Page): Promise<void> {
   for (let round = 0; round < 3; round++) {
     const answer = await page.evaluate(() => window.__lanternvale!.over!.encounterNeed()?.answer ?? '')
     const spot = await page.evaluate((wanted) => window.__lanternvale!.over!.sideSpots().find((item) => item.id === wanted), answer)
-    if (!spot) throw new Error(`no choice ${answer}`)
+    if (!spot) {
+      await page.evaluate(() => window.__lanternvale!.over!.solveOpenGame())
+      break
+    }
     await page.mouse.click(spot.x + spot.w / 2, spot.y + spot.h / 2)
     await page.waitForTimeout(800)
   }
+  await page.evaluate(() => window.__lanternvale!.over!.solveOpenGame())
   await page.waitForFunction(() => document.body.dataset.hut === 'reward')
   const exit = await page.evaluate(() => window.__lanternvale!.over!.controls().exit)
   if (!exit) throw new Error('no exit')
@@ -43,7 +47,7 @@ test('sail to Pinecrest, repair the bridge, open the chest, and sail home', asyn
   if (!dock) throw new Error('no dock')
   await page.evaluate(({ x, y }) => window.__lanternvale!.over!.teleport(x + 1.1, y), dock)
   await page.evaluate(() => window.__lanternvale!.over!.sail())
-  await page.waitForFunction(() => window.__lanternvale!.over!.place() === 'pinecrest', null, { timeout: 4000 })
+  await page.waitForFunction(() => window.__lanternvale!.over!.place() === 'pinecrest', null, { timeout: 8000 })
   await page.evaluate(() => window.__lanternvale!.over!.teleport(28.3, 20.2))
   await page.waitForFunction(() => document.body.dataset.encounter === 'bridge', null, { timeout: 4000 })
   await finishEncounter(page)

@@ -2,14 +2,13 @@ import './style.css'
 import { LessonBoard, type PickResult } from './lessons/board'
 import {
   CLIPS,
-  foundFile,
+  foundLetterFiles,
   letterFile,
   letterNameFiles,
-  needFile,
   phonemeSoundFile,
   questAudioPlan,
   soundFile,
-  thatsFile,
+  wrongLetterFiles,
   Voice,
 } from './audio'
 import {
@@ -35,7 +34,7 @@ import {
   type SessionMinutes,
 } from './mastery'
 import { matchSpokenReading, speechSupported } from './readAloud'
-import { speakWholeText } from './speakText'
+import { speakThen, speakWholeText } from './speakText'
 import { splitGraphemes } from './graphemes'
 import { drawHeroPortrait } from './overworld/islandArt'
 import type { GameLevel } from './overworld/phonics'
@@ -177,6 +176,7 @@ function spoken(text: string): void {
 }
 
 function say(files: string[], after: () => void): void {
+  window.speechSynthesis?.cancel()
   window.clearTimeout(promptTimer)
   busy = true
   document.body.dataset.busy = '1'
@@ -196,6 +196,14 @@ function say(files: string[], after: () => void): void {
     }
   }
   voices().play(files)
+}
+
+/** Say "Look for", then play the human clip. Speech finishes before the MP3 starts. */
+function lookFor(files: string[], after: () => void = () => undefined): void {
+  window.clearTimeout(promptTimer)
+  busy = true
+  document.body.dataset.busy = '1'
+  speakThen('Look for', () => say(files, after))
 }
 
 function armPrompt(): void {
@@ -420,12 +428,12 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   showHud(true)
   mark('')
   paintAlphabet()
-  if (overworld && overworld.level >= 3) {
+  if (overworld && overworld.level >= 2) {
     if (greet) speakTarget()
     else spoken('Listen.')
     return
   }
-  const letter = overworld?.level === 2 ? overworld.currentListen() : overworld?.targetLetter()
+  const letter = overworld?.targetLetter()
   spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
   if (!greet) return
   if (overworld?.level === 2 && letter) voices().play(letterNameFiles(letter))
@@ -513,6 +521,12 @@ function soundOutWord(): boolean {
 
 function speakTarget(): void {
   if (soundOutWord()) return
+  const shot = overworld?.throwsNeed()
+  if (shot && !shot.done) {
+    spoken('Listen.')
+    lookFor(letterNameFiles(shot.target))
+    return
+  }
   const builder = overworld?.builderNeed()
   if (builder && !builder.done && builder.word) {
     spoken('Build the word.')
@@ -527,10 +541,10 @@ function speakTarget(): void {
     }
     if (range.mode === 'sound') {
       spoken('Listen.')
-      say([soundFile(range.label)], () => undefined)
+      lookFor([soundFile(range.label)])
     } else {
       spoken(`Find the letter ${range.label}.`)
-      say(letterNameFiles(range.label), () => undefined)
+      lookFor(letterNameFiles(range.label))
     }
     return
   }
@@ -563,7 +577,7 @@ function speakTarget(): void {
     const plan = questAudioPlan(later.level, later.text, later.answer, later.kind)
     if (plan.files) {
       spoken('Listen.')
-      say(plan.files, () => undefined)
+      lookFor(plan.files)
       return
     }
     const line = plan.tts ?? later.text
@@ -575,24 +589,24 @@ function speakTarget(): void {
   if (reel && !reel.done) {
     if (reel.mode === 'sound') {
       spoken('Listen.')
-      say([soundFile(reel.letter)], () => undefined)
+      lookFor([soundFile(reel.letter)])
     } else {
       spoken(`Find the letter ${reel.letter}.`)
-      say(letterNameFiles(reel.letter), () => undefined)
+      lookFor(letterNameFiles(reel.letter))
     }
     return
   }
   const hut = overworld?.hutPrompt()
   if (hut && !hut.done && hut.letter) {
     spoken(`Find the letter ${hut.letter}.`)
-    say(letterNameFiles(hut.letter), () => undefined)
+    lookFor(letterNameFiles(hut.letter))
     return
   }
   if (overworld?.level === 3 || overworld?.level === 5 || (overworld?.level === 13 && overworld.currentSound())) {
     const letter = overworld.currentSound()
     if (!letter) return
     spoken('Listen.')
-    say([letterFile(letter), soundFile(letter)], () => undefined)
+    lookFor([soundFile(letter)])
     return
   }
   if (soundOutWord()) return
@@ -607,14 +621,14 @@ function speakTarget(): void {
     if (!letter) return
     spoken('Listen.')
     const files = letter.length === 1 ? [soundFile(letter)] : splitGraphemes(letter).flatMap((part) => part.sounds.map((sound) => soundFile(sound)))
-    say(files, () => undefined)
+    lookFor(files)
     return
   }
   if (overworld?.level === 7) {
     const sound = overworld.currentPictureSound()
     if (!sound) return
     spoken('Listen.')
-    say([soundFile(sound)], () => undefined)
+    lookFor([soundFile(sound)])
     return
   }
   if (overworld?.level === 2) {
@@ -622,13 +636,13 @@ function speakTarget(): void {
     if (!letter) return
     overworld.heard()
     spoken(`Find the letter ${letter}.`)
-    say(letterNameFiles(letter), () => undefined)
+    lookFor(letterNameFiles(letter))
     return
   }
   const letter = overworld?.targetLetter()
   if (!letter) return
-  spoken(letter)
-  say([soundFile(letter)], () => undefined)
+  spoken('Listen.')
+  lookFor(letterNameFiles(letter))
 }
 
 function insideBuilding(): boolean {
@@ -728,6 +742,7 @@ function paintAlphabet(): void {
   const celebrating = document.getElementById('complete')?.hidden === false
   const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating
   box.hidden = !roaming
+  replayButton.hidden = phase !== 'explore' || overworld?.hearAgain() === false
   if (!roaming) {
     badge.hidden = true
     strip.hidden = true
@@ -748,6 +763,7 @@ function paintAlphabet(): void {
 }
 
 let matchItem: MatchItem | null = null
+let matchMisses = 0
 
 let completedLevel: GameLevel = 1
 
@@ -805,6 +821,7 @@ function showMatch(): void {
   matchItem = makeMatch(known.length ? known : ['A', 'B', 'C'], Math.random)
   shown.textContent = 'Listen'
   choices.replaceChildren()
+  choices.dataset.count = String(matchItem.choices.length)
   for (const choice of matchItem.choices) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -814,19 +831,29 @@ function showMatch(): void {
   }
   const note = document.getElementById('match-note')
   if (note) note.textContent = `${save.world.matchCorrect % 5} of 5`
+  for (const id of ['match-later', 'play-targets', 'play-fishing']) {
+    const button = document.getElementById(id)
+    if (button) button.hidden = true
+  }
   screen.hidden = false
-  const capital = matchItem.shownCase === 'upper'
-  spoken(capital ? `Capital ${matchItem.shown}.` : `Little ${matchItem.shown}.`)
-  say([capital ? 'say-capital.mp3' : 'say-little.mp3', letterFile(matchItem.shown), soundFile(matchItem.shown)], () => undefined)
+  spoken('Listen.')
+  lookFor(letterNameFiles(matchItem.shown))
 }
 
 function chooseMatch(pick: string): void {
   if (!matchItem || !overworld) return
   if (!matchOk(matchItem, pick)) {
-    spoken(`That's ${pick}. We need ${matchItem.answer}.`)
-    say([thatsFile(pick), needFile(matchItem.answer), soundFile(matchItem.answer)], () => undefined)
+    spoken("Oops! Let's slow down and try again!")
+    say(wrongLetterFiles(pick, matchItem.answer), () => undefined)
+    matchMisses += 1
+    if (matchMisses >= 2) {
+      matchMisses = 0
+      save.world.matchCorrect = Math.max(0, save.world.matchCorrect - (save.world.matchCorrect % 5))
+      showMatch()
+    }
     return
   }
+  matchMisses = 0
   const next = noteMatchCorrect(save.world.matchCorrect)
   save.world.matchCorrect = next.correct
   overworld.matchCorrect = next.correct
@@ -1596,13 +1623,14 @@ function bindChrome(): void {
     speakTarget()
   })
   document.getElementById('match-later')?.addEventListener('click', () => {
+    if ((save.world.matchCorrect % 5) !== 0 || save.world.matchCorrect === 0) return
     const screen = document.getElementById('match')
     if (screen) screen.hidden = true
     overworld?.stepOff('reward')
   })
   document.getElementById('match-shown')?.addEventListener('click', () => {
     if (!matchItem) return
-    say([matchItem.shownCase === 'upper' ? 'say-capital.mp3' : 'say-little.mp3', soundFile(matchItem.shown)], () => undefined)
+    lookFor(letterNameFiles(matchItem.shown))
   })
   for (const [id, reward] of [
     ['play-throws', 'throws'],
@@ -1783,14 +1811,14 @@ async function main(): Promise<void> {
       if (overworld?.level === 2) {
         if (event.kind === 'wrong') {
           spoken(`That's ${event.letter}. Find ${event.need}.`)
-          say([thatsFile(event.letter), ...letterNameFiles(event.need)], () => undefined)
+          say(wrongLetterFiles(event.letter, event.need), () => undefined)
           return
         }
         if (event.kind === 'hint') {
           speakTarget()
           return
         }
-        const files = [foundFile(event.letter)]
+        const files = foundLetterFiles(event.letter)
         const next = overworld.currentListen()
         if (next) files.push(...letterNameFiles(next))
         if (event.finished) files.push('say-level-complete.mp3')
@@ -1800,7 +1828,7 @@ async function main(): Promise<void> {
       }
       if (event.kind === 'wrong') {
         spoken(`That's ${event.letter}. We need ${event.need}.`)
-        say([thatsFile(event.letter), needFile(event.need), soundFile(event.need)], () => undefined)
+        say(wrongLetterFiles(event.letter, event.need), () => undefined)
         return
       }
       if (event.kind === 'hint') {
@@ -1808,9 +1836,9 @@ async function main(): Promise<void> {
         say([soundFile(event.letter)], () => undefined)
         return
       }
-      const files = [foundFile(event.letter)]
+      const files = foundLetterFiles(event.letter)
       const next = overworld?.targetLetter()
-      if (next) files.push(soundFile(next))
+      if (next) files.push(letterFile(next))
       if (event.finished) files.push('say-level-complete.mp3')
       spoken(event.finished ? 'You found every letter!' : `${event.letter}! You found ${event.letter}!`)
       say(files, () => undefined)
@@ -1820,9 +1848,8 @@ async function main(): Promise<void> {
       voices().play(['say-almost.mp3'])
     }
     overworld.onWrongPick = (wanted) => {
-      const little = wanted !== wanted.toUpperCase()
-      spoken(`That's not it. Find ${little ? 'little' : 'capital'} ${wanted}.`)
-      say(['say-not-it.mp3', little ? 'say-little.mp3' : 'say-capital.mp3', letterFile(wanted)], () => undefined)
+      spoken("That's not it.")
+      say(['say-not-it.mp3', letterFile(wanted)], () => undefined)
     }
     overworld.onEncounter = (event) => {
       paintAlphabet()
@@ -1831,7 +1858,7 @@ async function main(): Promise<void> {
         const need = overworld?.encounterNeed()
         if (need && /^[A-Za-z]$/.test(need.answer)) {
           spoken('Listen.')
-          say(letterNameFiles(need.answer), () => undefined)
+          lookFor(letterNameFiles(need.answer))
           return
         }
         spoken(event.prompt)
@@ -1888,10 +1915,10 @@ async function main(): Promise<void> {
         }
         else if (event.mode === 'sound') {
           spoken('Listen.')
-          say([soundFile(event.label)], () => undefined)
+          lookFor([soundFile(event.label)])
         } else {
           spoken(`Find the letter ${event.label}.`)
-          say(letterNameFiles(event.label), () => undefined)
+          lookFor(letterNameFiles(event.label))
         }
         return
       }
@@ -1924,16 +1951,16 @@ async function main(): Promise<void> {
       if (event.kind === 'ask' || event.kind === 'hear') {
         if (event.letter.length > 1 && phonemeSoundFile(event.letter)) {
           spoken('Listen.')
-          say([soundFile(event.letter)], () => undefined)
+          lookFor([soundFile(event.letter)])
         } else if (event.letter.length > 1) {
           spoken(event.letter)
           speakWholeText(event.letter)
         } else if (event.mode === 'sound') {
           spoken('Listen.')
-          say([soundFile(event.letter)], () => undefined)
+          lookFor([soundFile(event.letter)])
         } else {
           spoken(`Find the letter ${event.letter}.`)
-          say(letterNameFiles(event.letter), () => undefined)
+          lookFor(letterNameFiles(event.letter))
         }
         return
       }
@@ -1942,7 +1969,7 @@ async function main(): Promise<void> {
         persist()
         spoken(`That's ${event.picked ?? event.letter}.`)
         const again = event.mode === 'sound' ? [soundFile(event.letter)] : letterNameFiles(event.letter)
-        say([thatsFile(event.picked ?? event.letter), ...again], () => undefined)
+        say(['say-not-it.mp3', letterFile(event.picked ?? event.letter), ...again], () => undefined)
         return
       }
       if (event.kind === 'reward') {
@@ -1952,14 +1979,14 @@ async function main(): Promise<void> {
       save.letters = recordAnswer(save.letters, true)
       persist()
       spoken(`You found ${event.letter}!`)
-      say([foundFile(event.letter)], () => undefined)
+      say(foundLetterFiles(event.letter), () => undefined)
     }
     overworld.onHut = (event) => {
       paintAlphabet()
       if (event.kind === 'ask') {
         if (event.letter.length > 1 && phonemeSoundFile(event.letter)) {
           spoken('Listen.')
-          say([soundFile(event.letter)], () => undefined)
+          lookFor([soundFile(event.letter)])
           return
         }
         if (event.letter.length > 1) {
@@ -1968,7 +1995,7 @@ async function main(): Promise<void> {
           return
         }
         spoken(`Find the letter ${event.letter}.`)
-        say(letterNameFiles(event.letter), () => undefined)
+        lookFor(letterNameFiles(event.letter))
         return
       }
       if (event.kind === 'wrong') {
@@ -1981,18 +2008,17 @@ async function main(): Promise<void> {
         return
       }
       spoken(`${event.letter}!`)
-      say([soundFile(event.letter)], () => undefined)
+      say(foundLetterFiles(event.letter), () => undefined)
     }
     overworld.onSpeak = (letter, intro, game) => {
       if (game === 'throws') {
-        const capital = letter === letter.toUpperCase()
-        spoken(capital ? `Pick up capital ${letter}.` : `Pick up little ${letter}.`)
-        say([`pick-${letter}.mp3`, soundFile(letter)], () => undefined)
+        spoken('Listen.')
+        lookFor(letterNameFiles(letter))
         return
       }
       const lead = game === 'fishing' ? CLIPS.fish : CLIPS.pop
-      spoken(letter)
-      say(intro ? [lead, soundFile(letter)] : [soundFile(letter)], () => undefined)
+      spoken('Listen.')
+      lookFor(intro ? [lead, letterNameFiles(letter)[0]!] : letterNameFiles(letter))
     }
     const strip = document.getElementById('letter-strip')
     if (strip && strip.childElementCount === 0) {
@@ -2057,6 +2083,18 @@ async function main(): Promise<void> {
           barnNeed: () => overworld?.barnNeed() ?? null,
           bakeryNeed: () => overworld?.bakeryNeed() ?? null,
           hutNeed: () => overworld?.hutPrompt()?.letter ?? null,
+          hearAgain: () => overworld?.hearAgain() ?? true,
+          solveOpenGame: () => overworld?.solveOpenGame(),
+          harborNeed: () => overworld?.harborNeed() ?? null,
+          throwsNeed: () => overworld?.throwsNeed() ?? null,
+          laterNeed: () => overworld?.laterNeed() ?? null,
+          activePickup: () => overworld?.activePickup() ?? null,
+          startReward: (id: 'throws' | 'targets' | 'fishing' = 'throws') => overworld?.startReward(id),
+          enterLevel: (level: number) => overworld?.enterLevel(level as 1, true),
+          popNeed: () => overworld?.popNeed() ?? null,
+          howmanyChoices: () => overworld?.howmanyChoices() ?? [],
+          twinsNeed: () => overworld?.twinsNeed() ?? null,
+          reelNeed: () => overworld?.reelSpoken() ?? null,
           grantCoins: (n: number) => overworld?.grantCoins(n),
           wardrobe: () => overworld?.wardrobe() ?? null,
           stamps: () => overworld?.buildingStamps.slice() ?? [],
@@ -2117,6 +2155,18 @@ declare global {
         barnNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
         bakeryNeed: () => { prompt: string; answer: string; mode: string; caught: number; done: boolean; busy: boolean } | null
         hutNeed: () => string | null
+        hearAgain: () => boolean
+        solveOpenGame: () => void
+        harborNeed: () => { prompt: string; target: string; mode: string; caught: number; done: boolean } | null
+        throwsNeed: () => { target: string; hoops: { letter: string; x: number; y: number; r: number }[]; phase: string; score: number; done: boolean } | null
+        laterNeed: () => string | null
+        activePickup: () => { n: string; x: number; y: number } | null
+        startReward: (id?: 'throws' | 'targets' | 'fishing') => void
+        enterLevel: (level: number) => void
+        popNeed: () => { need: number; popped: number; message: string; done: boolean } | null
+        howmanyChoices: () => { n: string; x: number; y: number }[]
+        twinsNeed: () => { target: string; cards: string[]; done: boolean } | null
+        reelNeed: () => { letter: string; mode: 'name' | 'sound'; done: boolean } | null
         grantCoins: (n: number) => void
         wardrobe: () => { purse: number; unlockedHats: string[]; equippedHat: string; unlockedCompanions: string[]; equippedCompanion: string } | null
         stamps: () => string[]

@@ -33,7 +33,7 @@ function shuffle(cards: string[], rng: () => number): string[] {
   return next
 }
 
-/** Four lowercase cards. The first three targets are C, O, and S. b, d, p, q stay apart until a streak of 3. */
+/** Four same-case cards. The first three targets are C, O, and S. B, D, P, Q stay apart until a streak of 3. */
 export function makeTwinsRound(rng: () => number, streak: number, seen: number): TwinsRound {
   const target = seen < LOOKALIKE.length ? LOOKALIKE[seen] : LATER[Math.floor(rng() * LATER.length)] || 'C'
   const extras: string[] = []
@@ -48,7 +48,7 @@ export function makeTwinsRound(rng: () => number, streak: number, seen: number):
     if (streak < 3 && crowded) continue
     extras.push(letter)
   }
-  return { target, cards: shuffle([target, ...extras], rng).map((letter) => letter.toLowerCase()) }
+  return { target, cards: shuffle([target, ...extras], rng) }
 }
 
 function scaledTwin(level: number, rng: () => number): TwinsRound {
@@ -72,7 +72,7 @@ export function chooseTwin(visit: TwinsVisit, card: number, rng: () => number = 
   if (visit.done || visit.wait > 0) return visit
   const round = currentTwins(visit)
   if (!round || card < 0 || card >= round.cards.length || card === visit.faded) return visit
-  const need = round.target.length === 1 ? round.target.toLowerCase() : round.target
+  const need = round.target
   if (round.cards[card] === need) {
     const index = visit.index + 1
     const done = index >= TWINS_ROUNDS

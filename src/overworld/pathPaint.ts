@@ -567,9 +567,9 @@ function punchWaterAndDecks(layer: CanvasRenderingContext2D, map: OverMap, X: XY
   layer.restore()
 }
 
-function strokeNaturalTrail(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: XY, tp: number, salt: number, fill: string | CanvasPattern): void {
+function strokeNaturalTrail(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: XY, tp: number, salt: number, fill: string | CanvasPattern, cap: CanvasLineCap = 'round'): void {
   g.save()
-  g.lineCap = 'round'
+  g.lineCap = cap
   g.lineJoin = 'round'
   g.strokeStyle = 'rgba(168, 132, 82, 0.16)'
   g.lineWidth = PATH_HALF * 2.02 * tp
@@ -606,10 +606,14 @@ function paintBridgeAbutments(g: CanvasRenderingContext2D, map: OverMap, X: XY, 
       const dir = end === 0 ? -1 : 1
       const line: Pt[] = []
       for (let i = 0; i <= 10; i++) {
-        const along = -0.12 + (i / 10) * 1.28
+        const along = 0.04 + (i / 10) * 1.15
         line.push({ x: ex + ux * dir * along, y: ey + uy * dir * along })
       }
-      strokeNaturalTrail(g, line, X, Y, tp, bridge.x1 * 0.3 + end, fill)
+      g.save()
+      g.lineCap = 'butt'
+      g.lineJoin = 'round'
+      strokeNaturalTrail(g, line, X, Y, tp, bridge.x1 * 0.3 + end, fill, 'butt')
+      g.restore()
     }
   }
 }
