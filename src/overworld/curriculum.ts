@@ -1,5 +1,6 @@
 /** Sixty-five K–1 mastery levels in six stages. */
 import type { QuestRound } from './laterLevels.ts'
+import { popPrompt } from './popBalloons.ts'
 
 export const MAX_LEVEL = 65
 
@@ -54,7 +55,7 @@ function counts(values: number[]): QuestRound[] {
   while (rounds.length < 6) {
     const n = values[i % values.length]!
     if (i % 2 === 0) {
-      rounds.push({ text: `Pop ${n} balloons!`, answer: String(n), find: String(n), speak: `Pop ${n} balloons!`, kind: 'pop', a: n, b: 0, story: '' })
+      rounds.push({ text: popPrompt(n), answer: String(n), find: String(n), speak: popPrompt(n), kind: 'pop', a: n, b: 0, story: '' })
     } else {
       rounds.push({ text: 'How many?', answer: String(n), find: String(n), speak: 'How many?', kind: 'howmany', a: n, b: 0, story: '' })
     }

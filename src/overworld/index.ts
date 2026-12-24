@@ -35,7 +35,7 @@ import { buildDailyQuest, claimDailyBonus, dailyComplete, freshDaily, localDate,
 import { Sfx } from './sfx'
 import { createReward, type RewardId, type RewardRound } from '../reward/registry'
 import { chooseShopItem, cleanWardrobe, SHOP_ITEMS, shopBoxes, type CompanionId, type HatId } from '../shop'
-import { finishPop, POP_BALLOONS, poppedCount, startPop, tapBalloon, type PopGame } from './popBalloons'
+import { finishPop, POP_BALLOONS, popPrompt, poppedCount, startPop, tapBalloon, type PopGame } from './popBalloons'
 
 export type AlphabetEvent = {
   kind: 'correct' | 'wrong' | 'hint' | 'done'
@@ -495,6 +495,7 @@ export class Overworld {
     this.blend = null
     this.syncGate()
     this.syncPop()
+    this.onHud?.()
   }
 
   private syncPop(): void {
@@ -505,6 +506,7 @@ export class Overworld {
       document.body.dataset.pop = 'play'
       document.body.dataset.prompt = round.text
       document.body.dataset.level = String(this.level)
+      this.onHud?.()
     } else {
       this.pop = null
       delete document.body.dataset.pop
@@ -1000,6 +1002,7 @@ export class Overworld {
     const demo = !this.demos.includes(id)
     if (demo) this.demos.push(id)
     const game = id
+    this.onHud?.()
     this.round = createReward(id, {
       known: knownLetters(this.alpha.found),
       demo,
@@ -1062,6 +1065,7 @@ export class Overworld {
     this.keys = { left: false, right: false, up: false, down: false }
     this.toast('Nice playing!')
     this.burst(this.body.x, this.body.y - 0.4, 20, ['#ffd84a', '#fff'])
+    this.onHud?.()
     this.onThrowsDone?.()
   }
 
@@ -7017,7 +7021,7 @@ export class Overworld {
     g.font = '700 28px "Trebuchet MS", sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const prompt = this.lightPop ? `Light ${game.need} lanterns!` : `Pop ${game.need} balloons!`
+    const prompt = this.lightPop ? (game.need === 1 ? 'Light 1 lantern!' : `Light ${game.need} lanterns!`) : popPrompt(game.need)
     g.fillText(prompt, w / 2, 48)
     document.body.dataset.prompt = prompt
     const colors = ['#e25b4a', '#f0a020', '#3e8f6a', '#4d7fd6', '#c45bb0']

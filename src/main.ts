@@ -740,18 +740,20 @@ function paintAlphabet(): void {
   if (!box || !badge || !strip) return
   const insideHut = insideBuilding()
   const celebrating = document.getElementById('complete')?.hidden === false
-  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating
+  const matchOpen = document.getElementById('match')?.hidden === false
+  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating && !matchOpen
   box.hidden = !roaming
   replayButton.hidden = phase !== 'explore' || overworld?.hearAgain() === false
+  const purse = document.getElementById('purse')
   if (!roaming) {
     badge.hidden = true
     strip.hidden = true
+    if (purse) purse.hidden = true
     return
   }
   const listening = (overworld?.level ?? 1) >= 2
   badge.hidden = listening
   strip.hidden = true
-  const purse = document.getElementById('purse')
   const found = overworld?.alphabetFound() ?? save.world.alphabet
   if (purse) {
     purse.hidden = listening
@@ -836,6 +838,7 @@ function showMatch(): void {
     if (button) button.hidden = true
   }
   screen.hidden = false
+  paintAlphabet()
   spoken('Listen.')
   lookFor(letterNameFiles(matchItem.shown))
 }
@@ -864,6 +867,7 @@ function chooseMatch(pick: string): void {
     syncWorld()
     const screen = document.getElementById('match')
     if (screen) screen.hidden = true
+    paintAlphabet()
     beginNamedReward('throws')
     return
   }
@@ -1626,6 +1630,7 @@ function bindChrome(): void {
     if ((save.world.matchCorrect % 5) !== 0 || save.world.matchCorrect === 0) return
     const screen = document.getElementById('match')
     if (screen) screen.hidden = true
+    paintAlphabet()
     overworld?.stepOff('reward')
   })
   document.getElementById('match-shown')?.addEventListener('click', () => {
@@ -2090,7 +2095,10 @@ async function main(): Promise<void> {
           laterNeed: () => overworld?.laterNeed() ?? null,
           activePickup: () => overworld?.activePickup() ?? null,
           startReward: (id: 'throws' | 'targets' | 'fishing' = 'throws') => overworld?.startReward(id),
-          enterLevel: (level: number) => overworld?.enterLevel(level as 1, true),
+          enterLevel: (level: number) => {
+            overworld?.enterLevel(level as 1, true)
+            paintAlphabet()
+          },
           popNeed: () => overworld?.popNeed() ?? null,
           howmanyChoices: () => overworld?.howmanyChoices() ?? [],
           twinsNeed: () => overworld?.twinsNeed() ?? null,

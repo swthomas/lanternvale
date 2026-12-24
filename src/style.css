@@ -668,6 +668,7 @@ button:focus-visible {
 
 #alphabet[hidden],
 #heroes[hidden],
+#letter-badge[hidden],
 #letter-strip[hidden],
 #nocap[hidden] {
   display: none;

@@ -163,17 +163,18 @@ export function createThrows(setup: RewardSetup): RewardRound {
       g.strokeStyle = '#f4efe4'
       g.lineWidth = 5
       g.strokeRect(w * 0.06, h * 0.1, w * 0.88, h * 0.8)
-      g.fillStyle = '#fffaf0'
+      g.fillStyle = '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
       g.beginPath()
-      g.arc(w / 2, 52, 38, 0, Math.PI * 2)
+      g.roundRect(w / 2 - 170, 12, 340, 44, 14)
       g.fill()
-      g.fillStyle = '#24312b'
-      g.font = '700 18px "Trebuchet MS", sans-serif'
+      g.stroke()
+      g.fillStyle = '#4a2810'
+      g.font = '700 22px "Trebuchet MS", sans-serif'
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText('Listen', w / 2, 52)
-      g.font = '700 22px "Trebuchet MS", sans-serif'
-      g.fillText('Tap the hoop', w / 2, h * 0.12)
+      g.fillText('Tap the hoop', w / 2, 34)
       for (let i = 0; i < SHOTS; i++) {
         g.beginPath()
         g.arc(48, h * 0.22 + i * 30, 10, 0, Math.PI * 2)

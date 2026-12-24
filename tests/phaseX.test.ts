@@ -12,7 +12,7 @@ import { questFindLabels, questRound, questRounds } from '../src/overworld/later
 import { makeTwinsRound } from '../src/overworld/twins.ts'
 import { startReel } from '../src/overworld/reelGame.ts'
 import { createThrows } from '../src/reward/throws-round.ts'
-import { finishPop, startPop, tapBalloon } from '../src/overworld/popBalloons.ts'
+import { finishPop, popPrompt, startPop, tapBalloon } from '../src/overworld/popBalloons.ts'
 import { noteMiss, freshGuard } from '../src/overworld/guessGuard.ts'
 import { buildIsland } from '../src/overworld/island.ts'
 import { buildPinecrest } from '../src/overworld/pinecrestMap.ts'
@@ -98,6 +98,8 @@ test('pop balloons checks the count and never prints a Count N answer leak', () 
   for (let i = 0; i < 6; i++) game = tapBalloon(game, i)
   game = finishPop(game)
   assert.equal(game.done, true)
+  assert.equal(popPrompt(1), 'Pop 1 balloon!')
+  assert.equal(popPrompt(4), 'Pop 4 balloons!')
   for (let level = 2; level <= 65; level++) {
     for (const round of lessonFor(level).rounds) {
       assert.equal(/^Count \d+/.test(round.text), false, `level ${level} leaked ${round.text}`)
@@ -121,6 +123,7 @@ test('the lagoon bridge landings stay clear of the waterfall', () => {
 
 test('basketball scores a tap on the matching hoop and hides the spoken letter from the prompt', () => {
   const spoken: string[] = []
+  const painted: string[] = []
   const game = createThrows({
     known: ['A', 'B', 'C'],
     demo: false,
@@ -135,7 +138,9 @@ test('basketball scores a tap on the matching hoop and hides the spoken letter f
       arc() {},
       fill() {},
       stroke() {},
-      fillText() {},
+      fillText(text: string) {
+        painted.push(String(text))
+      },
       measureText: () => ({ width: 10 }),
       createRadialGradient: () => ({ addColorStop() {} }),
       save() {},
@@ -160,6 +165,8 @@ test('basketball scores a tap on the matching hoop and hides the spoken letter f
   const need = game.need?.()
   assert.ok(need)
   assert.equal(spoken[0], need.target)
+  assert.equal(painted.includes('Tap the hoop'), true)
+  assert.equal(painted.includes('Listen'), false)
   const hoop = need.hoops.find((item) => item.letter === need.target)
   assert.ok(hoop)
   game.press({ x: hoop.x, y: hoop.y })

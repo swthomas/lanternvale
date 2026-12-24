@@ -38,5 +38,5 @@ export function finishPop(game: PopGame): PopGame {
 }
 
 export function popPrompt(need: number): string {
-  return `Pop ${need} balloons!`
+  return need === 1 ? 'Pop 1 balloon!' : `Pop ${need} balloons!`
 }

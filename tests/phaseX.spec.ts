@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
-const SHOTS = '/opt/cursor/artifacts'
+const SHOTS = '/cursor/stores/bc-a66954db-54df-5ee7-b20f-8acbee5084b8/artifacts'
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit on this machine crashes while painting the overworld canvas')
@@ -87,7 +87,7 @@ test('levels 1 through 65 load with a reachable matching pickup', async ({ page 
       expect(state.pickup?.n).toBe('A')
     } else if (state.prompt?.kind === 'pop') {
       expect(state.pop?.need).toBe(Number(state.need))
-      expect(state.prompt.text).toMatch(/^Pop \d+ balloons!$/)
+      expect(state.prompt.text).toMatch(/^Pop \d+ balloon(s)?!$/)
       expect(state.hear).toBe(false)
     } else {
       expect(state.need).toBeTruthy()
@@ -106,7 +106,9 @@ test('counting levels open pop balloons or how many without Hear again', async (
   await start(page, '&level=4')
   const pop = await page.evaluate(() => window.__lanternvale!.over!.popNeed())
   expect(pop?.need).toBeGreaterThan(0)
-  expect(await page.evaluate(() => document.body.dataset.prompt ?? '')).toMatch(/^Pop \d+ balloons!$/)
+  expect(await page.evaluate(() => document.body.dataset.prompt ?? '')).toMatch(/^Pop \d+ balloon(s)?!$/)
+  await expect(page.locator('#letter-badge')).toBeHidden()
+  await expect(page.locator('#purse')).toBeHidden()
   expect(await page.evaluate(() => window.__lanternvale!.over!.hearAgain())).toBe(false)
   await expect(page.getByRole('button', { name: 'Hear again' })).toBeHidden()
   await page.screenshot({ path: `${SHOTS}/pass_x_pop_balloons.png` })
@@ -193,6 +195,7 @@ test('meadow games, match, shop, passport, and pinecrest encounters', async ({ p
   const choices = await page.locator('#match-choices button').allTextContents()
   expect(choices.every((choice) => choice === choice.toUpperCase())).toBe(true)
   expect(await page.locator('#match-shown').textContent()).toBe('Listen')
+  await expect(page.locator('#letter-badge')).toBeHidden()
   await page.screenshot({ path: `${SHOTS}/pass_x_match_modal.png` })
   await expect(page.locator('#match-later')).toBeHidden()
   await page.evaluate(() => {
@@ -204,6 +207,8 @@ test('meadow games, match, shop, passport, and pinecrest encounters', async ({ p
     await page.evaluate((id) => window.__lanternvale!.over!.startReward(id), game)
     await page.waitForFunction(() => window.__lanternvale!.over!.state()?.mode === 'throws')
     await page.waitForTimeout(250)
+    await expect(page.locator('#letter-badge')).toBeHidden()
+    await expect(page.locator('#purse')).toBeHidden()
     await page.screenshot({ path: `${SHOTS}/pass_x_${game === 'throws' ? 'basketball' : game}.png` })
     if (game === 'throws') {
       const need = await page.evaluate(() => window.__lanternvale!.over!.throwsNeed())

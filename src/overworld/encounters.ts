@@ -1,5 +1,6 @@
 /** First-person bridge planks and treasure-chest lock. Pure round data. */
 import { pick, shuffle, tierFor, TIER_WORDS } from './tiers.ts'
+import { popPrompt } from './popBalloons.ts'
 
 export const BRIDGE_ROUNDS = 3
 export const CHEST_ROUNDS = 3
@@ -55,7 +56,7 @@ function mathPrompt(level: number, index: number): { prompt: string; answer: num
   const tier = tierFor(level)
   if (tier === 1) {
     const answer = 2 + ((index * 2) % 8)
-    return { prompt: `Pop ${answer} balloons!`, answer }
+    return { prompt: popPrompt(answer), answer }
   }
   if (tier === 2) {
     const a = 4 + index
