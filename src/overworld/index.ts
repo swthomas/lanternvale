@@ -19,6 +19,7 @@ import { blitIsland, drawHeroPortrait, drawHint, drawPaintedHero, drawRoom, draw
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startPracticeVisit, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
 import { LISTEN_LETTER, singleLetter, visibleQuestPrompt } from './listenPrompt'
+import { fishLetterPoint } from './fishLetter'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
@@ -100,16 +101,16 @@ function drawLetterFish(
     g.drawImage(sprite, -dw * 0.48, -dh * 0.52, dw, dh)
     g.restore()
     g.save()
-    const fit = glyph.length > 3 ? 0.34 : glyph.length > 1 ? 0.46 : 0.72
-    g.font = `800 ${Math.round(r * fit)}px "Trebuchet MS", "Segoe UI", sans-serif`
+    const anchor = fishLetterPoint(x, y, r, face, sprite.width, sprite.height, glyph, wag)
+    g.font = `800 ${Math.round(anchor.size)}px "Trebuchet MS", "Segoe UI", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.lineJoin = 'round'
     g.lineWidth = Math.max(3.5, r * 0.1)
     g.strokeStyle = '#2a160c'
-    g.strokeText(glyph, x - face * r * 0.08, y + 1)
+    g.strokeText(glyph, anchor.x, anchor.y)
     g.fillStyle = '#fffdf6'
-    g.fillText(glyph, x - face * r * 0.08, y + 1)
+    g.fillText(glyph, anchor.x, anchor.y)
     g.restore()
     return
   }
@@ -169,10 +170,11 @@ function drawLetterFish(
   g.shadowOffsetY = 1
   g.lineWidth = Math.max(3, r * 0.09)
   g.strokeStyle = tone.edge
-  g.strokeText(glyph, x, y + 1)
+  const bodyX = x + (face < 0 ? -1 : 1) * r * 0.08
+  g.strokeText(glyph, bodyX, y + 1)
   g.shadowColor = 'transparent'
   g.fillStyle = tone.ink
-  g.fillText(glyph, x, y + 1)
+  g.fillText(glyph, bodyX, y + 1)
   g.restore()
 }
 
@@ -5031,14 +5033,6 @@ export class Overworld {
     g.fill()
     g.stroke()
     g.restore()
-    if (this.level < 3 && letter) {
-      const inward = 36
-      drawGlyph(g, letter, x - Math.cos(ang) * inward, y - Math.sin(ang) * inward, 16, {
-        fill: '#4a2810',
-        stroke: '#fff6e0',
-        strokeWidth: 3,
-      })
-    }
   }
 
   /** Sounds say listen. Word levels show the picture and the letters already collected. */

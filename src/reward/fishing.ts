@@ -1,4 +1,5 @@
 import { DEMO_SECONDS, GAME_GOAL, ROUND_SECONDS, drawHand, freshTrio, handAt, hitBubble, paintLetter, type Bubble } from './letter-play.ts'
+import { fishGlyphNudge } from '../overworld/fishLetter.ts'
 import type { RewardPoint, RewardRound, RewardSetup } from './types.ts'
 
 /**
@@ -89,9 +90,7 @@ export function createFishing(setup: RewardSetup): RewardRound {
         g.lineTo(item.x - face * item.r * 2.1, item.y - item.r * 0.7)
         g.lineTo(item.x - face * item.r * 2.1, item.y + item.r * 0.7)
         g.fill()
-        g.fillStyle = '#fffaf0'
-        g.fillRect(item.x - item.r * 0.55, item.y - item.r * 1.7, item.r * 1.1, item.r * 1.15)
-        paintLetter(g, item.letter, item.x, item.y - item.r * 1.15, item.r)
+        paintLetter(g, item.letter, item.x + face * item.r * 0.12, item.y + fishGlyphNudge(item.letter, item.r), item.r)
       })
       if (splash > 0) {
         g.strokeStyle = 'rgba(255,255,255,0.9)'
