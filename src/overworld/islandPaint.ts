@@ -1,6 +1,6 @@
 import { islandTexture } from './islandArt.ts'
 import { ISLAND_CX, ISLAND_CY } from './island.ts'
-import { hash, type OverMap } from './map.ts'
+import { hash, pointInPolygon, type OverMap } from './map.ts'
 import { beachInner, dampInner } from './beach.ts'
 import { SEA_COLOR, maskGrassFromDesert, organicShore, paintBiomeGround, paintDirtRoads, paintFeatheredCoast, paintPathApproaches, paintSeamLife, paintSeamPatches, paintWoodenBridges, repaintPonds } from './pathPaint.ts'
 
@@ -36,7 +36,7 @@ export function paintTexturedIsland(
   const deepPat = pattern(deep, phonics ? 14 : 6)
   const shallowPat = pattern(shallow, phonics ? 12 : 5)
   const sandPat = pattern(sand, 5)
-  const grassPat = pattern(grass, 4.5)
+  const grassPat = pattern(grass, 8)
 
   const originX = phonics ? map.island.reduce((sum, p) => sum + p.x, 0) / Math.max(1, map.island.length) : ISLAND_CX
   const originY = phonics ? map.island.reduce((sum, p) => sum + p.y, 0) / Math.max(1, map.island.length) : ISLAND_CY
@@ -62,7 +62,10 @@ export function paintTexturedIsland(
   fill(coast, sandPat)
   for (const bar of map.clearings) {
     if (phonics) continue
+    if (!pointInPolygon(map.island, bar.cx, bar.cy)) continue
     g.save()
+    trace(coast)
+    g.clip()
     g.translate(X(bar.cx), Y(bar.cy))
     g.rotate(bar.salt)
     g.fillStyle = sandPat

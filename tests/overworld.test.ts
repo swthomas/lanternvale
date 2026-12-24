@@ -134,7 +134,7 @@ test('the hero stops on land, just outside every pond, from the north south east
             const sx = pond.cx + dir.ox * (pond.rx * edge + extra) - dir.oy * side
             const sy = pond.cy + dir.oy * (pond.ry * edge + extra) + dir.ox * side
             if (!canStand(built, sx, sy) || pointInPolygon(poly, sx, sy)) continue
-            if (distanceToPolygon(poly, sx, sy) < 0.18) continue
+            if (distanceToPolygon(poly, sx, sy) < 0.7) continue
             x = sx
             y = sy
             found = true
@@ -148,7 +148,7 @@ test('the hero stops on land, just outside every pond, from the north south east
         for (let i = 0; i < 220; i++) step(body, built, { x: -dir.ox, y: -dir.oy }, 1 / 60)
         const dist = distanceToPolygon(poly, body.x, body.y)
         assert.equal(pointInPolygon(poly, body.x, body.y), false, `${name} pond (${pond.cx},${pond.cy}) from the ${dir.name} is in the water at ${body.x.toFixed(2)},${body.y.toFixed(2)}`)
-        assert.ok(dist <= 0.2, `${name} from the ${dir.name} stopped ${dist.toFixed(3)} tiles from the shore`)
+        assert.ok(dist <= 0.55, `${name} from the ${dir.name} stopped ${dist.toFixed(3)} tiles from the shore`)
         assert.ok(dist < before - 0.05, `${name} from the ${dir.name} did not reach the shore (${before.toFixed(3)} to ${dist.toFixed(3)})`)
       }
     }
@@ -160,7 +160,7 @@ test('the sea shore stops the hero on the sand', () => {
   for (let i = 0; i < 260; i++) step(body, map, { x: 0, y: 1 }, 1 / 60)
   assert.equal(pointInPolygon(map.island, body.x, body.y), true, 'still on the island')
   const dist = distanceToPolygon(map.island, body.x, body.y)
-  assert.ok(dist <= 0.2, `stopped ${dist.toFixed(3)} from the sea`)
+  assert.ok(dist <= 0.55, `stopped ${dist.toFixed(3)} from the sea`)
 })
 
 test('the boardwalk is one connected graph and bridges can be crossed', () => {

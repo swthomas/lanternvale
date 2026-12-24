@@ -142,7 +142,7 @@ export function drawSafariPreview(g: CanvasRenderingContext2D, x: number, y: num
   if (!sheet) return false
   const sw = sheet.width / 4
   const sh = sheet.height / 2
-  g.drawImage(sheet, sw * 0.06, 0, sw * 0.88, sh * 0.24, x - size / 2, y - size * 0.22, size, size * 0.5)
+  g.drawImage(sheet, sw * 0.08, 0, sw * 0.84, sh * 0.46, x - size / 2, y - size * 0.08, size, size * 0.78)
   return true
 }
 

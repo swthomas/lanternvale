@@ -1,5 +1,6 @@
 import { islandSprite, islandTexture, type IslandSpriteName, type IslandTextureName } from './islandArt.ts'
-import { hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
+import { distanceToPolygon, hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
+import { isDockPier, paintTimberPiers } from './timberPier.ts'
 
 type Pt = { x: number; y: number }
 type XY = (n: number) => number
@@ -618,6 +619,7 @@ function paintBridgeAbutments(g: CanvasRenderingContext2D, map: OverMap, X: XY, 
   if (!image) return
   const fill = pattern(g, image, 7, tp)
   for (const bridge of map.bridges) {
+    if (isDockPier(map, bridge)) continue
     const dx = bridge.x2 - bridge.x1
     const dy = bridge.y2 - bridge.y1
     const len = Math.hypot(dx, dy) || 1
@@ -775,7 +777,9 @@ function quad(g: CanvasRenderingContext2D, pts: { x: number; y: number }[]): voi
 
 /** Painted deck: planks, rails, pilings, and a shadow, in the island's top-left light. */
 export function paintWoodenBridges(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
+  paintTimberPiers(g, map, X, Y, tp)
   for (const bridge of map.bridges) {
+    if (isDockPier(map, bridge)) continue
     const dx = bridge.x2 - bridge.x1
     const dy = bridge.y2 - bridge.y1
     const len = Math.hypot(dx, dy) || 1
@@ -1211,6 +1215,7 @@ export function paintSeamPatches(
     const a = grass[i]
     if (!a) continue
     if (desertEdge != null && a.x < desertEdge - 1) continue
+    if (map.island.length > 2 && (!pointInPolygon(map.island, a.x, a.y) || distanceToPolygon(map.island, a.x, a.y) < 0.7)) continue
     const dx = a.x - c.x
     const dy = a.y - c.y
     const len = Math.hypot(dx, dy) || 1

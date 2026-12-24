@@ -19,7 +19,7 @@ test('Lanternvale has a sail dock and boat in open water', () => {
   assert.equal(canStand(world, dock.x, dock.y), true)
   const pier = world.bridges.find((bridge) => Math.abs(bridge.y1 - dock.y) < 0.2 && Math.abs(bridge.y2 - dock.y) < 0.2)
   assert.ok(pier)
-  const dockEdge = dock.x + 1.25
+  const dockEdge = dock.x + 1.38
   assert.ok(Math.abs(Math.min(pier.x1, pier.x2) - dockEdge) < 0.2 || Math.abs(Math.max(pier.x1, pier.x2) - dockEdge) < 0.2)
 })
 

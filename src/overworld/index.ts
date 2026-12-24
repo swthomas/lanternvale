@@ -10,7 +10,7 @@ import { CAMP_COINS, campCount, currentEncounter, encounterBoxes, LODGE_COINS, r
 import { buildReview, CVC_WORDS, GameLevel, L6_WORDS, L7_ROUNDS, mnemonicAlpha, soundRound, type ReviewItem } from './phonics'
 import { ADD_ROUNDS, COUNT_ROUNDS, DIGRAPH_ROUNDS, TAKE_ROUNDS, digraphAnswer, mathAnswer, mathRoundCount } from './mathLevels'
 import { L13_SOUNDS, L13_WORDS, L14_BLENDS, L15_ROUNDS, L16_ROUNDS, isQuestLevel, l13Sound, l13Word, l14Round, l15Round, l16Round, questFindLabels, questRound, questRounds } from './laterLevels'
-import { lighthouseCountNeed } from './curriculum'
+import { gazeboCountNeed, lighthouseCountNeed } from './curriculum'
 import { finishHarborCount, harborPrompt, startHarbor, tapHarbor, tickHarbor, type HarborGame } from './harborGame'
 import { SLOW_DOWN, freshGuard, noteHit, noteMiss, type GuessGuard } from './guessGuard'
 import { barnBoxes, currentBarn, hitBarn, startBarn, tapBarn, tickBarn, type BarnGame } from './barnGame'
@@ -258,6 +258,7 @@ export class Overworld {
   passportOpen = false
   stampBox: { x: number; y: number; w: number; h: number } | null = null
   purseBox: { x: number; y: number; w: number; h: number } | null = null
+  laterTray: { x: number; y: number; w: number; h: number } | null = null
   shopOpen = false
   shopCards: { id: string; x: number; y: number; w: number; h: number }[] = []
   private mate = { x: 0, y: 0, ready: false, face: 1 }
@@ -272,6 +273,7 @@ export class Overworld {
   private popBurst: number[] = Array.from({ length: 10 }, () => 0)
   private popFinish: { x: number; y: number; w: number; h: number } | null = null
   private lightPop = false
+  private gazeboPop = false
   harbor: HarborGame | null = null
   private harborBoxes: { id: string; x: number; y: number; w: number; h: number }[] = []
   private chestPop: PopGame | null = null
@@ -403,8 +405,57 @@ export class Overworld {
     this.hero = h
   }
 
+  /** Close every mini-game overlay so a level change or reload lands on the overworld. */
+  teardownPlay(): void {
+    this.visit = null
+    this.pop = null
+    this.chestPop = null
+    this.lightPop = false
+    this.gazeboPop = false
+    this.harbor = null
+    this.builder = null
+    this.targets = null
+    this.barn = null
+    this.bakery = null
+    this.twins = null
+    this.reel = null
+    this.encounter = null
+    this.trace = null
+    this.shopOpen = false
+    this.passportOpen = false
+    this.sailWait = 0
+    this.sailTo = null
+    this.sailThen = null
+    this.mode = 'roam'
+    this.hunt = null
+    this.round?.stop()
+    this.round = null
+    this.exitBox = null
+    this.hearBox = null
+    this.bannerBox = null
+    this.laterTray = null
+    this.doorCool = 0
+    this.path = []
+    const data = document.body.dataset
+    delete data.hut
+    delete data.pop
+    delete data.builder
+    delete data.targets
+    delete data.barn
+    delete data.bakery
+    delete data.harbor
+    delete data.shop
+    delete data.encounter
+    delete data.passport
+    delete data.sail
+    delete data.reel
+    delete data.trace
+    delete data.twins
+  }
+
   /** Swap the village, the grove, or the phonics island. */
   enterLevel(level: GameLevel, fresh = false): void {
+    this.teardownPlay()
     this.level = level
     this.theme = 'village'
     this.art = null
@@ -414,6 +465,11 @@ export class Overworld {
     this.encounter = null
     this.sailWait = 0
     this.sailTo = null
+    this.gazeboPop = false
+    this.lightPop = false
+    this.pop = null
+    this.visit = null
+    this.doorCool = 0
     this.map = level >= 2 ? buildPhonicsWorld() : buildMap()
     this.mate.ready = false
     this.shopOpen = false
@@ -501,16 +557,27 @@ export class Overworld {
   private syncPop(): void {
     const round = this.level >= 2 ? questRound(this.level, this.mathIndex) : null
     if (round?.kind === 'pop') {
-      if (!this.pop || this.pop.need !== round.a || this.pop.done) this.pop = startPop(round.a)
-      document.body.dataset.hut = 'play'
-      document.body.dataset.pop = 'play'
       document.body.dataset.prompt = round.text
       document.body.dataset.level = String(this.level)
       this.onHud?.()
-    } else {
+    } else if (!this.lightPop && !this.gazeboPop && !this.chestPop) {
       this.pop = null
       delete document.body.dataset.pop
     }
+  }
+
+  /** Open the counting pop round from the overworld, never as a leftover reward. */
+  beginPopRound(): boolean {
+    const round = this.level >= 2 ? questRound(this.level, this.mathIndex) : null
+    if (!round || round.kind !== 'pop' || this.pop) return false
+    this.pop = startPop(round.a)
+    this.lightPop = false
+    this.gazeboPop = false
+    document.body.dataset.hut = 'play'
+    document.body.dataset.pop = 'play'
+    document.body.dataset.prompt = round.text
+    this.onHud?.()
+    return true
   }
 
   popNeed(): { need: number; popped: number; message: string; done: boolean } | null {
@@ -599,7 +666,6 @@ export class Overworld {
   /** The pickup the child should see and walk to. Quest levels use the spoken target, not the old listen letter. */
   activePickup(): { n: string; x: number; y: number } | null {
     if (this.level >= 2 && this.level <= 65) {
-      if (questRound(this.level, this.mathIndex)?.kind === 'pop') return null
       const need = this.laterNeed()
       const spot = need ? this.laterSpots.find((item) => item.n === need) : null
       return spot ? { n: spot.n, x: spot.x, y: spot.y } : null
@@ -873,6 +939,14 @@ export class Overworld {
   /** Door steps a test can walk onto. */
   doors(): { kind: string; x: number; y: number }[] {
     return buildingDoors(this.map).map((door) => ({ kind: door.kind, x: door.x, y: door.y }))
+  }
+
+  letterSpots(): { letter: string; x: number; y: number }[] {
+    return this.map.letters.map((cell) => ({ letter: cell.letter, x: cell.x, y: cell.y }))
+  }
+
+  needLetter(): string | null {
+    return this.shownLetter()
   }
 
   /** Exit and Trace buttons in page pixels, once the room has been drawn. */
@@ -1416,6 +1490,10 @@ export class Overworld {
           this.passportOpen = false
           return
         }
+        if (this.shopOpen) {
+          this.leaveShop()
+          return
+        }
       }
       const k = KEY_MAP[e.code]
       if (!k) return
@@ -1565,6 +1643,9 @@ export class Overworld {
         this.openShop(false)
         return
       }
+      if (this.laterTray && sx >= this.laterTray.x && sx <= this.laterTray.x + this.laterTray.w && sy >= this.laterTray.y && sy <= this.laterTray.y + this.laterTray.h) {
+        if (this.beginPopRound()) return
+      }
       const wx = this.cam.x + (sx - this.devW / 2) / this.tilePx
       const wy = this.cam.y + (sy - this.devH / 2) / this.tilePx
       // Tapping a stop (or its bubble) that is close enough opens it.
@@ -1670,6 +1751,10 @@ export class Overworld {
         if (this.pop.celebrate <= 0) {
           if (this.lightPop) {
             this.leaveLightPop(true)
+            return
+          }
+          if (this.gazeboPop) {
+            this.leaveGazeboPop(true)
             return
           }
           this.mathIndex += 1
@@ -2225,6 +2310,13 @@ export class Overworld {
   private stepLater(): void {
     if (this.pop) return
     const round = questRound(this.level, this.mathIndex)
+    if (round?.kind === 'pop') {
+      const need = this.laterNeed()
+      const spot = need ? this.laterSpots.find((item) => item.n === need) : null
+      if (!spot || Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) > 0.72) return
+      this.beginPopRound()
+      return
+    }
     if (round?.kind === 'howmany') {
       const hit = this.howmanyChoices().find((spot) => Math.hypot(spot.x + 0.5 - this.body.x, spot.y + 0.5 - this.body.y) <= 0.72)
       if (!hit) return
@@ -2631,6 +2723,7 @@ export class Overworld {
         this.builder = null
         this.pop = startPop(countNeed)
         this.lightPop = true
+        this.gazeboPop = false
         document.body.dataset.pop = 'play'
         document.body.dataset.builder = 'play'
         this.onHud?.()
@@ -2701,6 +2794,35 @@ export class Overworld {
       this.onHud?.()
       const round = currentBakery(this.bakery)
       if (round) this.onBakery?.({ kind: 'ask', prompt: round.word, mode: this.bakery.mode })
+      return
+    }
+    if (door.kind === 'gazebo') {
+      this.targets = null
+      this.reel = null
+      this.visit = null
+      this.twins = null
+      this.trace = null
+      this.barn = null
+      this.bakery = null
+      this.builder = null
+      this.path = []
+      this.keys = { left: false, right: false, up: false, down: false }
+      this.sfx.door()
+      document.body.dataset.hut = 'play'
+      const countNeed = gazeboCountNeed(this.level)
+      if (countNeed) {
+        this.pop = startPop(countNeed)
+        this.lightPop = false
+        this.gazeboPop = true
+        document.body.dataset.pop = 'play'
+        this.onHud?.()
+        return
+      }
+      this.gazeboPop = false
+      this.visit = startVisit(door, Math.random, this.level)
+      this.onHud?.()
+      const round = currentRound(this.visit)
+      if (round) this.onHut?.({ kind: 'ask', letter: round.target })
       return
     }
     if (door.kind === 'cottage') {
@@ -3237,7 +3359,7 @@ export class Overworld {
     this.doorCool = 1.4
     delete document.body.dataset.hut
     if (reward && won) {
-      this.stampBuilding(door.kind === 'market' ? 'market' : 'hut')
+      this.stampBuilding(door.kind === 'market' ? 'market' : door.kind === 'gazebo' ? 'gazebo' : 'hut')
       this.progress.stars += 1
     }
     if (reward) {
@@ -5058,6 +5180,7 @@ export class Overworld {
     const w = this.devW
     const h = this.devH
     if (visit.door.kind === 'market') this.paintMarketRoom(g, w, h)
+    else if (visit.door.kind === 'gazebo') this.paintGazeboRoom(g, w, h)
     else this.paintHutRoom(g, w, h)
     this.paintTierPill(g, w)
     const round = currentRound(visit)
@@ -5212,6 +5335,42 @@ export class Overworld {
     g.arc(w * 0.86, h * 0.16, 46, 0, Math.PI * 2)
     g.fill()
     g.fillStyle = '#8a5a32'
+    g.fillRect(0, h * 0.86, w, h * 0.14)
+  }
+
+  private paintGazeboRoom(g: CanvasRenderingContext2D, w: number, h: number): void {
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.62)
+    sky.addColorStop(0, '#7ec8f0')
+    sky.addColorStop(1, '#d7f0c4')
+    g.fillStyle = sky
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#8fbf62'
+    g.fillRect(0, h * 0.58, w, h * 0.42)
+    g.fillStyle = '#c9a36a'
+    g.beginPath()
+    g.ellipse(w * 0.5, h * 0.78, w * 0.42, h * 0.16, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#6b3d22'
+    g.fillRect(w * 0.08, h * 0.18, w * 0.045, h * 0.62)
+    g.fillRect(w * 0.875, h * 0.18, w * 0.045, h * 0.62)
+    g.fillStyle = '#8a5a32'
+    g.beginPath()
+    g.moveTo(w * 0.04, h * 0.22)
+    g.lineTo(w * 0.5, h * 0.04)
+    g.lineTo(w * 0.96, h * 0.22)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#c46a45'
+    g.beginPath()
+    g.moveTo(w * 0.06, h * 0.2)
+    g.lineTo(w * 0.5, h * 0.06)
+    g.lineTo(w * 0.94, h * 0.2)
+    g.lineTo(w * 0.9, h * 0.24)
+    g.lineTo(w * 0.5, h * 0.1)
+    g.lineTo(w * 0.1, h * 0.24)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#a56b3c'
     g.fillRect(0, h * 0.86, w, h * 0.14)
   }
 
@@ -5436,13 +5595,14 @@ export class Overworld {
     const want = story ? 520 : math ? (bigMath ? 520 : 460) : listen ? 420 : 280
     const fits = gap >= 240
     const w = Math.min(fits ? gap : this.devW - 32, want)
-    const h = story ? 96 : bigMath ? 220 : math ? 188 : 72
+    const h = story ? 96 : prompt.kind === 'howmany' ? 112 : bigMath ? 148 : math ? 132 : 72
     let x = this.devW / 2 - w / 2
     if (fits) {
       if (x < grownRight + 10) x = grownRight + 10
       if (x + w > purseLeft - 10) x = Math.max(grownRight + 10, purseLeft - 10 - w)
     }
-    const y = fits ? 12 : Math.max(grownRight > 0 ? 92 * sx : 88, tp * 1.35)
+    const y = 10
+    this.laterTray = { x, y, w, h }
     g.fillStyle = '#fff6e0'
     g.strokeStyle = '#6b3d22'
     g.lineWidth = 3
@@ -5530,7 +5690,7 @@ export class Overworld {
       g.textBaseline = 'middle'
       g.fillText(prompt.text, mid, y + 32)
     } else {
-      this.paintCountGroup(g, Math.min(prompt.a, 10), mid, y + 58, 22)
+      this.paintCountGroup(g, Math.min(prompt.a, 10), mid, y + (prompt.kind === 'howmany' ? 46 : 58), 22)
     }
     if (prompt.kind !== 'skip') {
       g.fillStyle = '#4a2810'
@@ -5587,7 +5747,7 @@ export class Overworld {
     if (!dailyComplete(quest, { dailyDate: this.dailyDate, dailyDone: this.dailyDone, dailyClaimed: this.dailyClaimed })) {
       g.fillStyle = '#f0c14a'
       g.beginPath()
-      g.arc(x + w - 6, y + 6, 5, 0, Math.PI * 2)
+      g.arc(x + w - 16, y + h / 2, 4, 0, Math.PI * 2)
       g.fill()
     }
     document.body.dataset.stamps = `${this.buildingStamps.length}/8`
@@ -5798,7 +5958,7 @@ export class Overworld {
       const hut = this.map.houses[0]
       if (hut) pins.push({ id: 'hut', x: hut.x + 1.5, y: hut.y + 1.5, stamp: 'hut' })
       for (const prop of this.map.props) {
-        if (prop.kind === 'treehouse' || prop.kind === 'market' || prop.kind === 'cottage' || prop.kind === 'lighthouse' || prop.kind === 'targets' || prop.kind === 'barn' || prop.kind === 'bakery' || prop.kind === 'outpost') {
+        if (prop.kind === 'treehouse' || prop.kind === 'market' || prop.kind === 'cottage' || prop.kind === 'lighthouse' || prop.kind === 'targets' || prop.kind === 'barn' || prop.kind === 'bakery' || prop.kind === 'outpost' || prop.kind === 'gazebo') {
           pins.push({ id: prop.kind, x: prop.x, y: prop.y, stamp: prop.kind === 'outpost' ? '' : prop.kind })
         }
       }
@@ -6058,6 +6218,27 @@ export class Overworld {
     delete document.body.dataset.builder
     if (reward && done) {
       this.stampBuilding('lighthouse')
+      this.progress.stars += 1
+      this.purse += 1
+      this.sfx.chime()
+      this.onPurse?.()
+    }
+    this.onHud?.()
+  }
+
+  private leaveGazeboPop(reward = true): void {
+    if (!this.gazeboPop) return
+    const done = !!this.pop?.done
+    const door = buildingDoors(this.map).find((item) => item.kind === 'gazebo')
+    this.pop = null
+    this.gazeboPop = false
+    this.exitBox = null
+    if (door) this.standOutside(door)
+    this.doorCool = 1.4
+    delete document.body.dataset.hut
+    delete document.body.dataset.pop
+    if (reward && done) {
+      this.stampBuilding('gazebo')
       this.progress.stars += 1
       this.purse += 1
       this.sfx.chime()
@@ -7124,6 +7305,7 @@ export class Overworld {
         if (this.encounter?.done) this.leaveEncounter()
       } else if (this.pop?.done) {
         if (this.lightPop) this.leaveLightPop(true)
+        else if (this.gazeboPop) this.leaveGazeboPop(true)
         else {
           this.pop = null
           delete document.body.dataset.pop
@@ -7152,8 +7334,9 @@ export class Overworld {
     }
     const hit = this.popBoxes.find((box) => Math.hypot(box.x - sx, box.y - sy) <= box.r * 1.15)
     if (!hit) return
+    const wasPopped = game.popped[hit.i]
     const next = tapBalloon(game, hit.i)
-    if (next.popped[hit.i]) this.popBurst[hit.i] = 0.35
+    if (!wasPopped && next.popped[hit.i]) this.popBurst[hit.i] = 0.35
     if (this.chestPop) this.chestPop = next
     else this.pop = next
     this.sfx.boing()
@@ -7223,6 +7406,7 @@ export class Overworld {
   }
 
   private drawHud(): void {
+    this.laterTray = null
     const g = this.g
     const tp = this.tilePx
     const pad = tp * 0.25
@@ -7231,15 +7415,28 @@ export class Overworld {
     const x = this.devW - w - pad
     const y = pad
     this.purseBox = { x, y, w, h }
-    g.fillStyle = 'rgba(255,250,240,0.92)'
-    g.fillRect(x, y, w, h)
+    g.fillStyle = 'rgba(255,250,240,0.94)'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 2
+    g.beginPath()
+    g.roundRect(x, y, w, h, 12)
+    g.fill()
+    g.stroke()
     g.fillStyle = '#e0a800'
     g.font = `bold ${Math.round(tp * 0.4)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'left'
     g.textBaseline = 'middle'
-    g.fillText(`★ ${this.progress.stars}`, x + tp * 0.25, y + h / 2 + 1)
+    g.fillText(`★ ${this.progress.stars}`, x + tp * 0.22, y + h / 2 + 1)
+    g.fillStyle = '#e0a800'
+    g.beginPath()
+    g.arc(x + tp * 1.72, y + h / 2, tp * 0.16, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#fff4c2'
+    g.beginPath()
+    g.arc(x + tp * 1.72, y + h / 2, tp * 0.08, 0, Math.PI * 2)
+    g.fill()
     g.fillStyle = '#24312b'
-    g.fillText(String(this.purse), x + tp * 1.7, y + h / 2 + 1)
+    g.fillText(String(this.purse), x + tp * 1.98, y + h / 2 + 1)
     this.drawStampPill()
     if (this.place === 'pinecrest') {
       /* Pinecrest keeps the overworld clear of lesson trays. */
@@ -7252,18 +7449,23 @@ export class Overworld {
     if (this.passportOpen) this.drawPassport()
     else if (this.mode === 'roam' && !this.pop && !this.visit && !this.shopOpen && !this.encounter && !this.bakery && !this.barn && !this.targets && !this.reel && !this.builder && !this.twins) this.drawMinimap()
     document.body.dataset.level = String(this.level)
-    if (performance.now() < this.toastUntil) {
-      g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`
-      const tw = g.measureText(this.toastText).width + tp * 0.8
-      const th = tp * 0.7
-      const tx = this.devW / 2 - tw / 2
-      const ty = this.devH - tp * 1.6
-      g.fillStyle = 'rgba(36,49,43,0.88)'
-      g.fillRect(tx, ty, tw, th)
-      g.fillStyle = '#fffaf0'
-      g.textAlign = 'center'
-      g.fillText(this.toastText, this.devW / 2, ty + th / 2 + 1)
-    }
+    this.drawToast()
+  }
+
+  private drawToast(): void {
+    if (performance.now() >= this.toastUntil) return
+    const g = this.g
+    const tp = this.tilePx
+    g.font = `bold ${Math.round(tp * 0.38)}px "Trebuchet MS", sans-serif`
+    const tw = g.measureText(this.toastText).width + tp * 0.8
+    const th = tp * 0.7
+    const tx = this.devW / 2 - tw / 2
+    const ty = this.devH - tp * 1.6
+    g.fillStyle = 'rgba(36,49,43,0.88)'
+    g.fillRect(tx, ty, tw, th)
+    g.fillStyle = '#fffaf0'
+    g.textAlign = 'center'
+    g.fillText(this.toastText, this.devW / 2, ty + th / 2 + 1)
   }
 
   private openShop(fromDoor = false): void {
@@ -7310,7 +7512,9 @@ export class Overworld {
       card.id,
     )
     if (chosen.event === 'short') {
-      this.toast('Need more coins')
+      const item = SHOP_ITEMS.find((entry) => entry.id === card.id)
+      const need = Math.max(1, (item?.price ?? 0) - this.purse)
+      this.toast(`Need ${need} more coins!`)
       this.sfx.bump()
       return
     }
@@ -7392,7 +7596,7 @@ export class Overworld {
         const ph = picture.height * scale
         g.drawImage(picture, box.x + box.w / 2 - pw / 2, box.y + 8, pw, ph)
       } else if (item.id === 'safari') {
-        drawSafariPreview(g, box.x + box.w / 2, box.y + 8 + pic * 0.42, pic)
+        drawSafariPreview(g, box.x + box.w / 2, box.y + 10 + pic * 0.38, pic * 1.05)
       }
       g.fillStyle = '#4a2810'
       g.font = '700 15px "Trebuchet MS", sans-serif'
@@ -7420,6 +7624,7 @@ export class Overworld {
     g.fillStyle = '#4a2810'
     g.font = '700 20px "Trebuchet MS", sans-serif'
     g.fillText('Leave', layout.exit.x + layout.exit.w / 2, layout.exit.y + layout.exit.h / 2)
+    this.drawToast()
   }
 
   private stepCompanion(dt: number): void {

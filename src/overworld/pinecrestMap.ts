@@ -143,6 +143,13 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
   for (const spot of [PINE_SPAWN, PINE_RETURN, { x: 28.2, y: 20.2 }, { x: 37.2, y: 20.2 }, PINE_CHEST, PINE_LODGE_PORCH, PINE_CAMP_STAND]) {
     solid[at(Math.floor(spot.x), Math.floor(spot.y))] = false
   }
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const tree = trees[i]!
+    const nearMouth = bridges.some((bridge) => Math.hypot(tree.x + 0.5 - bridge.x1, tree.y + 0.5 - bridge.y1) < 2.45 || Math.hypot(tree.x + 0.5 - bridge.x2, tree.y + 0.5 - bridge.y2) < 2.45)
+    if (!nearMouth) continue
+    solid[at(tree.x, tree.y)] = false
+    trees.splice(i, 1)
+  }
   const blockAround = (spot: { x: number; y: number }, radius: number, keep: { x: number; y: number }) => {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {

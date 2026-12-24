@@ -30,7 +30,7 @@ async function openGrownUps(page: Page): Promise<void> {
 test('grown-ups can open the report card and a tricky-letter hut round', async ({ page }) => {
   await start(page)
   await openGrownUps(page)
-  await expect(page.locator('#practice-next')).toContainText('All caught up')
+  await expect(page.locator('#practice-next')).toContainText('A, B, C, D, E')
   await page.getByRole('button', { name: 'View Report Card' }).click()
   await expect(page.getByRole('heading', { name: 'Progress Report' })).toBeVisible()
   await expect(page.locator('#report-lines')).toContainText('Island Passport')

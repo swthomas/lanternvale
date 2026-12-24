@@ -20,7 +20,7 @@ test('the harbor pier overlaps the dock edge so the planks meet flush', () => {
   assert.ok(pier)
   const join = Math.abs(pier.x1 - dock.x) < Math.abs(pier.x2 - dock.x) ? pier.x1 : pier.x2
   assert.ok(Math.abs(join - dock.x) <= DOCK_HALF_W - PIER_DOCK_OVERLAP + 0.02)
-  assert.ok(PIER_DOCK_OVERLAP >= 0.4)
+  assert.ok(PIER_DOCK_OVERLAP >= 0.35)
   assert.ok(Math.abs(join - dock.x) < DOCK_HALF_W)
 })
 

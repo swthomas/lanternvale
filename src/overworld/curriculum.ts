@@ -357,6 +357,16 @@ export function isCurriculumLevel(level: number): boolean {
   return level >= 2 && level <= MAX_LEVEL
 }
 
+/** Gazebo counting: lighthouse math lessons, plus the island count, add, take, and teen levels. */
+export function gazeboCountNeed(level: number): number | null {
+  const lesson = lighthouseCountNeed(level)
+  if (lesson) return lesson
+  if (level === 9) return 4
+  if (level === 12) return 3
+  if (level === 15) return 11
+  return null
+}
+
 /** Counting and math levels use lanterns in the lighthouse, with no spoken letter. */
 export function lighthouseCountNeed(level: number): number | null {
   const rounds = lessonFor(level).rounds

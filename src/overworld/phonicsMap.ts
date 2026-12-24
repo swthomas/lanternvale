@@ -541,6 +541,13 @@ export function buildPhonicsWorld(): OverMap {
     solid[at(cell.x, cell.y)] = false
     fluid[at(cell.x, cell.y)] = false
   }
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const tree = trees[i]!
+    const nearMouth = bridges.some((bridge) => Math.hypot(tree.x + 0.5 - bridge.x1, tree.y + 0.5 - bridge.y1) < 2.45 || Math.hypot(tree.x + 0.5 - bridge.x2, tree.y + 0.5 - bridge.y2) < 2.45)
+    if (!nearMouth) continue
+    solid[at(tree.x, tree.y)] = false
+    trees.splice(i, 1)
+  }
   clearBuildingPads({ w: W, h: H, solid, fluid, trees, bushes }, padsForProps(props, houses), houses)
   for (let i = bushes.length - 1; i >= 0; i--) {
     const bush = bushes[i]

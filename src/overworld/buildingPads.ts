@@ -67,7 +67,7 @@ export function padsForProps(
   void houses
   for (const prop of props) {
     if (prop.kind === 'lighthouse') pads.push({ x: prop.x, y: prop.y, clear: 2.7, foot: 0.78 })
-    else if (prop.kind === 'treehouse') pads.push({ x: prop.x, y: prop.y, clear: 2.4, foot: 0.7 })
+    else if (prop.kind === 'treehouse') pads.push({ x: prop.x, y: prop.y, clear: 2.6, foot: 1.05 })
     else if (prop.kind === 'cottage' || prop.kind === 'barn' || prop.kind === 'bakery' || prop.kind === 'market' || prop.kind === 'outpost' || prop.kind === 'targets' || prop.kind === 'gazebo') {
       pads.push({ x: prop.x, y: prop.y, clear: 2.3, foot: 0.72 })
     }

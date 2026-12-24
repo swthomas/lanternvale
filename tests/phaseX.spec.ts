@@ -86,9 +86,9 @@ test('levels 1 through 65 load with a reachable matching pickup', async ({ page 
     if (state.level === 1) {
       expect(state.pickup?.n).toBe('A')
     } else if (state.prompt?.kind === 'pop') {
-      expect(state.pop?.need).toBe(Number(state.need))
       expect(state.prompt.text).toMatch(/^Pop \d+ balloon(s)?!$/)
       expect(state.hear).toBe(false)
+      expect(state.pickup?.n).toBe(state.need)
     } else {
       expect(state.need).toBeTruthy()
       if (state.prompt?.kind !== 'howmany') expect(state.pickup?.n).toBe(state.need)
@@ -104,9 +104,11 @@ test('levels 1 through 65 load with a reachable matching pickup', async ({ page 
 
 test('counting levels open pop balloons or how many without Hear again', async ({ page }) => {
   await start(page, '&level=4')
+  expect(await page.evaluate(() => document.body.dataset.prompt ?? '')).toMatch(/^Pop \d+ balloon(s)?!$/)
+  expect(await page.evaluate(() => window.__lanternvale!.over!.popNeed())).toBeNull()
+  await page.evaluate(() => window.__lanternvale!.over!.beginPopRound())
   const pop = await page.evaluate(() => window.__lanternvale!.over!.popNeed())
   expect(pop?.need).toBeGreaterThan(0)
-  expect(await page.evaluate(() => document.body.dataset.prompt ?? '')).toMatch(/^Pop \d+ balloon(s)?!$/)
   await expect(page.locator('#letter-badge')).toBeHidden()
   await expect(page.locator('#purse')).toBeHidden()
   expect(await page.evaluate(() => window.__lanternvale!.over!.hearAgain())).toBe(false)
@@ -183,9 +185,9 @@ test('meadow games, match, shop, passport, and pinecrest encounters', async ({ p
   await page.screenshot({ path: `${SHOTS}/pass_x_level1_letter.png` })
   for (const spot of [
     { x: 18.5, y: 22.5 },
-    { x: 23.5, y: 25.5 },
-    { x: 29.5, y: 25.5 },
-    { x: 34.5, y: 28.5 },
+    { x: 23.5, y: 24.5 },
+    { x: 29.5, y: 24.5 },
+    { x: 34.5, y: 27.5 },
   ]) {
     await page.evaluate(({ x, y }) => window.__lanternvale!.over!.teleport(x, y), spot)
     await page.waitForTimeout(280)

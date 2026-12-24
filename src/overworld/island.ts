@@ -2,9 +2,9 @@ import type { House, LetterSpot, OverMap, PathEdge, PathNode, Pond, Prop, Road }
 import { channelOutline, fitPondReach, insidePond, roadLine } from './map.ts'
 import { clearBuildingPads, padsForProps } from './buildingPads.ts'
 
-/** Painted dock is 3.6 tiles wide at draw scale 1. The pier overlaps this edge so no water shows. */
+/** Painted dock is 3.6 tiles wide at draw scale 1. The pier meets this edge with a short timber tuck. */
 export const DOCK_HALF_W = 3.6 / 2
-export const PIER_DOCK_OVERLAP = 0.55
+export const PIER_DOCK_OVERLAP = 0.42
 
 /**
  * One island. Level 1 is the beach. Level 2 is the jungle side of the same
@@ -253,7 +253,7 @@ export function buildIsland(mode: Mode): OverMap {
     .filter((edge) => edge.bridge)
     .map((edge) => {
       if (edge.a === 'dock' || edge.b === 'dock') {
-        return { x1: dockShore.x, y1: dockShore.y, x2: dockJoin.x, y2: dockJoin.y, half: 0.5 }
+        return { x1: dockShore.x, y1: dockShore.y, x2: dockJoin.x, y2: dockJoin.y, half: 0.92 }
       }
       const a = nodeById(nodes, edge.a)
       const b = nodeById(nodes, edge.b)
@@ -385,6 +385,13 @@ export function buildIsland(mode: Mode): OverMap {
       solid[at(x, y)] = true
     }
   }
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const tree = trees[i]!
+    const nearMouth = bridges.some((bridge) => Math.hypot(tree.x + 0.5 - bridge.x1, tree.y + 0.5 - bridge.y1) < 2.45 || Math.hypot(tree.x + 0.5 - bridge.x2, tree.y + 0.5 - bridge.y2) < 2.45)
+    if (!nearMouth) continue
+    solid[at(tree.x, tree.y)] = false
+    trees.splice(i, 1)
+  }
 
   const light = nodeById(nodes, 'light')
   const tree = nodeById(nodes, 'tree')
@@ -430,7 +437,7 @@ export function buildIsland(mode: Mode): OverMap {
     { ...seat(light, 0.85, 2.15), kind: 'lighthouse', scale: 1 },
     { ...seat(tree, 0.55, 2.85), kind: 'treehouse', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1 },
-    { x: dock.x - landward * 1.35, y: dock.y + 1.15, kind: 'boat', scale: 0.95 },
+    { x: dock.x - landward * 0.35, y: dock.y + 2.95, kind: 'boat', scale: 0.95 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     ...(mode === 'beach' ? [{ x: 28.5, y: 8.6, kind: 'market' as const, scale: 1 }] : []),
     ...placeSailboats(island, lagoon, dock),
@@ -471,9 +478,23 @@ export function buildIsland(mode: Mode): OverMap {
   const spots = mode === 'beach' ? [{ id: 'reward' as const, x: 30, y: 16, icon: 'Aa' }] : []
   if (spots[0]) solid[at(spots[0].x, spots[0].y)] = false
   if (mode === 'beach') solid[at(15, 18)] = true
-  repairLetters(letters, island, lagoon, solid)
+  repairLetters(letters, island, lagoon, solid, props)
+  for (let i = decor.length - 1; i >= 0; i--) {
+    const bit = decor[i]!
+    const tile = bit.tile
+    const decorGap = tile === 2 ? 1.5 : tile === 33 ? 1.55 : 1.7
+    if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (bit.x + 0.5), cell.y + 0.5 - (bit.y + 0.5)) < decorGap)) decor.splice(i, 1)
+  }
+  for (let i = bushes.length - 1; i >= 0; i--) {
+    const bush = bushes[i]!
+    if (letters.some((cell) => Math.hypot(cell.x + 0.5 - (bush.x + 0.5), cell.y + 0.5 - (bush.y + 0.5)) < 1.75)) {
+      if (!fluid[at(bush.x, bush.y)]) solid[at(bush.x, bush.y)] = false
+      bushes.splice(i, 1)
+    }
+  }
   for (const cell of letters) {
     if (!inPoly(island, cell.x + 0.5, cell.y + 0.5) || insidePond(lagoon, cell.x + 0.5, cell.y + 0.5)) continue
+    if (shoreDistanceLocal(island, cell.x + 0.5, cell.y + 0.5) < 0.95) continue
     for (let i = trees.length - 1; i >= 0; i--) {
       const gap = trees[i].kind === 'palm' ? 2.35 : 2.1
       if (Math.hypot(trees[i].x + 0.5 - (cell.x + 0.5), trees[i].y + 0.5 - (cell.y + 0.5)) < gap) trees.splice(i, 1)
@@ -516,8 +537,8 @@ export function buildIsland(mode: Mode): OverMap {
     roads,
     ponds: [lagoon],
     clearings: [
-      { cx: 8.4, cy: 23.2, rx: 1.5, ry: 0.7, salt: 0.4 },
-      { cx: 52.2, cy: 22.6, rx: 1.7, ry: 0.75, salt: -0.5 },
+      { cx: 14.2, cy: 21.4, rx: 1.35, ry: 0.62, salt: 0.4 },
+      { cx: 46.4, cy: 21.8, rx: 1.45, ry: 0.68, salt: -0.5 },
     ],
     fluid,
     glints: foamGlints(island, lagoon),
@@ -533,6 +554,7 @@ function repairLetters(
   island: { x: number; y: number }[],
   lagoon: Pond,
   solid: boolean[],
+  props: { kind: string; x: number; y: number }[] = [],
 ): void {
   const used = new Set<string>()
   const open = (x: number, y: number, cell: LetterSpot) => {
@@ -540,7 +562,9 @@ function repairLetters(
     if (used.has(`${x},${y}`)) return false
     if (solid[y * W + x]) return false
     if (!inPoly(island, x + 0.5, y + 0.5)) return false
+    if (shoreDistanceLocal(island, x + 0.5, y + 0.5) < 0.95) return false
     if (insidePond(lagoon, x + 0.5, y + 0.5)) return false
+    if (props.some((prop) => prop.kind !== 'boat' && prop.kind !== 'dock' && Math.hypot(prop.x - (x + 0.5), prop.y - (y + 0.5)) < 2.15)) return false
     for (const other of letters) {
       if (other === cell) continue
       if (Math.hypot(other.x - x, other.y - y) < 3.5) return false
@@ -571,17 +595,17 @@ function repairLetters(
 }
 
 const BEACH_LETTERS: [number, number][] = [
-  [18, 22], [23, 25], [29, 25], [34, 28], [39, 31], [44, 34], [48, 30], [49, 25],
+  [18, 22], [23, 24], [29, 24], [34, 26], [39, 30], [44, 33], [47, 29], [48, 24],
   [50, 20], [48, 16], [42, 16], [42, 22], [42, 28], [37, 25], [37, 19], [31, 19],
   [31, 13], [31, 7], [25, 7], [19, 7], [16, 11], [11, 13], [16, 16], [22, 14],
   [27, 15], [27, 21],
 ]
 
 const JUNGLE_LETTERS: [number, number][] = [
-  [18, 4], [22, 4], [26, 4], [30, 4], [34, 8], [29, 10], [26, 8], [22, 8],
-  [26, 12], [22, 12], [18, 8], [18, 12], [19, 18], [22, 20], [18, 24], [22, 24],
-  [26, 24], [30, 24], [34, 28], [38, 28], [42, 32], [46, 32], [46, 28], [42, 28],
-  [46, 24], [44, 21],
+  [21, 9], [23, 6], [26, 6], [30, 6], [34, 8], [29, 10], [26, 8], [22, 8],
+  [26, 12], [22, 12], [18, 10], [18, 12], [19, 18], [20, 20], [20, 22], [22, 24],
+  [26, 24], [30, 24], [34, 27], [38, 27], [41, 30], [44, 30], [46, 27], [42, 27],
+  [45, 23], [44, 21],
 ]
 
 /** Half-size of a sailboat's hull, in tiles, before the prop scale. */

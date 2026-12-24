@@ -47,6 +47,11 @@ button {
   z-index: 5;
 }
 
+#parent {
+  z-index: 13;
+  background: rgba(244, 239, 228, 0.98);
+}
+
 .title-screen {
   align-items: stretch;
   background-color: #7ec8e8;
@@ -142,9 +147,14 @@ button {
 }
 
 #parent {
-  z-index: 7;
+  z-index: 13;
   overflow: auto;
   align-items: flex-start;
+}
+
+body[data-grownups='open'] #alphabet,
+body[data-grownups='open'] #purse {
+  display: none !important;
 }
 
 .profile-edit {
@@ -603,7 +613,7 @@ button:focus-visible {
 }
 
 #complete {
-  z-index: 12;
+  z-index: 15;
   background: rgba(72, 42, 18, 0.48);
 }
 
@@ -636,7 +646,7 @@ button:focus-visible {
 
 #alphabet {
   position: fixed;
-  top: 10px;
+  top: 8px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
@@ -716,8 +726,8 @@ button:focus-visible {
 
 #letter-badge {
   pointer-events: auto;
-  width: 76px;
-  height: 76px;
+  width: 64px;
+  height: 64px;
   border: 0;
   border-radius: 50%;
   font: 700 16px Palatino, "Palatino Linotype", "Times New Roman", serif;

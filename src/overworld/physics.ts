@@ -1,5 +1,6 @@
-import { distanceToPolygon, isSolidCell, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
+import { distanceToPolygon, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
 import { onHarborDeck } from './harborMap.ts'
+import { isDockPier, PIER_WALK_HALF } from './timberPier.ts'
 
 export const MAX_SPEED = 3.4 // tiles per second
 export const ACCEL = 22
@@ -29,7 +30,7 @@ export function normalise(ix: number, iy: number): { x: number; y: number } {
 }
 
 /** How far the feet stay back from the drawn water line, in tiles. */
-export const SHORE_MARGIN = 0.1
+export const SHORE_MARGIN = 0.46
 
 function terrainBlocked(map: OverMap, x: number, y: number): boolean {
   const x0 = Math.floor(x - HALF_W)
@@ -55,7 +56,27 @@ function onBridge(map: OverMap, x: number, y: number): boolean {
     let t = ((x - bridge.x1) * dx + (y - bridge.y1) * dy) / l2
     if (t < 0) t = 0
     else if (t > 1) t = 1
-    if (Math.hypot(x - (bridge.x1 + dx * t), y - (bridge.y1 + dy * t)) <= bridge.half) return true
+    const half = isDockPier(map, bridge) ? Math.max(bridge.half, PIER_WALK_HALF) : bridge.half
+    if (Math.hypot(x - (bridge.x1 + dx * t), y - (bridge.y1 + dy * t)) <= half) return true
+  }
+  return false
+}
+
+function cactusHit(map: OverMap, x: number, y: number): boolean {
+  for (const tree of map.trees) {
+    if (tree.kind !== 'cactus') continue
+    if (Math.hypot(x - (tree.x + 0.5), y - (tree.y + 0.72)) < 0.78) return true
+  }
+  return false
+}
+
+function treehouseHit(map: OverMap, x: number, y: number): boolean {
+  for (const prop of map.props) {
+    if (prop.kind !== 'treehouse') continue
+    const dx = x - prop.x
+    const dy = y - prop.y
+    if (dy > 0.55) continue
+    if (Math.hypot(dx, dy * 0.85) < 1.15) return true
   }
   return false
 }
@@ -80,6 +101,7 @@ export function shoreHit(map: OverMap, x: number, y: number): boolean {
 }
 
 export function canStand(map: OverMap, x: number, y: number): boolean {
+  if (cactusHit(map, x, y) || treehouseHit(map, x, y)) return false
   return !terrainBlocked(map, x, y) && !shoreHit(map, x, y)
 }
 
@@ -262,16 +284,16 @@ export function findPath(map: OverMap, from: { x: number; y: number }, to: { x: 
   const sy = Math.floor(from.y)
   let tx = Math.floor(to.x)
   let ty = Math.floor(to.y)
-  if (isSolidCell(map, tx, ty)) {
-    // Snap a tap on a solid cell (a house, a tree) to the nearest open cell.
+  if (!canStand(map, tx + 0.5, ty + 0.5)) {
+    // Snap a tap on a blocked cell (a house, a tree, water beside a pier) to the nearest open cell.
     let best: { x: number; y: number } | null = null
     let bestD = Infinity
-    for (let r = 1; r <= 3 && !best; r++) {
+    for (let r = 1; r <= 4 && !best; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           const cx = tx + dx
           const cy = ty + dy
-          if (isSolidCell(map, cx, cy)) continue
+          if (!canStand(map, cx + 0.5, cy + 0.5)) continue
           const d = dx * dx + dy * dy
           if (d < bestD) {
             bestD = d
@@ -298,7 +320,7 @@ export function findPath(map: OverMap, from: { x: number; y: number }, to: { x: 
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = cx + dx
       const ny = cy + dy
-      if (isSolidCell(map, nx, ny)) continue
+      if (!canStand(map, nx + 0.5, ny + 0.5)) continue
       const k = key(nx, ny)
       if (prev.has(k)) continue
       prev.set(k, cur)

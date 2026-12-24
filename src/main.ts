@@ -741,7 +741,8 @@ function paintAlphabet(): void {
   const insideHut = insideBuilding()
   const celebrating = document.getElementById('complete')?.hidden === false
   const matchOpen = document.getElementById('match')?.hidden === false
-  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating && !matchOpen
+  const grownupsOpen = document.getElementById('parent')?.hidden === false
+  const roaming = phase === 'explore' && overworld?.debug().mode === 'roam' && !insideHut && !celebrating && !matchOpen && !grownupsOpen
   box.hidden = !roaming
   replayButton.hidden = phase !== 'explore' || overworld?.hearAgain() === false
   const purse = document.getElementById('purse')
@@ -915,6 +916,7 @@ function applySavedWorld(): void {
   if (save.world.listenOrder.length >= 2) {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
+  overworld.teardownPlay()
   const level = save.world.level
   if (level >= 1 && level <= 65) overworld.enterLevel(level)
   else overworld.enterLevel(1)
@@ -1135,9 +1137,14 @@ function syncLevelAccordions(): void {
 function openParent(): void {
   if (pauseBegan == null && phase !== 'boot' && phase !== 'stopped') pauseBegan = Date.now()
   parentScreen.hidden = false
+  document.body.dataset.grownups = 'open'
   clearBlendBar()
   syncLevelAccordions()
   paintParent()
+  paintAlphabet()
+  parentScreen.scrollTop = 0
+  const card = parentScreen.querySelector('.parent-card')
+  if (card instanceof HTMLElement) card.scrollTop = 0
 }
 
 function closeParent(): void {
@@ -1146,6 +1153,8 @@ function closeParent(): void {
     pauseBegan = null
   }
   parentScreen.hidden = true
+  delete document.body.dataset.grownups
+  paintAlphabet()
   tick()
 }
 
@@ -1158,8 +1167,16 @@ function practiceLetters(): string[] {
 function practiceSummary(): string {
   const letters = practiceLetters()
   const words = save.world.missedWords.slice(0, 3)
-  if (!letters.length && !words.length) return 'All caught up — great work!'
-  return [...letters, ...words].join(', ')
+  if (letters.length || words.length) return [...letters, ...words].join(', ')
+  const found = overworld?.alphabetFound() ?? save.world.alphabet
+  if (found < 26 && (save.world.level <= 1 || !save.world.level1Done)) {
+    const next: string[] = []
+    for (let i = found; i < Math.min(26, found + 5); i++) next.push(String.fromCharCode(65 + i))
+    return next.join(', ')
+  }
+  const need = overworld?.laterNeed() ?? overworld?.targetLetter()
+  if (need) return need
+  return 'All caught up — great work!'
 }
 
 function paintReport(): void {
@@ -1493,19 +1510,19 @@ function bindChrome(): void {
   })
   document.getElementById('round-exit')?.addEventListener('click', () => overworld?.finishReward())
   document.getElementById('level-1')?.addEventListener('click', () => {
+    overworld?.teardownPlay()
     overworld?.enterLevel(1)
     syncWorld()
     paintAlphabet()
-    const parent = document.getElementById('parent')
-    if (parent) parent.hidden = true
+    closeParent()
   })
   const pickLevel = (level: GameLevel) => {
+    overworld?.teardownPlay()
     if (level === 2) overworld?.enterLevel(2, save.world.listenOrder.length < 2)
     else overworld?.enterLevel(level, level >= 3)
     syncWorld()
     paintAlphabet()
-    const parent = document.getElementById('parent')
-    if (parent) parent.hidden = true
+    closeParent()
     if (document.body.dataset.mode === 'explore') speakTarget()
   }
   document.getElementById('level-2')?.addEventListener('click', () => pickLevel(2))
@@ -1758,6 +1775,7 @@ async function main(): Promise<void> {
   if (save.world.listenOrder.length >= 2) {
     overworld.listen = { order: save.world.listenOrder.slice(), index: save.world.listenIndex, cooldown: 0, search: 0, letterCase: 'upper' }
   }
+  overworld.teardownPlay()
   const asked = Number(levelQuery || (!levelQuery ? save.world.level : 1))
     if (asked >= 1 && asked <= 65) overworld.enterLevel(asked as GameLevel)
     else overworld.syncGate()
@@ -2077,6 +2095,8 @@ async function main(): Promise<void> {
           state: () => overworld?.debug(),
           teleport: (x: number, y: number) => overworld?.teleport(x, y),
           doors: () => overworld?.doors() ?? [],
+          letters: () => overworld?.letterSpots() ?? [],
+          needLetter: () => overworld?.needLetter() ?? null,
           controls: () => overworld?.controls() ?? { exit: null, trace: null, hear: null, banner: null },
           reels: () => overworld?.reels() ?? [],
           sideSpots: () => overworld?.sideSpots() ?? [],
@@ -2099,6 +2119,8 @@ async function main(): Promise<void> {
             overworld?.enterLevel(level as 1, true)
             paintAlphabet()
           },
+          beginPopRound: () => overworld?.beginPopRound() ?? false,
+          teardownPlay: () => overworld?.teardownPlay(),
           popNeed: () => overworld?.popNeed() ?? null,
           howmanyChoices: () => overworld?.howmanyChoices() ?? [],
           twinsNeed: () => overworld?.twinsNeed() ?? null,
@@ -2135,6 +2157,17 @@ async function main(): Promise<void> {
     showStoppedNow()
   }
   window.setInterval(tick, 400)
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'Escape' || event.repeat) return
+    if (parentScreen.hidden === false) {
+      closeParent()
+      return
+    }
+    const report = document.getElementById('report')
+    if (report && report.hidden === false) {
+      report.hidden = true
+    }
+  })
 }
 
 declare global {
@@ -2147,6 +2180,8 @@ declare global {
         state: () => Record<string, unknown> | undefined
         teleport: (x: number, y: number) => void
         doors: () => { kind: string; x: number; y: number }[]
+        letters: () => { letter: string; x: number; y: number }[]
+        needLetter: () => string | null
         controls: () => {
           exit: { x: number; y: number; w: number; h: number } | null
           trace: { x: number; y: number; w: number; h: number } | null
@@ -2171,6 +2206,8 @@ declare global {
         activePickup: () => { n: string; x: number; y: number } | null
         startReward: (id?: 'throws' | 'targets' | 'fishing') => void
         enterLevel: (level: number) => void
+        beginPopRound: () => boolean
+        teardownPlay: () => void
         popNeed: () => { need: number; popped: number; message: string; done: boolean } | null
         howmanyChoices: () => { n: string; x: number; y: number }[]
         twinsNeed: () => { target: string; cards: string[]; done: boolean } | null

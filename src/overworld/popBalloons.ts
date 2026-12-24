@@ -20,9 +20,9 @@ export function poppedCount(game: PopGame): number {
 }
 
 export function tapBalloon(game: PopGame, index: number): PopGame {
-  if (game.done || index < 0 || index >= game.popped.length) return game
+  if (game.done || index < 0 || index >= game.popped.length || game.popped[index]) return game
   const popped = game.popped.slice()
-  popped[index] = !popped[index]
+  popped[index] = true
   return { ...game, popped, message: '' }
 }
 
@@ -34,7 +34,7 @@ export function finishPop(game: PopGame): PopGame {
     const more = game.need - count
     return { ...game, message: `You popped ${count} — pop ${more} more!` }
   }
-  return { ...game, message: `That's ${count} — let's try ${game.need}!` }
+  return { ...game, message: `That's ${count} — try again!` }
 }
 
 export function popPrompt(need: number): string {
