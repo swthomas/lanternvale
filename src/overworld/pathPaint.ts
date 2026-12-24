@@ -575,17 +575,40 @@ function strokeNaturalTrail(g: CanvasRenderingContext2D, line: Pt[], X: XY, Y: X
   g.lineWidth = PATH_HALF * 2.02 * tp
   strokePath(g, line, X, Y)
   g.strokeStyle = fill
-  for (let i = 1; i < line.length; i++) {
-    const wobble = 0.94 + Math.sin(i * 0.47 + salt) * 0.08
-    g.lineWidth = PATH_HALF * 1.7 * tp * wobble
-    g.beginPath()
-    g.moveTo(X(line[i - 1]!.x), Y(line[i - 1]!.y))
-    g.lineTo(X(line[i]!.x), Y(line[i]!.y))
-    g.stroke()
-  }
+  g.lineWidth = PATH_HALF * 1.7 * tp * (0.96 + Math.sin(salt) * 0.04)
+  strokePath(g, line, X, Y)
   g.strokeStyle = 'rgba(176, 132, 78, 0.28)'
   g.lineWidth = PATH_HALF * 0.62 * tp
   strokePath(g, line, X, Y)
+  g.restore()
+}
+
+/** Round the dirt where two trails meet so a sharp V does not leave a pinched tip. */
+function paintTrailJoins(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number, fill: string | CanvasPattern): void {
+  const ends: Pt[] = []
+  for (const road of map.roads) {
+    if (road.bridge) continue
+    const line = roadLine(road)
+    if (line.length < 2) continue
+    ends.push(line[0]!, line[line.length - 1]!)
+  }
+  g.save()
+  for (let i = 0; i < ends.length; i++) {
+    for (let j = i + 1; j < ends.length; j++) {
+      const a = ends[i]!
+      const b = ends[j]!
+      if (Math.hypot(a.x - b.x, a.y - b.y) > 0.12) continue
+      if (map.ponds.some((pond) => insidePond(pond, a.x, a.y))) continue
+      g.fillStyle = 'rgba(168, 132, 82, 0.16)'
+      g.beginPath()
+      g.arc(X(a.x), Y(a.y), PATH_HALF * 1.12 * tp, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = fill
+      g.beginPath()
+      g.arc(X(a.x), Y(a.y), PATH_HALF * 0.98 * tp, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
   g.restore()
 }
 
@@ -637,6 +660,7 @@ export function paintPathApproaches(g: CanvasRenderingContext2D, map: OverMap, X
     strokeNaturalTrail(layer, line, X, Y, tp, road.salt, fill)
   }
   paintBridgeAbutments(layer, map, X, Y, tp)
+  paintTrailJoins(layer, map, X, Y, tp, fill)
   layer.restore()
   punchWaterAndDecks(layer, map, X, Y)
   g.drawImage(layer.canvas, 0, 0)
@@ -698,6 +722,7 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
     layer.fill()
   }
   paintBridgeAbutments(layer, map, X, Y, tp)
+  paintTrailJoins(layer, map, X, Y, tp, fill)
   layer.restore()
   punchWaterAndDecks(layer, map, X, Y)
   g.drawImage(layer.canvas, 0, 0)

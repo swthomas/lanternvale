@@ -441,8 +441,6 @@ export function buildPhonicsWorld(): OverMap {
       { x: 47.4, y: 9.1, kind: 'treehouse', scale: 1 },
     ] as Prop[]
   ).filter((prop) => dryLand(prop.x, prop.y, 1.1) && !nearRoad(prop.x, prop.y, 1.5) && !tooClose(prop.x, prop.y, 2.2))
-  const falls = { x: 55, y: 23.6, kind: 'falls' as const, scale: 0.9 }
-  if (pointInPolygon(island, falls.x, falls.y) && !nearRoad(falls.x, falls.y, 1.4) && !tooClose(falls.x, falls.y, 2)) props.push(falls)
   const cottage = { x: 56, y: 28, kind: 'cottage' as const, scale: 1 }
   if (dryLand(cottage.x, cottage.y, 0.9) && !tooClose(cottage.x, cottage.y, 1.35)) props.push(cottage)
   const lighthouse = { x: 65.1, y: 18.55, kind: 'lighthouse' as const, scale: 0.92 }

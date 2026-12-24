@@ -2,6 +2,9 @@
 import { distanceToPolygon, pointInPolygon, type Bridge, type Road } from './map.ts'
 
 export const HARBOR_DOCK_HALF = 1.98
+/** Drawn dock is 3.6 tiles wide. Overlap the pier into that edge so no water shows. */
+export const HARBOR_DOCK_VISUAL_HALF = 1.8
+export const HARBOR_PIER_OVERLAP = 0.55
 
 export type HarborPier = {
   dock: { x: number; y: number }
@@ -36,15 +39,16 @@ export function placeHarbor(
   }
   const join = { x: shoreX + dir * 2.4, y: landY }
   const dock = { x: join.x + dir * halfW, y: landY }
+  const meet = { x: dock.x - dir * (HARBOR_DOCK_VISUAL_HALF - HARBOR_PIER_OVERLAP), y: landY }
   const boat = { x: dock.x + dir * 1.35, y: landY + 1.15 }
   const shore = { x: shoreX, y: landY }
   return {
     dock,
     boat,
     shore,
-    join,
-    bridge: { x1: shore.x, y1: shore.y, x2: join.x, y2: join.y, half: 0.5 },
-    road: { points: [shore, join], half: 0.5, kind: 'path', salt: 1.7, bridge: true },
+    join: meet,
+    bridge: { x1: shore.x, y1: shore.y, x2: meet.x, y2: meet.y, half: 0.5 },
+    road: { points: [shore, meet], half: 0.5, kind: 'path', salt: 1.7, bridge: true },
   }
 }
 

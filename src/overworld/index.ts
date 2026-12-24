@@ -3433,12 +3433,12 @@ export class Overworld {
           else if (prop.kind === 'bakery') this.drawBakeryProp(footX, footY, tp)
           else if (prop.kind === 'outpost') this.drawOutpostProp(footX, footY, tp)
           else if (prop.kind === 'sail') {
-            if (!blitIsland(g, 'dock', footX, footY, tp, 1)) this.drawSailDock(footX, footY, tp)
+            if (!blitIsland(g, 'dock', footX, footY, tp, prop.scale || 1)) this.drawSailDock(footX, footY, tp)
           }
           else if (prop.kind === 'chest') this.drawChestProp(footX, footY, tp)
           else if (prop.kind === 'lodge') this.drawLodgeProp(footX, footY, tp)
           else if (prop.kind === 'campfire') this.drawCampProp(footX, footY, tp)
-          else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
+          else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : prop.kind === 'dock' ? prop.scale || 1 : 1)
         },
       })
     }
@@ -5978,37 +5978,31 @@ export class Overworld {
     post(right)
   }
 
+  private paintOceanBackdrop(g: CanvasRenderingContext2D, w: number, h: number): void {
+    const picture = outpostArt('sailing-ocean-backdrop.jpg')
+    if (!picture) {
+      g.fillStyle = '#3e8eae'
+      g.fillRect(0, 0, w, h)
+      return
+    }
+    const pan = Math.sin(this.t * 0.32) * 22
+    const bob = Math.sin(this.t * 0.58) * 7
+    const scale = Math.max((w + 64) / picture.width, (h + 28) / picture.height)
+    const dw = picture.width * scale
+    const dh = picture.height * scale
+    g.imageSmoothingEnabled = true
+    g.drawImage(picture, (w - dw) / 2 + pan, (h - dh) / 2 + bob, dw, dh)
+  }
+
   private drawSail(): void {
     const g = this.g
     const w = this.devW
     const h = this.devH
     const span = Math.max(0.2, this.sailSpan)
     const u = Math.max(0, Math.min(1, 1 - this.sailWait / span))
-    const sky = g.createLinearGradient(0, 0, 0, h)
-    sky.addColorStop(0, '#8ec8ea')
-    sky.addColorStop(0.42, '#d7f0ff')
-    sky.addColorStop(0.43, '#3e8eae')
-    sky.addColorStop(1, '#1d6f96')
-    g.fillStyle = sky
-    g.fillRect(0, 0, w, h)
-    g.strokeStyle = 'rgba(255,255,255,0.28)'
-    g.lineWidth = 2
-    for (let i = 0; i < 7; i++) {
-      const y = h * 0.5 + i * 28 + Math.sin(this.t * 1.6 + i) * 4
-      g.beginPath()
-      g.moveTo(0, y)
-      for (let x = 0; x <= w; x += 28) g.lineTo(x, y + Math.sin(x * 0.02 + this.t * 2 + i) * 5)
-      g.stroke()
-    }
+    this.paintOceanBackdrop(g, w, h)
     const boatX = w * (0.18 + u * 0.62)
     const boatY = h * 0.62 + Math.sin(this.t * 3.2) * 8
-    for (let i = 0; i < 8; i++) {
-      const age = i / 8
-      g.fillStyle = `rgba(255,255,255,${0.38 - age * 0.3})`
-      g.beginPath()
-      g.ellipse(boatX - 36 - i * 16, boatY + 18 + Math.sin(this.t * 4 + i) * 2, 16 - i, 5, 0, 0, Math.PI * 2)
-      g.fill()
-    }
     if (!blitIsland(g, 'sailboat', boatX, boatY + 28, Math.max(28, h * 0.08), 1.15)) {
       g.fillStyle = '#8a5a32'
       g.beginPath()
@@ -6016,12 +6010,36 @@ export class Overworld {
       g.fill()
     }
     drawPaintedHero(g, this.hero, 'right', 0, boatX - 6, boatY + 10, Math.max(28, h * 0.07))
-    g.fillStyle = '#fff6e0'
+    for (let i = 0; i < 10; i++) {
+      const age = i / 10
+      g.fillStyle = `rgba(236, 248, 255, ${0.62 - age * 0.5})`
+      g.beginPath()
+      g.ellipse(boatX - 48 - i * 16, boatY + 26 + Math.sin(this.t * 4 + i) * 2.4, 24 - i * 1.1, 8.5, -0.08, 0, Math.PI * 2)
+      g.fill()
+    }
+    const caption = this.sailThen === 'harbor' ? 'Sailing out of the harbor' : this.sailTo === 'pinecrest' ? 'Sailing to Pinecrest Ridge' : 'Sailing to Lanternvale'
+    g.save()
     g.font = '700 32px "Trebuchet MS", sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const caption = this.sailThen === 'harbor' ? 'Sailing out of the harbor' : this.sailTo === 'pinecrest' ? 'Sailing to Pinecrest Ridge' : 'Sailing to Lanternvale'
+    const textW = Math.min(w * 0.72, Math.max(280, g.measureText(caption).width + 56))
+    const pillH = 58
+    const pillX = w / 2 - textW / 2
+    const pillY = h * 0.16 - pillH / 2
+    g.shadowColor = 'rgba(20, 40, 60, 0.35)'
+    g.shadowBlur = 12
+    g.shadowOffsetY = 3
+    g.fillStyle = '#fff6e0'
+    g.strokeStyle = '#6b3d22'
+    g.lineWidth = 4
+    g.beginPath()
+    g.roundRect(pillX, pillY, textW, pillH, 18)
+    g.fill()
+    g.shadowColor = 'transparent'
+    g.stroke()
+    g.fillStyle = '#4a2810'
     g.fillText(caption, w / 2, h * 0.16)
+    g.restore()
     document.body.dataset.sail = '1'
     document.body.dataset.hut = 'play'
   }
@@ -6122,10 +6140,7 @@ export class Overworld {
     document.body.dataset.hut = game.done ? 'reward' : 'play'
     document.body.dataset.harbor = game.done ? 'reward' : 'play'
     document.body.dataset.need = game.mode === 'letter' ? game.target : ''
-    g.fillStyle = '#7eb7d6'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = '#2f7ea3'
-    g.fillRect(0, h * 0.42, w, h * 0.58)
+    this.paintOceanBackdrop(g, w, h)
     this.harborBoxes = []
     if (game.mode === 'letter') {
       game.choices.forEach((letter, index) => {

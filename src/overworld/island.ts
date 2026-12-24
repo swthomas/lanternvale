@@ -2,8 +2,9 @@ import type { House, LetterSpot, OverMap, PathEdge, PathNode, Pond, Prop, Road }
 import { channelOutline, fitPondReach, insidePond, roadLine } from './map.ts'
 import { clearBuildingPads, padsForProps } from './buildingPads.ts'
 
-/** Painted dock is 3.6 tiles wide, drawn at scale 1.1. The pier meets this edge. */
-export const DOCK_HALF_W = (3.6 * 1.1) / 2
+/** Painted dock is 3.6 tiles wide at draw scale 1. The pier overlaps this edge so no water shows. */
+export const DOCK_HALF_W = 3.6 / 2
+export const PIER_DOCK_OVERLAP = 0.55
 
 /**
  * One island. Level 1 is the beach. Level 2 is the jungle side of the same
@@ -203,7 +204,7 @@ export function buildIsland(mode: Mode): OverMap {
       dockNode.x += 0.2
     }
   }
-  const dockJoin = { x: dockNode.x + landward * DOCK_HALF_W, y: dockNode.y }
+  const dockJoin = { x: dockNode.x + landward * (DOCK_HALF_W - PIER_DOCK_OVERLAP), y: dockNode.y }
   let dockShore = { x: dockJoin.x, y: dockJoin.y }
   for (let step = 0; step <= 70; step++) {
     const x = dockJoin.x + landward * step * 0.1
@@ -217,7 +218,18 @@ export function buildIsland(mode: Mode): OverMap {
     const b = nodeById(nodes, edge.b)
     const dockEdge = edge.bridge && (edge.a === 'dock' || edge.b === 'dock')
     return {
-      points: dockEdge ? [dockShore, dockJoin] : bend(a, b, index + 1, edge.bridge ? 0 : 0.55),
+      points:
+        dockEdge
+          ? [dockShore, dockJoin]
+          : mode === 'beach' && edge.a === 'j1' && edge.b === 'huts'
+            ? [
+                { x: a.x, y: a.y },
+                { x: a.x - 3.2, y: a.y - 1.85 },
+                { x: b.x + 2.35, y: b.y + 0.05 },
+                { x: b.x + 0.85, y: b.y - 0.22 },
+                { x: b.x, y: b.y },
+              ]
+            : bend(a, b, index + 1, edge.bridge ? 0 : 0.55),
       half: 0.5,
       kind: 'path',
       salt: 0.4 + index * 0.17,
@@ -225,7 +237,13 @@ export function buildIsland(mode: Mode): OverMap {
     }
   })
   roads.push({
-    points: bend(hutNodeForPier, { id: 'dockShore', x: dockShore.x, y: dockShore.y }, 11, 0.35),
+    points: [
+      { x: hutNodeForPier.x, y: hutNodeForPier.y },
+      { x: hutNodeForPier.x - landward * 0.18, y: hutNodeForPier.y + 1.05 },
+      { x: hutNodeForPier.x + landward * 0.42, y: hutNodeForPier.y + 2.45 },
+      { x: hutNodeForPier.x + landward * 1.15, y: hutNodeForPier.y + 3.85 },
+      { x: dockShore.x, y: dockShore.y },
+    ],
     half: 0.5,
     kind: 'path',
     salt: 1.4,
@@ -371,23 +389,6 @@ export function buildIsland(mode: Mode): OverMap {
   const light = nodeById(nodes, 'light')
   const tree = nodeById(nodes, 'tree')
   const dock = nodeById(nodes, 'dock')
-  const far = nodeById(nodes, 'lagoonFar')
-  const placeFalls = (anchor: PathNode, span: { x1: number; y1: number; x2: number; y2: number } | undefined) => {
-    const tries: { x: number; y: number }[] = []
-    for (let dist = 3.4; dist <= 6.2; dist += 0.35) {
-      for (const ang of [0.4, 1.1, 1.8, 2.5, 3.3, 4.1, 5.0, 5.7]) {
-        tries.push({ x: anchor.x + Math.cos(ang) * dist, y: anchor.y + Math.sin(ang) * dist })
-      }
-    }
-    for (const spot of tries) {
-      if (!inPoly(island, spot.x, spot.y) || insidePond(lagoon, spot.x, spot.y)) continue
-      if (span && distSeg(span.x1, span.y1, span.x2, span.y2, spot.x, spot.y) < 3.3) continue
-      if (centreClear(spot.x, spot.y) < 2.15) continue
-      if (letters.some((cell) => Math.hypot(cell.x + 0.5 - spot.x, cell.y + 0.5 - spot.y) < 2.3)) continue
-      return spot
-    }
-    return seat(anchor, 0.62, 2.4)
-  }
   const centreClear = (x: number, y: number) => {
     let best = Infinity
     for (const road of roads) {
@@ -428,8 +429,7 @@ export function buildIsland(mode: Mode): OverMap {
   const props: Prop[] = [
     { ...seat(light, 0.85, 2.15), kind: 'lighthouse', scale: 1 },
     { ...seat(tree, 0.55, 2.85), kind: 'treehouse', scale: 1 },
-    { ...placeFalls(far, lagoonSpan), kind: 'falls', scale: 1 },
-    { x: dock.x, y: dock.y, kind: 'dock', scale: 1.1 },
+    { x: dock.x, y: dock.y, kind: 'dock', scale: 1 },
     { x: dock.x - landward * 1.35, y: dock.y + 1.15, kind: 'boat', scale: 0.95 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     ...(mode === 'beach' ? [{ x: 28.5, y: 8.6, kind: 'market' as const, scale: 1 }] : []),

@@ -110,15 +110,11 @@ test('pop balloons checks the count and never prints a Count N answer leak', () 
   assert.ok(lodgeRounds(30).every((round) => !round.prompt.includes(round.answer)))
 })
 
-test('the lagoon bridge landings stay clear of the waterfall', () => {
+test('Lanternvale keeps the lagoon bridge landing clear of a standalone waterfall', () => {
   const map = buildMap()
-  const falls = map.props.find((prop) => prop.kind === 'falls')
-  assert.ok(falls)
-  for (const bridge of map.bridges) {
-    const d1 = Math.hypot(bridge.x1 - falls.x, bridge.y1 - falls.y)
-    const d2 = Math.hypot(bridge.x2 - falls.x, bridge.y2 - falls.y)
-    assert.ok(Math.min(d1, d2) >= 3.1, `falls too close to bridge end (${Math.min(d1, d2).toFixed(2)})`)
-  }
+  assert.equal(map.props.some((prop) => prop.kind === 'falls'), false)
+  const far = map.bridges.find((bridge) => Math.hypot(bridge.x2 - bridge.x1, bridge.y2 - bridge.y1) > 4)
+  assert.ok(far)
 })
 
 test('basketball scores a tap on the matching hoop and hides the spoken letter from the prompt', () => {
@@ -205,9 +201,10 @@ test('every dock and docked boat sits in open water with a pier that stops at th
     const far = dock.x < (map.props.find((prop) => prop.kind === 'boat')?.x ?? dock.x) ? Math.min(...ends) : Math.max(...ends)
     void far
     const join = Math.abs(pier.x1 - dock.x) < Math.abs(pier.x2 - dock.x) ? pier.x1 : pier.x2
-    assert.ok(Math.abs(Math.abs(join - dock.x) - DOCK_HALF_W) < 0.45, `pier join ${join} dock ${dock.x}`)
+    assert.ok(Math.abs(Math.abs(join - dock.x) - (DOCK_HALF_W - 0.55)) < 0.2, `pier join ${join} dock ${dock.x}`)
     const past = dock.x < join ? Math.min(...ends) : Math.max(...ends)
     assert.ok(dock.x < join ? past >= dock.x - 0.05 : past <= dock.x + 0.05)
+    assert.ok(Math.abs(join - dock.x) < DOCK_HALF_W, `pier stops short of the dock at ${join}`)
   }
 })
 

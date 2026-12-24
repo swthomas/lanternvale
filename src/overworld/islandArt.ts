@@ -293,6 +293,8 @@ export async function loadHeroSheet(base: string): Promise<void> {
     const image = painted[index]
     if (image) images.set(file, image)
   })
+  const ocean = await loadImage(`${root}assets/sailing-ocean-backdrop.jpg`)
+  if (ocean) images.set('sailing-ocean-backdrop.jpg', ocean)
   heroSheets.boy = boy
   heroSheets.girl = girl
   rooms.hut = hut
