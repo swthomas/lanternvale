@@ -1,10 +1,11 @@
 import type { House, LetterSpot, OverMap, PathEdge, PathNode, Pond, Prop, Road } from './map.ts'
-import { channelOutline, fitPondReach, insidePond, roadLine } from './map.ts'
+import { alignBridgeApproaches, channelOutline, fitPondReach, insidePond, roadLine } from './map.ts'
+import { tHeadJoinX } from './timberPier.ts'
 import { clearBuildingPads, padsForProps } from './buildingPads.ts'
 
-/** Painted dock is 3.6 tiles wide at draw scale 1. The pier meets this edge with a short timber tuck. */
-export const DOCK_HALF_W = 3.6 / 2
-export const PIER_DOCK_OVERLAP = 0.42
+/** T-head half-thickness. The pier meets the shore face with a short timber tuck. */
+export const DOCK_HALF_W = 0.62
+export const PIER_DOCK_OVERLAP = 0.16
 
 /**
  * One island. Level 1 is the beach. Level 2 is the jungle side of the same
@@ -204,7 +205,7 @@ export function buildIsland(mode: Mode): OverMap {
       dockNode.x += 0.2
     }
   }
-  const dockJoin = { x: dockNode.x + landward * (DOCK_HALF_W - PIER_DOCK_OVERLAP), y: dockNode.y }
+  const dockJoin = { x: tHeadJoinX(dockNode.x, landward), y: dockNode.y }
   let dockShore = { x: dockJoin.x, y: dockJoin.y }
   for (let step = 0; step <= 70; step++) {
     const x = dockJoin.x + landward * step * 0.1
@@ -259,6 +260,7 @@ export function buildIsland(mode: Mode): OverMap {
       const b = nodeById(nodes, edge.b)
       return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, half: 0.5 }
     })
+  alignBridgeApproaches(roads, bridges)
   const lagoonIndex = graph.edges.filter((edge) => edge.bridge).findIndex((edge) => edge.a.includes('lagoon') || edge.b.includes('lagoon'))
   const lagoonSpan = lagoonIndex >= 0 ? bridges[lagoonIndex] : undefined
   if (lagoonSpan) {
@@ -437,7 +439,7 @@ export function buildIsland(mode: Mode): OverMap {
     { ...seat(light, 0.85, 2.15), kind: 'lighthouse', scale: 1 },
     { ...seat(tree, 0.55, 2.85), kind: 'treehouse', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1 },
-    { x: dock.x - landward * 0.35, y: dock.y + 3.45, kind: 'boat', scale: 0.95 },
+    { x: dock.x - landward * 2.05, y: dock.y + 2.72, kind: 'boat', scale: 0.95 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     ...(mode === 'beach' ? [{ x: 28.5, y: 8.6, kind: 'market' as const, scale: 1 }] : []),
     ...placeSailboats(island, lagoon, dock),
@@ -652,22 +654,58 @@ export function sailboatInSea(
   })
 }
 
-/** Sail masts rise about 2.1 tiles above the hull. Keep boats south of the pier face. */
+function boatCrowdsHarbor(boat: Prop, dock: PathNode, water: number): boolean {
+  const landward = -water
+  const besideHead = Math.hypot(boat.x - dock.x, boat.y - dock.y) < 3.35 && Math.abs(boat.x - dock.x) < 2.7
+  const pierMin = Math.min(dock.x, dock.x + landward * 8.4) - 0.35
+  const pierMax = Math.max(dock.x, dock.x + landward * 8.4) + 0.35
+  const onPier = boat.x >= pierMin && boat.x <= pierMax && boat.y > dock.y - 1.35 && boat.y < dock.y + 2.7
+  return besideHead || onPier
+}
+
+function boatSpotFree(props: Prop[], boat: Prop, x: number, y: number): boolean {
+  return !props.some((other) => other !== boat && other.kind === 'boat' && Math.hypot(other.x - x, other.y - y) < 1.85)
+}
+
+/** Keep sail masts off the T-head and pier. Park overlapping boats outboard, each on its own patch of sea. */
 function dropBoatsClearOfPier(
   props: Prop[],
   dock: PathNode,
   island: { x: number; y: number }[],
   lagoon: Pond,
 ): void {
-  const minSouth = dock.y + 3.28
+  const water = inPoly(island, dock.x - 1.4, dock.y) ? 1 : -1
   for (const boat of props) {
     if (boat.kind !== 'boat') continue
-    if (boat.y < dock.y - 0.35) continue
-    if (Math.abs(boat.x - dock.x) > 4.4) continue
-    if (boat.y >= minSouth) continue
-    let y = minSouth
-    for (let n = 0; n < 16 && !sailboatInSea(island, [lagoon], boat.x, y, boat.scale); n++) y += 0.12
-    if (sailboatInSea(island, [lagoon], boat.x, y, boat.scale)) boat.y = y
+    if (!boatCrowdsHarbor(boat, dock, water)) continue
+    let parked = false
+    for (let south = 0; south < 10 && !parked; south++) {
+      for (let out = 0; out < 8 && !parked; out++) {
+        const x = dock.x + water * (2.2 + out * 0.38)
+        const y = dock.y + 2.85 + south * 0.28
+        if (!boatSpotFree(props, boat, x, y)) continue
+        if (!sailboatInSea(island, [lagoon], x, y, boat.scale)) continue
+        boat.x = x
+        boat.y = y
+        parked = true
+      }
+    }
+  }
+  for (const boat of props) {
+    if (boat.kind !== 'boat') continue
+    if (boatSpotFree(props, boat, boat.x, boat.y) && !boatCrowdsHarbor(boat, dock, water)) continue
+    for (let south = 0; south < 12; south++) {
+      for (let out = 0; out < 10; out++) {
+        const x = dock.x + water * (2.2 + out * 0.38)
+        const y = dock.y + 2.85 + south * 0.28
+        if (!boatSpotFree(props, boat, x, y)) continue
+        if (!sailboatInSea(island, [lagoon], x, y, boat.scale)) continue
+        boat.x = x
+        boat.y = y
+        south = 12
+        break
+      }
+    }
   }
 }
 
@@ -704,6 +742,10 @@ function placeSailboats(
     }
     if (placed.some((boat) => Math.hypot(boat.x - x, boat.y - y) < 1.8)) continue
     if (!sailboatInSea(island, [lagoon], x, y, seed.scale)) continue
+    const water = inPoly(island, dock.x - 1.4, dock.y) ? 1 : -1
+    const moored = { x: dock.x + water * 2.05, y: dock.y + 2.72 }
+    if (Math.hypot(x - moored.x, y - moored.y) < 1.9) continue
+    if (boatCrowdsHarbor({ x, y, kind: 'boat', scale: seed.scale }, dock, water)) continue
     placed.push({ x, y, kind: 'boat', scale: seed.scale })
   }
   return placed

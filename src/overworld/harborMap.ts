@@ -1,10 +1,11 @@
 /** Place a dock and its boat in open water, with a straight timber pier that meets the dock edge. */
 import { distanceToPolygon, pointInPolygon, type Bridge, type Road } from './map.ts'
+import { THEAD_HALF_LEN, THEAD_HALF_THICK, THEAD_PIER_OVERLAP, tHeadJoinX } from './timberPier.ts'
 
-export const HARBOR_DOCK_HALF = 1.98
-/** Drawn dock is 3.6 tiles wide. The pier meets that edge with a short timber tuck. */
-export const HARBOR_DOCK_VISUAL_HALF = 1.8
-export const HARBOR_PIER_OVERLAP = 0.42
+export const HARBOR_DOCK_HALF = THEAD_HALF_THICK
+/** T-head is centered on the pier. The walkway meets its shore face with a short timber tuck. */
+export const HARBOR_DOCK_VISUAL_HALF = THEAD_HALF_THICK
+export const HARBOR_PIER_OVERLAP = THEAD_PIER_OVERLAP
 
 export type HarborPier = {
   dock: { x: number; y: number }
@@ -38,9 +39,9 @@ export function placeHarbor(
     shoreX = x
   }
   const join = { x: shoreX + dir * 2.4, y: landY }
-  const dock = { x: join.x + dir * halfW, y: landY }
-  const meet = { x: dock.x - dir * (HARBOR_DOCK_VISUAL_HALF - HARBOR_PIER_OVERLAP), y: landY }
-  const boat = { x: dock.x + dir * 0.35, y: landY + 2.95 }
+  const dock = { x: join.x + dir * Math.max(halfW, THEAD_HALF_THICK + 0.7), y: landY }
+  const meet = { x: tHeadJoinX(dock.x, -dir), y: landY }
+  const boat = { x: dock.x + dir * (THEAD_HALF_THICK + 1.55), y: landY + 2.72 }
   const shore = { x: shoreX, y: landY }
   return {
     dock,
@@ -59,7 +60,7 @@ export function onHarborDeck(
 ): boolean {
   for (const prop of props) {
     if (prop.kind !== 'dock' && prop.kind !== 'sail') continue
-    if (Math.abs(y - prop.y) <= 0.95 && Math.abs(x - prop.x) <= HARBOR_DOCK_HALF + 0.2) return true
+    if (Math.abs(y - prop.y) <= THEAD_HALF_LEN && Math.abs(x - prop.x) <= THEAD_HALF_THICK + 0.12) return true
   }
   return false
 }

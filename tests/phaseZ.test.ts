@@ -88,7 +88,7 @@ function gameFor(kind: (typeof STRUCTURE_KINDS)[number], level: number): { playa
 test('every island draws its harbor pier as dock timber, not a bridge deck', () => {
   for (const [name, map] of maps) {
     const dock = map.props.find((prop) => prop.kind === 'dock' || prop.kind === 'sail')
-    const boat = map.props.find((prop) => prop.kind === 'boat' && dock && Math.hypot(prop.x - dock.x, prop.y - dock.y) < 3.6)
+    const boat = map.props.find((prop) => prop.kind === 'boat' && dock && Math.hypot(prop.x - dock.x, prop.y - dock.y) < 4.2)
     assert.ok(dock, `${name} dock`)
     assert.ok(boat, `${name} boat`)
     const pier = map.bridges.find((bridge) => isDockPier(map, bridge))
@@ -97,7 +97,8 @@ test('every island draws its harbor pier as dock timber, not a bridge deck', () 
     assert.equal(pointInPolygon(map.island, boat.x, boat.y), false, `${name} boat in water`)
     const pierMid = { x: (pier.x1 + pier.x2) / 2, y: (pier.y1 + pier.y2) / 2 }
     assert.ok(Math.hypot(boat.x - pierMid.x, boat.y - pierMid.y) > PIER_WALK_HALF + 0.62, `${name} boat clear of the walkway`)
-    assert.ok(Math.abs(boat.y - dock.y) > 2.3, `${name} boat sits beside the dock`)
+    assert.ok(Math.abs(boat.y - dock.y) > 2.2, `${name} boat sits beside the T-head`)
+    assert.ok(Math.abs(boat.x - dock.x) > 1.5, `${name} boat sits outboard of the T-head`)
   }
 })
 

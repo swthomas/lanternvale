@@ -26,7 +26,15 @@ async function start(page: Page, extra = ''): Promise<void> {
 
 async function shot(page: Page, name: string, x: number, y: number): Promise<void> {
   await page.evaluate(({ x, y }) => window.__lanternvale!.over!.teleport(x, y), { x, y })
-  await page.waitForTimeout(800)
+  await page.waitForFunction(
+    ({ x, y }) => {
+      const state = window.__lanternvale!.over!.state() as { x: number; y: number } | undefined
+      return !!state && Math.hypot(state.x - x, state.y - y) < 0.2
+    },
+    { x, y },
+    { timeout: 4000 },
+  )
+  await page.waitForTimeout(350)
   await page.screenshot({ path: `${SHOTS}/${name}` })
 }
 
@@ -119,7 +127,7 @@ test('every dock, pier, and bridge stays one clean wooden landing', async ({ pag
   await start(page, '&level=1')
   const lanternDock = await page.evaluate(() => window.__lanternvale!.over!.landmarks().find((item) => item.kind === 'dock' || item.kind === 'sail'))
   expect(lanternDock).toBeTruthy()
-  if (lanternDock) await shot(page, 'pass_z_lanternvale_dock.png', lanternDock.x + 4.4, lanternDock.y + 0.15)
+  if (lanternDock) await shot(page, 'pass_z_lanternvale_dock.png', lanternDock.x + 5.0, lanternDock.y)
   await shot(page, 'pass_z_lanternvale_bridge.png', 38.3, 15.3)
   await shot(page, 'pass_z_lanternvale_bridge_near.png', 36.2, 13.2)
   await shot(page, 'pass_z_lanternvale_bridge_far.png', 40.6, 17.6)

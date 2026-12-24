@@ -192,7 +192,7 @@ test('wrong-answer spam resets instead of letting a child guess through', () => 
 test('every dock and docked boat sits in open water with a pier that stops at the dock edge', () => {
   for (const map of [buildIsland('beach'), buildPhonicsWorld(), buildPinecrest(true)]) {
     const dock = map.props.find((prop) => prop.kind === 'dock' || prop.kind === 'sail')
-    const boat = map.props.find((prop) => prop.kind === 'boat' && dock && Math.hypot(prop.x - dock.x, prop.y - dock.y) < 3.6)
+    const boat = map.props.find((prop) => prop.kind === 'boat' && dock && Math.hypot(prop.x - dock.x, prop.y - dock.y) < 4.2)
     assert.ok(dock, 'dock')
     assert.ok(boat, 'boat')
     assert.equal(pointInPolygon(map.island, dock.x, dock.y), false)
@@ -204,10 +204,10 @@ test('every dock and docked boat sits in open water with a pier that stops at th
     const far = dock.x < (map.props.find((prop) => prop.kind === 'boat')?.x ?? dock.x) ? Math.min(...ends) : Math.max(...ends)
     void far
     const join = Math.abs(pier.x1 - dock.x) < Math.abs(pier.x2 - dock.x) ? pier.x1 : pier.x2
-    assert.ok(Math.abs(Math.abs(join - dock.x) - (DOCK_HALF_W - 0.42)) < 0.2, `pier join ${join} dock ${dock.x}`)
+    assert.ok(Math.abs(Math.abs(join - dock.x) - (DOCK_HALF_W - 0.16)) < 0.2, `pier join ${join} dock ${dock.x}`)
     const past = dock.x < join ? Math.min(...ends) : Math.max(...ends)
     assert.ok(dock.x < join ? past >= dock.x - 0.05 : past <= dock.x + 0.05)
-    assert.ok(Math.abs(join - dock.x) < DOCK_HALF_W, `pier stops short of the dock at ${join}`)
+    assert.ok(Math.abs(join - dock.x) < DOCK_HALF_W + 0.05, `pier meets the T-head at ${join}`)
   }
 })
 

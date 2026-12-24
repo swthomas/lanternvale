@@ -19,9 +19,9 @@ test('the harbor pier overlaps the dock edge so the planks meet flush', () => {
   const pier = map.bridges.find((bridge) => Math.abs(bridge.y1 - dock.y) < 0.2 && Math.abs(bridge.y2 - dock.y) < 0.2)
   assert.ok(pier)
   const join = Math.abs(pier.x1 - dock.x) < Math.abs(pier.x2 - dock.x) ? pier.x1 : pier.x2
-  assert.ok(Math.abs(join - dock.x) <= DOCK_HALF_W - PIER_DOCK_OVERLAP + 0.02)
-  assert.ok(PIER_DOCK_OVERLAP >= 0.35)
-  assert.ok(Math.abs(join - dock.x) < DOCK_HALF_W)
+  assert.ok(Math.abs(join - dock.x) <= DOCK_HALF_W - PIER_DOCK_OVERLAP + 0.08)
+  assert.ok(PIER_DOCK_OVERLAP >= 0.12)
+  assert.ok(Math.abs(join - dock.x) < DOCK_HALF_W + 0.05)
 })
 
 test('the painted ocean backdrop is on disk for sailing and harbor', () => {

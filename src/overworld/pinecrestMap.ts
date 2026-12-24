@@ -65,7 +65,7 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
   fitPondReach(creek)
   const ponds = [creek]
   const roads: Road[] = [
-    { points: [{ x: 12.2, y: 20.3 }, { x: 16.4, y: 20.6 }, { x: 22.2, y: 19.6 }, { x: 27.6, y: 20.2 }, { x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }], half: 0.55, kind: 'path', salt: 0.4, bridge: false },
+    { points: [{ x: 12.2, y: 20.2 }, { x: 16.4, y: 20.6 }, { x: 22.2, y: 19.6 }, { x: 27.6, y: 20.2 }, { x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }], half: 0.55, kind: 'path', salt: 0.4, bridge: false },
     { points: [{ x: PINE_BRIDGE.x2, y: PINE_BRIDGE.y2 }, { x: 37.4, y: 20.2 }, { x: 38.6, y: 19.2 }, { x: 41.2, y: 18.4 }, { x: 42.6, y: 18.2 }], half: 0.55, kind: 'path', salt: 0.9, bridge: false },
     { points: [{ x: 21.8, y: 19.7 }, { x: 21.7, y: 16.6 }, { x: 21.6, y: 13.3 }], half: 0.48, kind: 'path', salt: 1.2, bridge: false },
     { points: [{ x: 19.6, y: 20.4 }, { x: 19.4, y: 24.2 }, { x: 19.2, y: 29.4 }], half: 0.48, kind: 'path', salt: 1.6, bridge: false },
@@ -74,7 +74,11 @@ export function buildPinecrest(bridgeOpen: boolean): OverMap {
     roads.push({ points: [{ x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }, { x: PINE_BRIDGE.x2, y: PINE_BRIDGE.y2 }], half: 0.5, kind: 'path', salt: 0.2, bridge: true })
   }
   const harbor = placeHarbor(island, 13.4, 20.2, -1)
-  roads.push({ points: [{ x: harbor.shore.x, y: harbor.shore.y }, { x: 12.2, y: 20.3 }], half: 0.5, kind: 'path', salt: 1.8, bridge: false })
+  // One straight beach trail from the inland path into the pier mouth. No junction blob on the sand.
+  roads[0] = {
+    ...roads[0]!,
+    points: [{ x: harbor.shore.x, y: harbor.shore.y }, { x: 16.4, y: harbor.shore.y }, { x: 22.2, y: 19.6 }, { x: 27.6, y: 20.2 }, { x: PINE_BRIDGE.x1, y: PINE_BRIDGE.y1 }],
+  }
   roads.push(harbor.road)
   const bridges = bridgeOpen ? [{ ...PINE_BRIDGE }, harbor.bridge] : [harbor.bridge]
   alignBridgeApproaches(roads, bridges)

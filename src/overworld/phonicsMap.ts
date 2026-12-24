@@ -512,6 +512,7 @@ export function buildPhonicsWorld(): OverMap {
     const trail = bend({ id: 'camp', x: 15, y: 20 }, { id: 'sail', x: harbor.shore.x, y: harbor.shore.y }, 4, 0.3)
     roads.push({ points: trail, half: 0.5, kind: 'path', salt: 1.4, bridge: false })
     roads.push(harbor.road)
+    alignBridgeApproaches(roads, bridges)
     for (let i = 0; i < trail.length - 1; i++) {
       const a = trail[i]!
       const b = trail[i + 1]!

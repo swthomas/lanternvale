@@ -1148,6 +1148,8 @@ export class Overworld {
     this.body.y = y
     this.body.vx = 0
     this.body.vy = 0
+    this.cam.x = x
+    this.cam.y = y
     this.path = []
     this.mate.ready = false
   }
@@ -3554,13 +3556,13 @@ export class Overworld {
           else if (prop.kind === 'barn') this.drawBarnProp(footX, footY, tp)
           else if (prop.kind === 'bakery') this.drawBakeryProp(footX, footY, tp)
           else if (prop.kind === 'outpost') this.drawOutpostProp(footX, footY, tp)
-          else if (prop.kind === 'sail') {
-            if (!blitIsland(g, 'dock', footX, footY, tp, prop.scale || 1)) this.drawSailDock(footX, footY, tp)
+          else if (prop.kind === 'sail' || prop.kind === 'dock') {
+            // The T-head is painted with the pier on the shared centerline.
           }
           else if (prop.kind === 'chest') this.drawChestProp(footX, footY, tp)
           else if (prop.kind === 'lodge') this.drawLodgeProp(footX, footY, tp)
           else if (prop.kind === 'campfire') this.drawCampProp(footX, footY, tp)
-          else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : prop.kind === 'dock' ? prop.scale || 1 : 1)
+          else blitIsland(g, painted, footX, footY, tp, prop.kind === 'boat' ? 0.95 : 1)
         },
       })
     }
@@ -3860,8 +3862,13 @@ export class Overworld {
         this.drawOutpostProp(sx(prop.x), sy(prop.y), mini * 1.6, g)
         continue
       }
+      if (prop.kind === 'dock' || prop.kind === 'sail') {
+        g.fillStyle = '#c4894a'
+        g.fillRect(sx(prop.x) - mini * 0.28, sy(prop.y) - mini * 1.15, mini * 0.56, mini * 2.3)
+        continue
+      }
       const name: IslandSpriteName =
-        prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'dock' ? 'dock' : prop.kind === 'cottage' ? 'cottage' : prop.kind === 'market' ? 'market' : 'gazebo'
+        prop.kind === 'lighthouse' ? 'lighthouse' : prop.kind === 'treehouse' ? 'treehouse' : prop.kind === 'falls' ? 'waterfall_cliff' : prop.kind === 'boat' ? 'sailboat' : prop.kind === 'cottage' ? 'cottage' : prop.kind === 'market' ? 'market' : 'gazebo'
       paint(name, prop.x, prop.y)
     }
     const pickup = this.activePickup()
@@ -6003,19 +6010,6 @@ export class Overworld {
     g.textBaseline = 'middle'
     g.fillText(label, x + tw / 2, y + 14)
     g.restore()
-  }
-
-  private drawSailDock(footX: number, footY: number, tp: number): void {
-    const picture = outpostArt('sailboat-dock.webp')
-    const g = this.g
-    if (picture) {
-      const h = tp * 2.5
-      const w = h * (picture.width / picture.height)
-      g.drawImage(picture, footX - w / 2, footY - h + tp * 0.2, w, h)
-      return
-    }
-    g.fillStyle = '#8a5a32'
-    g.fillRect(footX - tp * 0.7, footY - tp * 0.2, tp * 1.4, tp * 0.28)
   }
 
   private drawLodgeProp(footX: number, footY: number, tp: number): void {

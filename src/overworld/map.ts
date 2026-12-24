@@ -377,7 +377,7 @@ function spliceApproach(
   ox: number,
   oy: number,
 ): { x: number; y: number }[] {
-  const stem = { x: ex + ox * 1.2, y: ey + oy * 1.2 }
+  const stem = { x: ex + ox * 0.55, y: ey + oy * 0.55 }
   const rest = atStart
     ? points.slice(1).filter((point) => Math.hypot(point.x - ex, point.y - ey) > 2.2)
     : points.slice(0, -1).filter((point) => Math.hypot(point.x - ex, point.y - ey) > 2.2)

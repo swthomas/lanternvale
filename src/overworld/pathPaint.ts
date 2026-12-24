@@ -1,5 +1,5 @@
 import { islandSprite, islandTexture, type IslandSpriteName, type IslandTextureName } from './islandArt.ts'
-import { distanceToPolygon, hash, insidePond, pointInPolygon, pondOutline, roadLine, type OverMap } from './map.ts'
+import { distanceToPolygon, hash, insidePond, pointInPolygon, pondOutline, roadLine, type Bridge, type OverMap } from './map.ts'
 import { isDockPier, paintTimberPiers } from './timberPier.ts'
 
 type Pt = { x: number; y: number }
@@ -604,6 +604,7 @@ function paintTrailJoins(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY
       const b = ends[j]!
       if (Math.hypot(a.x - b.x, a.y - b.y) > 0.12) continue
       if (map.ponds.some((pond) => insidePond(pond, a.x, a.y))) continue
+      if (nearDockPier(map, a.x, a.y)) continue
       g.fillStyle = 'rgba(168, 132, 82, 0.16)'
       g.beginPath()
       g.arc(X(a.x), Y(a.y), PATH_HALF * 1.12 * tp, 0, Math.PI * 2)
@@ -617,31 +618,51 @@ function paintTrailJoins(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY
   g.restore()
 }
 
-/** Carry the same dirt trail onto each bridge mouth, with round ends and no boxed apron. */
+/**
+ * BRIDGE_TRAIL_RULE: a bridge mouth is a point on the dirt trail spline.
+ * Dirt uses round caps and never paints a flat slab past either bridge end.
+ * Any contact patch stays under the planks, inside the bridge span.
+ */
+export const BRIDGE_TRAIL_RULE =
+  'Bridge mouths sit on the trail spline. Dirt strokes use round caps and never paint a flat slab past the bridge ends.'
+
+function nearDockPier(map: OverMap, x: number, y: number): boolean {
+  return map.bridges.some((bridge) => {
+    if (!isDockPier(map, bridge)) return false
+    return Math.hypot(bridge.x1 - x, bridge.y1 - y) < 4.6 || Math.hypot(bridge.x2 - x, bridge.y2 - y) < 4.6
+  })
+}
+
+/** Short dirt contacts tucked under the first and last planks. Never past the bridge ends. */
+export function bridgeMouthContacts(bridge: Bridge): Pt[][] {
+  const dx = bridge.x2 - bridge.x1
+  const dy = bridge.y2 - bridge.y1
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  return [0, 1].map((end) => {
+    const ex = end === 0 ? bridge.x1 : bridge.x2
+    const ey = end === 0 ? bridge.y1 : bridge.y2
+    const inward = end === 0 ? 1 : -1
+    return [
+      { x: ex, y: ey },
+      { x: ex + ux * inward * 0.28, y: ey + uy * inward * 0.28 },
+    ]
+  })
+}
+
+/** Carry a short round-capped dirt contact under each bridge mouth, inside the plank span. */
 function paintBridgeAbutments(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY, tp: number): void {
   const image = dirtImage()
   if (!image) return
   const fill = pattern(g, image, 7, tp)
   for (const bridge of map.bridges) {
     if (isDockPier(map, bridge)) continue
-    const dx = bridge.x2 - bridge.x1
-    const dy = bridge.y2 - bridge.y1
-    const len = Math.hypot(dx, dy) || 1
-    const ux = dx / len
-    const uy = dy / len
-    for (const end of [0, 1]) {
-      const ex = end === 0 ? bridge.x1 : bridge.x2
-      const ey = end === 0 ? bridge.y1 : bridge.y2
-      const dir = end === 0 ? -1 : 1
-      const line: Pt[] = []
-      for (let i = 0; i <= 10; i++) {
-        const along = 0.04 + (i / 10) * 1.15
-        line.push({ x: ex + ux * dir * along, y: ey + uy * dir * along })
-      }
+    for (const line of bridgeMouthContacts(bridge)) {
       g.save()
-      g.lineCap = 'butt'
+      g.lineCap = 'round'
       g.lineJoin = 'round'
-      strokeNaturalTrail(g, line, X, Y, tp, bridge.x1 * 0.3 + end, fill, 'butt')
+      strokeNaturalTrail(g, line, X, Y, tp, bridge.x1 * 0.3, fill, 'round')
       g.restore()
     }
   }
@@ -722,7 +743,8 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
   for (const node of map.graph.nodes) {
     if ((degree.get(node.id) ?? 0) < 2) continue
     if (map.ponds.some((pond) => insidePond(pond, node.x, node.y))) continue
-    if (map.bridges.some((bridge) => Math.hypot(node.x - bridge.x1, node.y - bridge.y1) < 0.35 || Math.hypot(node.x - bridge.x2, node.y - bridge.y2) < 0.35)) continue
+    if (map.bridges.some((bridge) => Math.hypot(node.x - bridge.x1, node.y - bridge.y1) < 1.2 || Math.hypot(node.x - bridge.x2, node.y - bridge.y2) < 1.2)) continue
+    if (nearDockPier(map, node.x, node.y)) continue
     layer.beginPath()
     layer.arc(X(node.x), Y(node.y), PATH_HALF * 0.92 * tp, 0, Math.PI * 2)
     layer.fill()
@@ -1067,7 +1089,7 @@ export function repaintPonds(
         ringBetween(lg, shore, bank, X, Y, 'rgba(150, 116, 72, 1)')
         lg.restore()
         lg.globalCompositeOperation = 'destination-out'
-        lg.lineCap = 'butt'
+        lg.lineCap = 'round'
         lg.lineJoin = 'round'
         lg.strokeStyle = '#000'
         lg.lineWidth = tp * 1.55
