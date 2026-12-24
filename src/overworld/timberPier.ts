@@ -126,13 +126,15 @@ export function paintTimberPiers(g: CanvasRenderingContext2D, map: OverMap, X: X
     const dy = tucked.y - shore.y
     const len = Math.hypot(dx, dy) || 1
     const ux = dx / len
-    const left = Math.min(X(shore.x), X(tucked.x))
-    const right = Math.max(X(shore.x), X(tucked.x))
+    const uy = dy / len
+    // Carry the same timber onto the sand so the shore end is one walkway, not a detached stub.
+    const land = { x: shore.x - ux * 0.92, y: shore.y - uy * 0.92 }
+    const left = Math.min(X(land.x), X(tucked.x))
+    const right = Math.max(X(land.x), X(tucked.x))
     const walk = PIER_WALK_HALF * tp
     const top = Y(band.top)
     const deck = Y(band.deck)
     const face = Y(band.face)
-    const midY = (top + deck) / 2
 
     g.save()
     g.fillStyle = 'rgba(12, 32, 48, 0.3)'
@@ -181,27 +183,12 @@ export function paintTimberPiers(g: CanvasRenderingContext2D, map: OverMap, X: X
       piling(g, X(x), face - tp * 0.02, tp, 0.7)
     }
 
-    const rampX = shore.x - ux * 0.85
     g.save()
-    g.fillStyle = 'rgba(186, 146, 86, 0.72)'
+    g.fillStyle = 'rgba(92, 58, 28, 0.18)'
     g.beginPath()
-    g.ellipse(X(rampX), Y(shore.y) + tp * 0.06, walk * 1.55, tp * 0.42, 0, 0, Math.PI * 2)
+    g.ellipse(X(land.x), face, walk * 0.85, tp * 0.1, 0, 0, Math.PI * 2)
     g.fill()
-    g.fillStyle = 'rgba(168, 132, 82, 0.5)'
-    g.beginPath()
-    g.ellipse(X(shore.x + ux * 0.35), Y(shore.y) + tp * 0.04, walk * 1.2, tp * 0.34, 0, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = 'rgba(92, 58, 28, 0.22)'
-    g.beginPath()
-    g.ellipse(X(rampX), face, walk * 0.95, tp * 0.12, 0, 0, Math.PI * 2)
-    g.fill()
-    g.beginPath()
-    g.rect(X(rampX) - walk * 0.15, top + tp * 0.04, walk * 0.7, face - top)
-    g.clip()
-    drawDeck(g, X(rampX) - walk, top, walk * 2, deck - top, tp)
     g.restore()
-    void midY
     void join
-    void dy
   }
 }

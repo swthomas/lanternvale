@@ -437,11 +437,12 @@ export function buildIsland(mode: Mode): OverMap {
     { ...seat(light, 0.85, 2.15), kind: 'lighthouse', scale: 1 },
     { ...seat(tree, 0.55, 2.85), kind: 'treehouse', scale: 1 },
     { x: dock.x, y: dock.y, kind: 'dock', scale: 1 },
-    { x: dock.x - landward * 0.35, y: dock.y + 2.95, kind: 'boat', scale: 0.95 },
+    { x: dock.x - landward * 0.35, y: dock.y + 3.45, kind: 'boat', scale: 0.95 },
     { ...gazebo, kind: 'gazebo', scale: 0.95 },
     ...(mode === 'beach' ? [{ x: 28.5, y: 8.6, kind: 'market' as const, scale: 1 }] : []),
     ...placeSailboats(island, lagoon, dock),
   ]
+  dropBoatsClearOfPier(props, dock, island, lagoon)
 
   const bushes: OverMap['bushes'] = []
   for (let y = 3; y < H - 3 && bushes.length < 24; y++) {
@@ -649,6 +650,25 @@ export function sailboatInSea(
     if (ponds.some((pond) => insidePond(pond, px, py))) return false
     return shoreDistance(island, px, py) >= 1
   })
+}
+
+/** Sail masts rise about 2.1 tiles above the hull. Keep boats south of the pier face. */
+function dropBoatsClearOfPier(
+  props: Prop[],
+  dock: PathNode,
+  island: { x: number; y: number }[],
+  lagoon: Pond,
+): void {
+  const minSouth = dock.y + 3.28
+  for (const boat of props) {
+    if (boat.kind !== 'boat') continue
+    if (boat.y < dock.y - 0.35) continue
+    if (Math.abs(boat.x - dock.x) > 4.4) continue
+    if (boat.y >= minSouth) continue
+    let y = minSouth
+    for (let n = 0; n < 16 && !sailboatInSea(island, [lagoon], boat.x, y, boat.scale); n++) y += 0.12
+    if (sailboatInSea(island, [lagoon], boat.x, y, boat.scale)) boat.y = y
+  }
 }
 
 function placeSailboats(

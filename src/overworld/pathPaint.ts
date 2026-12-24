@@ -434,6 +434,7 @@ function scatterEdgeProps(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: X
     .filter((image): image is HTMLImageElement => !!image)
   const drop = (x: number, y: number, salt: number) => {
     if (blockedProp(map, x, y)) return
+    if (!onDryLand(map, x, y)) return
     const useBit = hash(salt, 2, 1) > 0.55 && bits.length
     g.save()
     g.translate(X(x), Y(y))
@@ -452,6 +453,8 @@ function scatterEdgeProps(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: X
     }
     g.restore()
   }
+  g.save()
+  clipToPaintedShore(g, map, X, Y)
   const coast = map.island
   for (let i = 0; i < coast.length; i += 2) {
     if (hash(i, 11, 6) < 0.45) continue
@@ -467,6 +470,7 @@ function scatterEdgeProps(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: X
     if (hash(Math.round(y * 10), 15, 8) < 0.4) continue
     drop(x, y, Math.round(y * 10))
   }
+  g.restore()
 }
 
 function dirtImage(): HTMLImageElement | null {
@@ -749,6 +753,7 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
       const x = line[i].x + nx * (PATH_HALF * 0.62)
       const y = line[i].y + ny * (PATH_HALF * 0.62)
       if (map.ponds.some((pond) => insidePond(pond, x, y))) continue
+      if (!onDryLand(map, x, y)) continue
       if (map.bridges.some((bridge) => distSeg(bridge.x1, bridge.y1, bridge.x2, bridge.y2, x, y) < 1.15)) continue
       const bit = bits[i % bits.length]
       const s = tp * (0.22 + hash(i, road.salt * 10, 2) * 0.1)
@@ -765,6 +770,22 @@ export function paintDirtRoads(g: CanvasRenderingContext2D, map: OverMap, X: XY,
 function inWater(map: OverMap, x: number, y: number): boolean {
   if (map.island.length > 0 && !pointInPolygon(map.island, x, y)) return true
   return map.ponds.some((pond) => pointInPolygon(pondOutline(pond), x, y))
+}
+
+/** Tufts and shore bits stay on land, a little inland of the waterline. */
+function onDryLand(map: OverMap, x: number, y: number, inset = 0.28): boolean {
+  if (inWater(map, x, y)) return false
+  if (map.island.length > 2 && distanceToPolygon(map.island, x, y) < inset) return false
+  return true
+}
+
+function clipToPaintedShore(g: CanvasRenderingContext2D, map: OverMap, X: XY, Y: XY): void {
+  const coast = organicShore(map.island)
+  if (coast.length < 3) return
+  g.beginPath()
+  coast.forEach((p, i) => (i === 0 ? g.moveTo(X(p.x), Y(p.y)) : g.lineTo(X(p.x), Y(p.y))))
+  g.closePath()
+  g.clip()
 }
 
 const WOOD = ['#e7c48a', '#d7aa68', '#c48b4a', '#b47a3e', '#ddb56e']
@@ -1099,6 +1120,8 @@ export function paintSeamLife(g: CanvasRenderingContext2D, map: OverMap, grass: 
     .filter((image): image is HTMLImageElement => !!image)
   const c = centroid(grass)
   const desertEdge = map.biomes?.find((biome) => biome.name === 'desert')?.maxX
+  g.save()
+  clipToPaintedShore(g, map, X, Y)
   for (let i = 0; i < grass.length; i += 2) {
     if (hash(i, 14, 3) < 0.42) continue
     const p = grass[i]
@@ -1110,6 +1133,7 @@ export function paintSeamLife(g: CanvasRenderingContext2D, map: OverMap, grass: 
     const x = p.x + (dx / len) * d
     const y = p.y + (dy / len) * d
     if (blockedProp(map, x, y)) continue
+    if (!onDryLand(map, x, y)) continue
     g.save()
     g.translate(X(x), Y(y))
     g.rotate(hash(i, 16, 5) * Math.PI)
@@ -1127,6 +1151,7 @@ export function paintSeamLife(g: CanvasRenderingContext2D, map: OverMap, grass: 
     }
     g.restore()
   }
+  g.restore()
 }
 
 const foamCache = new WeakMap<OverMap, Pt[][]>()
@@ -1211,11 +1236,13 @@ export function paintSeamPatches(
     .filter((image): image is HTMLImageElement => !!image)
   const desertEdge = map.biomes?.find((biome) => biome.name === 'desert')?.maxX
   const c = centroid(grass)
+  g.save()
+  clipToPaintedShore(g, map, X, Y)
   for (let i = 0; i < grass.length; i += 3) {
     const a = grass[i]
     if (!a) continue
     if (desertEdge != null && a.x < desertEdge - 1) continue
-    if (map.island.length > 2 && (!pointInPolygon(map.island, a.x, a.y) || distanceToPolygon(map.island, a.x, a.y) < 0.7)) continue
+    if (!onDryLand(map, a.x, a.y, 0.7)) continue
     const dx = a.x - c.x
     const dy = a.y - c.y
     const len = Math.hypot(dx, dy) || 1
@@ -1243,4 +1270,5 @@ export function paintSeamPatches(
       g.restore()
     }
   }
+  g.restore()
 }
