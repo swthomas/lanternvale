@@ -1,3 +1,5 @@
+import { phonemeSoundFile } from './audio.ts'
+
 /** Split a reading word into graphemes a child can sound out, then blend. */
 
 const TEAMS = ['igh', 'air', 'ear', 'ure', 'sh', 'ch', 'th', 'wh', 'ck', 'ng', 'qu', 'ee', 'ea', 'ai', 'ay', 'oa', 'ow', 'oo', 'ar', 'or', 'er', 'ir', 'ur', 'oi', 'oy', 'ou', 'ie', 'ue']
@@ -17,7 +19,7 @@ export function splitGraphemes(word: string): Grapheme[] {
   while (i < body.length) {
     const team = TEAMS.find((item) => body.startsWith(item, i))
     if (team) {
-      parts.push({ text: team, sounds: team === 'ck' ? ['k'] : team.split('') })
+      parts.push({ text: team, sounds: phonemeSoundFile(team) ? [team] : team === 'ck' ? ['k'] : team.split('') })
       i += team.length
       continue
     }

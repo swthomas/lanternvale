@@ -31,9 +31,45 @@ export function letterFile(letter: string): string {
   return `letter-${letter.toUpperCase()}.mp3`
 }
 
-/** Phonicademy phoneme for one letter. Not a letter name. */
+/** Grapheme to the Phonicademy clip name. q uses the qu sound. */
+const PHONEME_CLIP: Record<string, string> = {
+  a: 'a', b: 'b', c: 'c', d: 'd', e: 'e', f: 'f', g: 'g', h: 'h', i: 'i', j: 'j', k: 'k', l: 'l', m: 'm',
+  n: 'n', o: 'o', p: 'p', q: 'qu', r: 'r', s: 's', t: 't', u: 'u', v: 'v', w: 'w', x: 'x', y: 'y', z: 'z',
+  qu: 'qu', ch: 'ch', sh: 'sh', th: 'th', 'th-voiced': 'th-voiced', wh: 'w', ck: 'k',
+  ng: 'ng', nk: 'nk', ai: 'ai', ay: 'ai', ee: 'ee', ea: 'ee', igh: 'igh', oa: 'oa',
+  'u-e': 'u-e', ue: 'u-e', oo: 'oo', 'oo-book': 'oo-book',
+  ar: 'ar', or: 'or', er: 'ur', ir: 'ur', ur: 'ur',
+  ow: 'ow', ou: 'ow', oi: 'oi', oy: 'oi', aw: 'aw', au: 'aw',
+  ear: 'ear', air: 'air', ure: 'ure', zh: 'zh',
+}
+
+/** Human phoneme clip for a letter, digraph, or vowel team. Null when there is no clip. */
+export function phonemeSoundFile(grapheme: string): string | null {
+  const clip = PHONEME_CLIP[grapheme.trim().toLowerCase()]
+  return clip ? `sound-${clip}.mp3` : null
+}
+
+/** Phonicademy phoneme for one letter or grapheme. Not a letter name. */
 export function soundFile(letter: string): string {
-  return `sound-${letter.toLowerCase()}.mp3`
+  return phonemeSoundFile(letter) ?? `sound-${letter.toLowerCase()}.mp3`
+}
+
+/** Letter-name prompt: the human letter clip, with no AI "Find" carrier. */
+export function letterNameFiles(letter: string): string[] {
+  return [letterFile(letter)]
+}
+
+/**
+ * Audio for a quest prompt. `files` are human clips. `tts` is set only for
+ * whole words, sentences, and math, which stay on browser speech.
+ */
+export function questAudioPlan(level: number, text: string, answer: string, kind: string): { files: string[] | null; tts: string | null } {
+  const soundLevel = level === 17 || level === 18 || level === 20 || level === 21 || (level === 25 && answer.length === 1 && text.length === 1)
+  if (soundLevel) return { files: [soundFile(answer)], tts: null }
+  if (/^[A-Za-z]$/.test(answer) && (/^find\b/i.test(text) || text.length === 1)) return { files: letterNameFiles(answer), tts: null }
+  const team = phonemeSoundFile(answer)
+  if (team && answer.length > 1 && answer.length <= 4 && kind !== 'story') return { files: [team], tts: null }
+  return { files: null, tts: text }
 }
 
 export function findLetterFile(letter: string): string {

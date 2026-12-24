@@ -2,17 +2,15 @@ import './style.css'
 import { LessonBoard, type PickResult } from './lessons/board'
 import {
   CLIPS,
-  findNameFile,
   foundFile,
   letterFile,
+  letterNameFiles,
   needFile,
+  phonemeSoundFile,
+  questAudioPlan,
   soundFile,
-  findLetterFile,
-  phonemeFile,
   thatsFile,
-  thisIsFile,
   Voice,
-  type SoundId,
 } from './audio'
 import {
   glyphFor,
@@ -208,8 +206,8 @@ function armPrompt(): void {
 }
 
 function letterPrompt(item: LetterItem): string[] {
-  if (item.prompt === 'sound') return [CLIPS.findSound, phonemeFile(item.answer as SoundId)]
-  return [findNameFile(item.answer)]
+  if (item.prompt === 'sound') return [CLIPS.findSound, soundFile(item.answer)]
+  return letterNameFiles(item.answer)
 }
 
 function letterLine(item: LetterItem): string {
@@ -291,8 +289,8 @@ function answerLetter(index: number): void {
   world?.highlight(correct)
   const model =
     letterItem.prompt === 'sound'
-      ? [CLIPS.thisSound, phonemeFile(letterItem.answer as SoundId)]
-      : [thisIsFile(letterItem.answer)]
+      ? [CLIPS.thisSound, soundFile(letterItem.answer)]
+      : letterNameFiles(letterItem.answer)
   const again = letterPrompt(letterItem)
   say(model, () => {
     world?.highlight(null)
@@ -430,7 +428,7 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
   const letter = overworld?.level === 2 ? overworld.currentListen() : overworld?.targetLetter()
   spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
   if (!greet) return
-  if (overworld?.level === 2 && letter) voices().play([findLetterFile(letter), soundFile(letter)])
+  if (overworld?.level === 2 && letter) voices().play(letterNameFiles(letter))
   else voices().play(letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello])
 }
 
@@ -518,7 +516,7 @@ function speakTarget(): void {
   const builder = overworld?.builderNeed()
   if (builder && !builder.done && builder.word) {
     spoken('Build the word.')
-    say(builder.word.toUpperCase().split('').map((letter) => soundFile(letter)), () => undefined)
+    say(splitGraphemes(builder.word).flatMap((part) => part.sounds.map((sound) => soundFile(sound))), () => undefined)
     return
   }
   const range = overworld?.targetNeed()
@@ -532,14 +530,14 @@ function speakTarget(): void {
       say([soundFile(range.label)], () => undefined)
     } else {
       spoken(`Find the letter ${range.label}.`)
-      say([findLetterFile(range.label), letterFile(range.label)], () => undefined)
+      say(letterNameFiles(range.label), () => undefined)
     }
     return
   }
   const barn = overworld?.barnNeed()
   if (barn && !barn.done) {
     spoken(barn.mode === 'bond' ? 'Which crate finishes it?' : `Which stall rhymes with ${barn.prompt}?`)
-    if (barn.mode === 'rhyme') say(barn.prompt.toUpperCase().split('').map((letter) => soundFile(letter)), () => undefined)
+    if (barn.mode === 'rhyme') say(splitGraphemes(barn.prompt).flatMap((part) => part.sounds.map((sound) => soundFile(sound))), () => undefined)
     return
   }
   const bakery = overworld?.bakeryNeed()
@@ -562,13 +560,13 @@ function speakTarget(): void {
   }
   const later = overworld?.laterPrompt()
   if (later) {
-    const soundLevel = later.level === 17 || later.level === 18 || later.level === 20 || later.level === 21 || (later.level === 25 && later.answer.length === 1 && later.text.length === 1)
-    if (soundLevel) {
+    const plan = questAudioPlan(later.level, later.text, later.answer, later.kind)
+    if (plan.files) {
       spoken('Listen.')
-      say([soundFile(later.answer)], () => undefined)
+      say(plan.files, () => undefined)
       return
     }
-    const line = later.text
+    const line = plan.tts ?? later.text
     spoken(line)
     speakWholeText(line)
     return
@@ -580,14 +578,14 @@ function speakTarget(): void {
       say([soundFile(reel.letter)], () => undefined)
     } else {
       spoken(`Find the letter ${reel.letter}.`)
-      say([findLetterFile(reel.letter), letterFile(reel.letter)], () => undefined)
+      say(letterNameFiles(reel.letter), () => undefined)
     }
     return
   }
   const hut = overworld?.hutPrompt()
   if (hut && !hut.done && hut.letter) {
     spoken(`Find the letter ${hut.letter}.`)
-    say([findLetterFile(hut.letter), soundFile(hut.letter)], () => undefined)
+    say(letterNameFiles(hut.letter), () => undefined)
     return
   }
   if (overworld?.level === 3 || overworld?.level === 5 || (overworld?.level === 13 && overworld.currentSound())) {
@@ -608,7 +606,7 @@ function speakTarget(): void {
     }
     if (!letter) return
     spoken('Listen.')
-    const files = letter.length === 1 ? [soundFile(letter)] : letter.split('').map((part) => soundFile(part))
+    const files = letter.length === 1 ? [soundFile(letter)] : splitGraphemes(letter).flatMap((part) => part.sounds.map((sound) => soundFile(sound)))
     say(files, () => undefined)
     return
   }
@@ -624,7 +622,7 @@ function speakTarget(): void {
     if (!letter) return
     overworld.heard()
     spoken(`Find the letter ${letter}.`)
-    say([findLetterFile(letter), soundFile(letter)], () => undefined)
+    say(letterNameFiles(letter), () => undefined)
     return
   }
   const letter = overworld?.targetLetter()
@@ -1079,7 +1077,7 @@ function answerHunt(index: number): void {
   }
   spoken(`This one says /${huntItem.answer}/.`)
   mark('model')
-  say([CLIPS.thisSound, phonemeFile(huntItem.answer as SoundId)], () => {
+  say([CLIPS.thisSound, soundFile(huntItem.answer)], () => {
     if (huntItem) say(letterPrompt(huntItem), () => undefined)
   })
 }
@@ -1770,7 +1768,7 @@ async function main(): Promise<void> {
           // The three pure phonemes play in order. There is no recording of the blended word.
           spoken(event.finished ? 'Level complete!' : 'Listen.')
           say(
-            [soundFile(event.letter[0]), soundFile(event.letter[1]), soundFile(event.letter[2])].concat(
+            splitGraphemes(event.letter).flatMap((part) => part.sounds.map((sound) => soundFile(sound))).concat(
               event.finished ? ['say-level-complete.mp3'] : [],
             ),
             () => undefined,
@@ -1785,7 +1783,7 @@ async function main(): Promise<void> {
       if (overworld?.level === 2) {
         if (event.kind === 'wrong') {
           spoken(`That's ${event.letter}. Find ${event.need}.`)
-          say([thatsFile(event.letter), findLetterFile(event.need), soundFile(event.need)], () => undefined)
+          say([thatsFile(event.letter), ...letterNameFiles(event.need)], () => undefined)
           return
         }
         if (event.kind === 'hint') {
@@ -1794,7 +1792,7 @@ async function main(): Promise<void> {
         }
         const files = [foundFile(event.letter)]
         const next = overworld.currentListen()
-        if (next) files.push(findLetterFile(next), soundFile(next))
+        if (next) files.push(...letterNameFiles(next))
         if (event.finished) files.push('say-level-complete.mp3')
         spoken(event.finished ? 'Level complete! You found every letter!' : `${event.letter}! You found ${event.letter}!`)
         say(files, () => undefined)
@@ -1833,7 +1831,7 @@ async function main(): Promise<void> {
         const need = overworld?.encounterNeed()
         if (need && /^[A-Za-z]$/.test(need.answer)) {
           spoken('Listen.')
-          say([findLetterFile(need.answer), soundFile(need.answer)], () => undefined)
+          say(letterNameFiles(need.answer), () => undefined)
           return
         }
         spoken(event.prompt)
@@ -1867,7 +1865,7 @@ async function main(): Promise<void> {
       paintAlphabet()
       if (event.kind === 'ask' || event.kind === 'hear') {
         spoken('Build the word.')
-        say(event.word.toUpperCase().split('').map((letter) => soundFile(letter)), () => undefined)
+        say(splitGraphemes(event.word).flatMap((part) => part.sounds.map((sound) => soundFile(sound))), () => undefined)
         return
       }
       if (event.kind === 'tap' || event.kind === 'wrong') {
@@ -1893,7 +1891,7 @@ async function main(): Promise<void> {
           say([soundFile(event.label)], () => undefined)
         } else {
           spoken(`Find the letter ${event.label}.`)
-          say([findLetterFile(event.label), letterFile(event.label)], () => undefined)
+          say(letterNameFiles(event.label), () => undefined)
         }
         return
       }
@@ -1924,7 +1922,10 @@ async function main(): Promise<void> {
     overworld.onReel = (event) => {
       paintAlphabet()
       if (event.kind === 'ask' || event.kind === 'hear') {
-        if (event.letter.length > 1) {
+        if (event.letter.length > 1 && phonemeSoundFile(event.letter)) {
+          spoken('Listen.')
+          say([soundFile(event.letter)], () => undefined)
+        } else if (event.letter.length > 1) {
           spoken(event.letter)
           speakWholeText(event.letter)
         } else if (event.mode === 'sound') {
@@ -1932,7 +1933,7 @@ async function main(): Promise<void> {
           say([soundFile(event.letter)], () => undefined)
         } else {
           spoken(`Find the letter ${event.letter}.`)
-          say([findLetterFile(event.letter), letterFile(event.letter)], () => undefined)
+          say(letterNameFiles(event.letter), () => undefined)
         }
         return
       }
@@ -1940,7 +1941,7 @@ async function main(): Promise<void> {
         save.letters = recordAnswer(save.letters, false)
         persist()
         spoken(`That's ${event.picked ?? event.letter}.`)
-        const again = event.mode === 'sound' ? [soundFile(event.letter)] : [findLetterFile(event.letter), letterFile(event.letter)]
+        const again = event.mode === 'sound' ? [soundFile(event.letter)] : letterNameFiles(event.letter)
         say([thatsFile(event.picked ?? event.letter), ...again], () => undefined)
         return
       }
@@ -1956,13 +1957,18 @@ async function main(): Promise<void> {
     overworld.onHut = (event) => {
       paintAlphabet()
       if (event.kind === 'ask') {
+        if (event.letter.length > 1 && phonemeSoundFile(event.letter)) {
+          spoken('Listen.')
+          say([soundFile(event.letter)], () => undefined)
+          return
+        }
         if (event.letter.length > 1) {
           spoken(`Find ${event.letter}.`)
           speakWholeText(event.letter)
           return
         }
         spoken(`Find the letter ${event.letter}.`)
-        say([findLetterFile(event.letter), soundFile(event.letter)], () => undefined)
+        say(letterNameFiles(event.letter), () => undefined)
         return
       }
       if (event.kind === 'wrong') {
