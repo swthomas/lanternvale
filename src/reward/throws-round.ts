@@ -215,7 +215,6 @@ export function createThrows(setup: RewardSetup): RewardRound {
       g.strokeRect(w * 0.08, h * 0.12, w * 0.84, h * 0.76)
       const pair = hoops()
       for (const hoop of [pair.upper, pair.lower]) {
-        const label = hoop.id === 'upper' ? target : target.toLowerCase()
         g.fillStyle = '#fffaf0'
         g.fillRect(hoop.x - 8, hoop.y - h * 0.12, 16, h * 0.12)
         g.strokeStyle = '#e0703a'
@@ -223,15 +222,16 @@ export function createThrows(setup: RewardSetup): RewardRound {
         g.beginPath()
         g.arc(hoop.x, hoop.y, hoop.half, 0, Math.PI)
         g.stroke()
-        g.fillStyle = '#24312b'
-        drawGlyph(g, label, hoop.x, hoop.y - hoop.half - 28, hoop.half * 1.4)
       }
       g.fillStyle = '#fffaf0'
       g.beginPath()
       g.arc(w / 2, 54, 36, 0, Math.PI * 2)
       g.fill()
       g.fillStyle = '#24312b'
-      drawGlyph(g, face(), w / 2, 54, 40)
+      g.font = '700 16px "Trebuchet MS", sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText('Listen', w / 2, 54)
       for (let i = 0; i < SHOTS; i++) {
         g.beginPath()
         g.arc(56, h * 0.22 + i * 28, 9, 0, Math.PI * 2)

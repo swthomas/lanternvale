@@ -45,7 +45,8 @@ export function bridgeRounds(level: number, rng: () => number = Math.random): Ch
   return Array.from({ length: BRIDGE_ROUNDS }, () => {
     const answer = pick(pool, rng)
     const choices = shuffle([answer, ...shuffle(pool.filter((item) => item !== answer), rng).slice(0, 2)], rng)
-    return { prompt: answer, answer, choices }
+    const prompt = answer.length === 1 ? 'Listen and find the letter!' : answer
+    return { prompt, answer, choices }
   })
 }
 
@@ -89,9 +90,9 @@ export function chestRounds(level: number, rng: () => number = Math.random): Cho
 
 const LODGE_POOL: Record<1 | 2 | 3 | 4, { prompt: string; answer: string; choices: string[] }[]> = {
   1: [
-    { prompt: 'Which letter says sss?', answer: 'S', choices: ['S', 'A', 'T'] },
-    { prompt: 'Sun starts with', answer: 'S', choices: ['S', 'M', 'P'] },
-    { prompt: 'Which letter says aaa?', answer: 'A', choices: ['A', 'I', 'O'] },
+    { prompt: 'Listen and find the letter!', answer: 'S', choices: ['S', 'A', 'T'] },
+    { prompt: 'Listen and find the letter!', answer: 'S', choices: ['S', 'M', 'P'] },
+    { prompt: 'Listen and find the letter!', answer: 'A', choices: ['A', 'I', 'O'] },
   ],
   2: [
     { prompt: 'Which word is map?', answer: 'map', choices: ['map', 'sun', 'pot'] },

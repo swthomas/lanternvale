@@ -74,7 +74,7 @@ export function reelPrompt(game: ReelGame): string {
   if (game.message === 'yes') return 'Yes!'
   if (game.target.length > 1) return 'Listen for the word'
   if (game.mode === 'sound') return 'Listen for the sound'
-  return `Find the letter ${game.target}`
+  return 'Listen and find the letter!'
 }
 
 function unique(letters: string[]): string[] {

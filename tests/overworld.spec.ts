@@ -124,15 +124,17 @@ test('on-screen d-pad moves the hero (touch)', async ({ page }) => {
 
 test('walking onto the next letter collects it', async ({ page }) => {
   await start(page)
-  await expect(page.locator('#letter-badge')).toHaveText('A')
+  await expect(page.locator('#letter-badge')).toHaveText('Listen')
+  await expect(page.locator('#letter-badge')).not.toHaveText('A')
   await page.evaluate(() => window.__lanternvale!.over!.teleport(18.5, 22.5))
   await page.waitForFunction(() => {
     const row = window.__lanternvale!.over!.state() as { alphabet?: number }
     return row.alphabet === 1
   })
-  await expect(page.locator('#letter-badge')).toHaveText('B')
-  const lit = await page.locator('#letter-strip span.lit').count()
-  expect(lit).toBe(1)
+  await expect(page.locator('#letter-badge')).toHaveText('Listen')
+  await expect(page.locator('#letter-badge')).not.toHaveText('B')
+  await expect(page.locator('#letter-strip')).toBeHidden()
+  await expect(page.locator('#purse')).toHaveText('1 of 26')
 })
 
 test('level 1 has the meadow and no lesson or hunt doors', async ({ page }) => {

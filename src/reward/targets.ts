@@ -106,6 +106,18 @@ export function createTargets(setup: RewardSetup): RewardRound {
         g.lineTo(bubble.x + wob, bubble.y + bubble.r + 18)
         g.stroke()
       })
+      g.fillStyle = '#fff6e0'
+      g.strokeStyle = '#6b3d22'
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(w / 2 - 170, 12, 340, 44, 14)
+      g.fill()
+      g.stroke()
+      g.fillStyle = '#4a2810'
+      g.font = '700 18px "Trebuchet MS", sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText('Listen and find the letter!', w / 2, 34)
       g.fillStyle = '#24312b'
       g.font = '700 32px Palatino, "Times New Roman", serif'
       g.textAlign = 'left'

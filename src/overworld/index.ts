@@ -18,6 +18,7 @@ import { heroSource, rewardStandOff } from './heroSheet'
 import { blitIsland, drawHeroPortrait, drawHint, drawPaintedHero, drawRoom, drawSafariPreview, drawWordPicture, islandArtReady, loadIslandArt, outpostArt, prepareIslandSprites, type IslandSpriteName } from './islandArt'
 import { buildingDoors, chooseCard, currentRound, doorUnderfoot, gridCardSize, startPracticeVisit, startVisit, tickVisit, type HutVisit } from './hutGame'
 import { castReel, hitReel, REEL_DROP, REEL_PULL, reelBanner, reelBoxes, reelButtons, reelPrompt, startReel, tickReel, type ReelEvent, type ReelGame, type ReelLesson } from './reelGame'
+import { LISTEN_LETTER, singleLetter, visibleQuestPrompt } from './listenPrompt'
 import { chooseTwin, currentTwins, startTwins, tickTwins, type TwinsVisit } from './twins'
 import { traceCoverage, traceCursor, traceDone, tracePath, traceStart, type TraceMark } from './trace'
 import { paintOrganicGround } from './organic'
@@ -876,7 +877,7 @@ export class Overworld {
   startReward(id: RewardId = 'throws'): void {
     if (!this.meadowReady()) {
       const next = this.targetLetter()
-      this.toast(next ? `Find ${next} first` : 'Find the letters first')
+      this.toast(next ? LISTEN_LETTER : 'Find the letters first')
       return
     }
     this.mode = 'throws'
@@ -2039,6 +2040,7 @@ export class Overworld {
   }
 
   mathPrompt(): { level: 9 | 10 | 12 | 15; answer: string; count: number; a: number; b: number; kind: string } | null {
+    if (this.level >= 2 && this.level <= 65) return null
     if (this.level === 9) {
       const round = COUNT_ROUNDS[this.mathIndex]
       if (!round) return null
@@ -2063,6 +2065,7 @@ export class Overworld {
   }
 
   digraphPrompt(): string | null {
+    if (this.level >= 2 && this.level <= 65) return null
     if (this.level !== 11) return null
     return digraphAnswer(this.mathIndex)
   }
@@ -3881,7 +3884,9 @@ export class Overworld {
     g.textBaseline = 'middle'
     const bannerMid = bannerX + bannerW / 2
     g.font = `700 ${Math.round(Math.min(bannerH * 0.34, bannerW / 16))}px "Trebuchet MS", sans-serif`
-    g.fillText(reelPrompt(game), bannerMid, bannerY + bannerH * 0.4)
+    const reelLine = reelPrompt(game)
+    document.body.dataset.prompt = reelLine
+    g.fillText(reelLine, bannerMid, bannerY + bannerH * 0.4)
     this.paintStars(g, bannerMid, bannerY + bannerH * 0.78, game.caught)
     g.restore()
     if (game.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
@@ -4007,6 +4012,7 @@ export class Overworld {
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.font = `700 ${Math.round(Math.min(banner.h * 0.34, banner.w / 16))}px "Trebuchet MS", sans-serif`
+    document.body.dataset.prompt = prompt
     g.fillText(prompt, banner.x + banner.w / 2, banner.y + banner.h * 0.4)
     this.paintStars(g, banner.x + banner.w / 2, banner.y + banner.h * 0.78, caught)
     g.restore()
@@ -4382,7 +4388,9 @@ export class Overworld {
             : 'How many?'
         : game.mode === 'sound'
           ? 'Listen, then tap'
-          : `Find ${game.target}`
+          : singleLetter(game.target)
+            ? LISTEN_LETTER
+            : `Find ${game.target}`
     this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin')
   }
 
@@ -4798,7 +4806,8 @@ export class Overworld {
     g.font = `700 ${Math.round(bannerH * 0.38)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : (round?.target.length ?? 0) > 1 ? `Find ${round?.target ?? ''}` : `Find the letter ${round?.target ?? ''}`
+    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : singleLetter(round?.target ?? '') ? LISTEN_LETTER : (round?.target.length ?? 0) > 1 ? `Find ${round?.target ?? ''}` : LISTEN_LETTER
+    document.body.dataset.prompt = prompt
     document.body.dataset.tier = String(this.level <= 12 ? 1 : this.level <= 25 ? 2 : this.level <= 38 ? 3 : 4)
     g.fillText(prompt, w / 2, bannerY + bannerH * 0.42)
     this.paintStars(g, w / 2, bannerY + bannerH * 0.78, visit.done ? 5 : visit.index)
@@ -5154,10 +5163,11 @@ export class Overworld {
     const grownRight = 16 * sx + 196 * sx
     const purseLeft = this.devW - tp * 3.6
     const gap = purseLeft - grownRight - 24
-    const story = prompt.kind === 'story' || prompt.level === 16 || prompt.level === 24
+    const story = prompt.kind === 'story'
     const math = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'missing' || prompt.kind === 'skip' || prompt.kind === 'array'
     const bigMath = prompt.kind === 'add' || prompt.kind === 'take' || prompt.kind === 'array'
-    const want = story ? 520 : math ? (bigMath ? 520 : 460) : 280
+    const listen = !story && !math && visibleQuestPrompt(prompt.text, prompt.answer) === LISTEN_LETTER
+    const want = story ? 520 : math ? (bigMath ? 520 : 460) : listen ? 420 : 280
     const fits = gap >= 240
     const w = Math.min(fits ? gap : this.devW - 32, want)
     const h = story ? 96 : bigMath ? 156 : math ? 112 : 72
@@ -5184,6 +5194,7 @@ export class Overworld {
       return
     }
     if (math) {
+      document.body.dataset.prompt = prompt.text
       this.paintQuestMath(g, prompt, x, y, w, h)
       return
     }
@@ -5196,10 +5207,13 @@ export class Overworld {
       lines.slice(0, 2).forEach((line, index) => g.fillText(line, mid, y + 26 + index * 24))
       g.font = '700 15px "Trebuchet MS", sans-serif'
       g.fillText(`Find ${prompt.answer}`, mid, y + h - 16)
+      document.body.dataset.prompt = prompt.text
       return
     }
-    g.font = '700 30px "Trebuchet MS", sans-serif'
-    g.fillText(prompt.text, mid, y + h / 2)
+    const shown = visibleQuestPrompt(prompt.text, prompt.answer)
+    document.body.dataset.prompt = shown
+    g.font = `700 ${shown === LISTEN_LETTER ? 22 : 30}px "Trebuchet MS", sans-serif`
+    g.fillText(shown, mid, y + h / 2)
   }
 
   private paintSilentE(g: CanvasRenderingContext2D, word: string, cx: number, cy: number): void {
@@ -5783,7 +5797,7 @@ export class Overworld {
       game.kind === 'bridge' ? 'The bridge is ready!' : game.kind === 'chest' ? 'The chest is open!' : game.kind === 'lodge' ? 'The trail lanterns are lit!' : 'The campfire stories are done!'
     const rewardLine =
       game.kind === 'bridge' ? 'Bridge repaired! +3 Coins' : game.kind === 'chest' ? 'Treasure! +5 Coins' : game.kind === 'lodge' ? 'Lanterns lit! +3 Coins' : 'Campfire! +4 Coins'
-    const prompt = game.done ? doneLine : game.message === 'try' ? 'Try again' : round?.prompt ?? ''
+    const prompt = game.done ? doneLine : game.message === 'try' ? 'Try again' : round && singleLetter(round.answer) ? LISTEN_LETTER : round?.prompt ?? ''
     this.paintSideButtons(prompt, game.caught, game.done, rewardLine)
     this.paintTierPill(g, w, game.kind === 'lodge' || game.kind === 'campfire')
     this.encounterBoxes = encounterBoxes(game, w, h)
@@ -6260,7 +6274,9 @@ export class Overworld {
         }
         g.fillStyle = '#3a220e'
         g.font = `800 ${Math.round(card * 0.46)}px Palatino, "Times New Roman", serif`
-        g.fillText(round?.target ?? '', w / 2, cardY + card / 2)
+        g.font = `700 ${Math.round(card * 0.28)}px "Trebuchet MS", sans-serif`
+        g.fillText('Listen', w / 2, cardY + card / 2)
+        document.body.dataset.prompt = LISTEN_LETTER
       }
     this.paintStars(g, w / 2, bannerY + bannerH - 16, visit.done ? 5 : visit.index)
     if (visit.done) this.paintCelebration(g, w, h, 'Great job! +1 Star +1 Coin')
@@ -6528,7 +6544,7 @@ export class Overworld {
     const cx = this.screenX(this.body.x)
     const cy = this.screenY(this.body.y - 1.7) + bob
     const next = this.targetLetter()
-    const text = near.id === 'reward' ? (locked ? (next ? `Find ${next}` : 'Done') : 'Match') : near.icon
+    const text = near.id === 'reward' ? (locked ? (next ? 'Listen' : 'Done') : 'Match') : near.icon
     g.font = `bold ${Math.round(tp * 0.42)}px "Trebuchet MS", sans-serif`
     const w = g.measureText(text).width + tp * 0.5
     const h = tp * 0.62
@@ -6570,9 +6586,11 @@ export class Overworld {
     this.drawStampPill()
     if (this.place === 'pinecrest') {
       /* Pinecrest keeps the overworld clear of lesson trays. */
-    } else if (this.level === 9 || this.level === 10 || this.level === 12 || this.level === 15) this.drawMathTray()
-    else if (this.level === 11) this.drawDigraphTray()
-    else if (this.level >= 2 && this.level <= 65) this.drawLaterTray()
+    } else if (this.level === 1) {
+      document.body.dataset.prompt = this.targetLetter() ? 'Listen' : ''
+    } else if (this.level >= 2 && this.level <= 65) this.drawLaterTray()
+    else if (this.mathPrompt()) this.drawMathTray()
+    else if (this.digraphPrompt()) this.drawDigraphTray()
     else if (this.level >= 3) this.drawPhonicsTray()
     if (this.passportOpen) this.drawPassport()
     document.body.dataset.level = String(this.level)

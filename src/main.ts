@@ -737,20 +737,16 @@ function paintAlphabet(): void {
   }
   const listening = (overworld?.level ?? 1) >= 2
   badge.hidden = listening
-  strip.hidden = listening
+  strip.hidden = true
   const purse = document.getElementById('purse')
+  const found = overworld?.alphabetFound() ?? save.world.alphabet
   if (purse) {
     purse.hidden = listening
-    if (!listening) purse.textContent = String(overworld?.purse ?? save.world.purse)
+    if (!listening) purse.textContent = `${found} of 26`
   }
-  const found = overworld?.alphabetFound() ?? save.world.alphabet
   const letter = overworld?.targetLetter() ?? ''
-  badge.textContent = letter || '★'
-  const spans = strip.querySelectorAll('span')
-  spans.forEach((span, index) => {
-    span.classList.toggle('lit', index < found)
-    span.classList.toggle('now', index === found)
-  })
+  badge.textContent = letter ? 'Listen' : '★'
+  badge.setAttribute('aria-label', letter ? 'Hear the letter' : 'Letters found')
 }
 
 let matchItem: MatchItem | null = null
@@ -809,7 +805,7 @@ function showMatch(): void {
   if (!screen || !shown || !choices || !overworld) return
   const known = knownLetters(overworld.alphabetFound())
   matchItem = makeMatch(known.length ? known : ['A', 'B', 'C'], Math.random)
-  shown.textContent = matchItem.shown
+  shown.textContent = 'Listen'
   choices.replaceChildren()
   for (const choice of matchItem.choices) {
     const button = document.createElement('button')
@@ -1834,6 +1830,12 @@ async function main(): Promise<void> {
       paintAlphabet()
       syncWorld()
       if (event.kind === 'ask' || event.kind === 'hear') {
+        const need = overworld?.encounterNeed()
+        if (need && /^[A-Za-z]$/.test(need.answer)) {
+          spoken('Listen.')
+          say([findLetterFile(need.answer), soundFile(need.answer)], () => undefined)
+          return
+        }
         spoken(event.prompt)
         speakWholeText(event.prompt)
         return

@@ -53,7 +53,7 @@ export class LessonBoard {
 
   showLetters(glyphs: string[]): void {
     this.mode = 'letters'
-    this.banner = 'Find the letter'
+    this.banner = 'Listen and find the letter!'
     this.choices = glyphs.map((label, index) => this.slot(index, glyphs.length, 'stone', label, 0))
     this.highlightIndex = null
     this.draw()

@@ -689,7 +689,7 @@ button:focus-visible {
   border-radius: 24px;
   background: #fff4b0;
   color: #24312b;
-  font: 700 72px Palatino, "Palatino Linotype", serif;
+  font: 700 28px Palatino, "Palatino Linotype", serif;
 }
 
 #match-choices button {
@@ -703,7 +703,7 @@ button:focus-visible {
   height: 76px;
   border: 0;
   border-radius: 50%;
-  font: 700 44px Palatino, "Palatino Linotype", "Times New Roman", serif;
+  font: 700 16px Palatino, "Palatino Linotype", "Times New Roman", serif;
   color: #24312b;
   background: radial-gradient(circle at 40% 35%, #fff8d0, #ffd84a 58%, #f0a020);
   box-shadow: 0 0 18px 6px rgba(255, 210, 70, 0.9);
