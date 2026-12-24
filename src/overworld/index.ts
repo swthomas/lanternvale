@@ -4658,7 +4658,7 @@ export class Overworld {
           ? 'Listen, then tap'
           : singleLetter(game.target)
             ? LISTEN_LETTER
-            : `Find ${game.target}`
+            : 'Listen and find the word!'
     this.paintSideButtons(prompt, game.caught, game.done, 'Great job! +1 Star +1 Coin', game.mode !== 'math')
   }
 
@@ -4847,7 +4847,7 @@ export class Overworld {
       g.font = '700 32px "Trebuchet MS", sans-serif'
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillText(game.mode === 'bond' ? `Make ${round.total}` : round.prompt, w / 2, cardY + (game.mode === 'bond' ? 28 : cardH / 2))
+      g.fillText(game.mode === 'bond' ? `Make ${round.total}` : 'Listen', w / 2, cardY + (game.mode === 'bond' ? 28 : cardH / 2))
       if (game.mode === 'bond') this.paintHayApples(g, round.shown, w / 2, cardY + 82)
     }
     for (const box of barnBoxes(game, w, h)) {
@@ -5079,7 +5079,7 @@ export class Overworld {
     g.font = `700 ${Math.round(bannerH * 0.38)}px "Trebuchet MS", sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : singleLetter(round?.target ?? '') ? LISTEN_LETTER : (round?.target.length ?? 0) > 1 ? `Find ${round?.target ?? ''}` : LISTEN_LETTER
+    const prompt = visit.done ? 'Great job!' : visit.message === 'try' ? 'Try again' : (round?.target.length ?? 0) > 1 ? 'Listen and find the word!' : LISTEN_LETTER
     document.body.dataset.prompt = prompt
     document.body.dataset.tier = String(this.level <= 12 ? 1 : this.level <= 25 ? 2 : this.level <= 38 ? 3 : 4)
     g.fillText(prompt, w / 2, bannerY + bannerH * 0.42)
@@ -5354,7 +5354,7 @@ export class Overworld {
     } else if (prompt.level === 9) {
       this.paintCountGroup(g, prompt.count, mid, y + h * (rows === 2 ? 0.42 : 0.5), 22)
     } else if (prompt.level === 12) {
-      const r = Math.max(6, Math.min(10, h * 0.12))
+      const r = Math.max(18, Math.min(24, h * 0.18))
       this.paintCountGroup(g, prompt.a, mid, y + h * 0.38, r, 'apple', prompt.b)
       g.strokeStyle = '#8a3b2c'
       g.lineWidth = 3
@@ -5375,7 +5375,7 @@ export class Overworld {
       g.textBaseline = 'middle'
       g.fillText(`${prompt.a} - ${prompt.b}`, mid, y + h * 0.78)
     } else {
-      const r = Math.max(7, Math.min(11, h * 0.13))
+      const r = Math.max(18, Math.min(26, h * 0.2))
       this.paintCountGroup(g, prompt.a, mid - w * 0.28, y + h * 0.38, r)
       g.fillStyle = '#4a2810'
       g.font = `700 ${Math.round(h * 0.28)}px "Trebuchet MS", sans-serif`

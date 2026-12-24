@@ -219,8 +219,8 @@ function letterPrompt(item: LetterItem): string[] {
 }
 
 function letterLine(item: LetterItem): string {
-  if (item.prompt === 'sound') return `Find the letter that says /${item.answer}/.`
-  return `Find the letter ${item.answer.toUpperCase()}.`
+  if (item.prompt === 'sound') return 'Listen.'
+  return 'Listen.'
 }
 
 function numberLine(item: NumberItem): string {
@@ -434,7 +434,7 @@ function startExplore(returnTo: SpotId | null, greet = false): void {
     return
   }
   const letter = overworld?.targetLetter()
-  spoken(overworld?.level === 2 && letter ? `Find the letter ${letter}.` : letter ? `Find ${letter}.` : 'You found every letter.')
+  spoken(letter ? 'Listen.' : 'You found every letter.')
   if (!greet) return
   if (overworld?.level === 2 && letter) voices().play(letterNameFiles(letter))
   else voices().play(letter ? [CLIPS.hello, soundFile(letter)] : [CLIPS.hello])
@@ -543,14 +543,14 @@ function speakTarget(): void {
       spoken('Listen.')
       lookFor([soundFile(range.label)])
     } else {
-      spoken(`Find the letter ${range.label}.`)
+      spoken('Listen.')
       lookFor(letterNameFiles(range.label))
     }
     return
   }
   const barn = overworld?.barnNeed()
   if (barn && !barn.done) {
-    spoken(barn.mode === 'bond' ? 'Which crate finishes it?' : `Which stall rhymes with ${barn.prompt}?`)
+    spoken(barn.mode === 'bond' ? 'Which crate finishes it?' : 'Which stall rhymes?')
     if (barn.mode === 'rhyme') say(splitGraphemes(barn.prompt).flatMap((part) => part.sounds.map((sound) => soundFile(sound))), () => undefined)
     return
   }
@@ -561,7 +561,7 @@ function speakTarget(): void {
   }
   const digraph = overworld?.digraphPrompt()
   if (digraph) {
-    spoken(`Find ${digraph}.`)
+    spoken('Listen.')
     soundOutWord()
     return
   }
@@ -591,14 +591,14 @@ function speakTarget(): void {
       spoken('Listen.')
       lookFor([soundFile(reel.letter)])
     } else {
-      spoken(`Find the letter ${reel.letter}.`)
+      spoken('Listen.')
       lookFor(letterNameFiles(reel.letter))
     }
     return
   }
   const hut = overworld?.hutPrompt()
   if (hut && !hut.done && hut.letter) {
-    spoken(`Find the letter ${hut.letter}.`)
+    spoken(hut.letter.length > 1 ? 'Listen and find the word!' : 'Listen.')
     lookFor(letterNameFiles(hut.letter))
     return
   }
@@ -635,7 +635,7 @@ function speakTarget(): void {
     const letter = overworld.currentListen()
     if (!letter) return
     overworld.heard()
-    spoken(`Find the letter ${letter}.`)
+    spoken('Listen.')
     lookFor(letterNameFiles(letter))
     return
   }
@@ -1810,7 +1810,7 @@ async function main(): Promise<void> {
       }
       if (overworld?.level === 2) {
         if (event.kind === 'wrong') {
-          spoken(`That's ${event.letter}. Find ${event.need}.`)
+          spoken('Try again.')
           say(wrongLetterFiles(event.letter, event.need), () => undefined)
           return
         }
@@ -1827,12 +1827,12 @@ async function main(): Promise<void> {
         return
       }
       if (event.kind === 'wrong') {
-        spoken(`That's ${event.letter}. We need ${event.need}.`)
+        spoken('Try again.')
         say(wrongLetterFiles(event.letter, event.need), () => undefined)
         return
       }
       if (event.kind === 'hint') {
-        spoken(event.letter)
+        spoken('Listen.')
         say([soundFile(event.letter)], () => undefined)
         return
       }
@@ -1917,7 +1917,7 @@ async function main(): Promise<void> {
           spoken('Listen.')
           lookFor([soundFile(event.label)])
         } else {
-          spoken(`Find the letter ${event.label}.`)
+          spoken('Listen.')
           lookFor(letterNameFiles(event.label))
         }
         return
@@ -1959,7 +1959,7 @@ async function main(): Promise<void> {
           spoken('Listen.')
           lookFor([soundFile(event.letter)])
         } else {
-          spoken(`Find the letter ${event.letter}.`)
+          spoken('Listen.')
           lookFor(letterNameFiles(event.letter))
         }
         return
@@ -1990,11 +1990,11 @@ async function main(): Promise<void> {
           return
         }
         if (event.letter.length > 1) {
-          spoken(`Find ${event.letter}.`)
+          spoken('Listen and find the word!')
           speakWholeText(event.letter)
           return
         }
-        spoken(`Find the letter ${event.letter}.`)
+        spoken('Listen.')
         lookFor(letterNameFiles(event.letter))
         return
       }
